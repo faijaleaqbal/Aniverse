@@ -17,7 +17,7 @@ import {
 import { buildDetailSeo, truncateDescription } from "../src/seo.js";
 import { extractTmdbFromExternalLinks, resolveTmdbInfo } from "../src/tmdb.js";
 import { isBlakiteUnavailableHtml, withHindiAvailability, clearHindiCaches } from "../src/hindi.js";
-import { buildBlakiteQualities, encodeNxshaQ, decodeNxshaHash } from "../src/player.js";
+import { buildBlakiteQualities, encodeNxshaQ, decodeNxshaHash, nxshaEmbedUrl } from "../src/player.js";
 
 console.log("=== Running ZokoAnime Unit / Smoke Tests ===");
 
@@ -566,6 +566,17 @@ test("encodeNxshaQ / decodeNxshaHash round-trip the CryptoJS passphrase scheme",
   assert.deepEqual(dec, { tmdbId: 209867, provider: "nitro", season: 1, episode: 1 });
   assert.equal(decodeNxshaHash("not-base64!!"), null, "garbage decodes to null");
   assert.equal(decodeNxshaHash(""), null, "empty decodes to null");
+});
+
+// Custom player (2026-11-29): nxsha embed fallback URL for Hindi
+test("nxshaEmbedUrl builds the Hindi-forced embed URL, null for bad ids", () => {
+  assert.equal(
+    nxshaEmbedUrl({ tmdbId: 209867, season: 1, episode: 1 }),
+    "https://nxsha.space/embed/tv/209867/1/1?lang=hi"
+  );
+  assert.equal(nxshaEmbedUrl({ tmdbId: 280042, season: 1, episode: 5 }), "https://nxsha.space/embed/tv/280042/1/5?lang=hi");
+  assert.equal(nxshaEmbedUrl({ tmdbId: 0, season: 1, episode: 1 }), null, "a zero TMDB id builds nothing");
+  assert.equal(nxshaEmbedUrl({}), null, "a missing TMDB id builds nothing");
 });
 
 console.log(`\nAll ${passed} smoke / unit tests passed successfully!\n`);
