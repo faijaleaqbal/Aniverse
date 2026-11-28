@@ -7,13 +7,15 @@
   <title>Watch Anime - AniFlick (Zoro UI × Aizen Engine)</title>
   <meta name="description" content="Watch high quality anime online on AniFlick. Free streaming with multi-server selection, subtitles and dubs.">
   <link rel="preload" href="css/zoro-aizen.css?v=34" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=43" as="script">
+  <link rel="preload" href="js/zoro-aizen.js?v=44" as="script">
   <script src="/js/boot.js?v=1"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
   <link rel="stylesheet" href="css/zoro-aizen.css?v=34">
   <!-- Player-specific styles (spinner overlay, resume note, toasts). Without
        this sheet the spinner rendered as plain text BELOW the player. -->
   <link rel="stylesheet" href="css/zoko-player.css?v=15">
+  <!-- AniFlick custom player styles (control bar, menus, next-episode card). -->
+  <link rel="stylesheet" href="css/aniflick-player.css?v=1">
 </head>
 <body>
 
@@ -100,23 +102,32 @@
     <div class="watch-layout">
       <!-- Player Main Column -->
       <div class="watch-player-column">
-        <!-- Video Player Stage (ZokoAnime Embed) -->
+        <!-- Video Player Stage (AniFlick custom player) -->
         <div class="player-theater-wrapper" id="player-wrap">
-          <!-- Embed iframe -->
+          <!-- The AniFlick player (HLS.js) plays direct streams here. -->
+          <video
+            id="aniflick-video"
+            class="player-stage-video"
+            playsinline
+            preload="metadata"
+          ></video>
+          <!-- TVplus fallback frame: hidden; the player shows it (sandboxed,
+               no allow-same-origin) only when every direct stream fails. -->
           <iframe
             id="zoko-embed-frame"
             class="player-stage-video"
             src="about:blank"
-            title="ZokoAnime player"
+            title="TVplus player"
             allow="fullscreen; autoplay"
             allowfullscreen
             webkitallowfullscreen
             mozallowfullscreen
+            style="display:none"
           ></iframe>
           <div class="player-cover-overlay" id="video-cover-overlay">
             <button class="player-big-play" type="button" aria-label="Play Episode">▶</button>
             <div id="player-cover-badge" class="player-cover-badge">
-              <span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)
+              <span class="text-zoro-lime">⚡</span> Stream with AniFlick Player
             </div>
           </div>
           <script src="js/watch-boot.js?v=1"></script>
@@ -135,25 +146,8 @@
 
         <!-- Watch controls -->
         <section class="watch-controls" aria-label="Player controls">
-          <!-- Server selector -->
-          <div class="watch-controls-row">
-            <span class="watch-controls-label">Server</span>
-            <div class="zoko-track-switcher" id="zoko-server-switcher" role="group" aria-label="Streaming server">
-              <button class="server-pill active" data-server="zoko" type="button" title="ZokoAnime — primary player (Sub / Hard-sub / Dub)">Zoko</button>
-              <button class="server-pill" data-server="backup" type="button" title="TVplus — audio &amp; subs depend on the source file; the site can't switch tracks. Press Play inside the player.">TVplus</button>
-              <button class="server-pill" data-server="vidstream3" type="button" hidden title="Vidstream-3 (Hindi) — Hindi dubbed HTML5 player. Press Play inside the player.">Vidstream-3 (Hindi)</button>
-            </div>
-          </div>
-
-          <!-- Audio track -->
-          <div class="watch-controls-row">
-            <span class="watch-controls-label">Audio</span>
-            <div class="zoko-track-switcher" id="zoko-track-switcher" role="group" aria-label="Audio track">
-              <button class="server-pill active" data-track="sub" type="button">Sub</button>
-              <button class="server-pill" data-track="hsub" type="button">Hard-sub</button>
-              <button class="server-pill" data-track="dub" type="button">Dub</button>
-            </div>
-          </div>
+          <!-- Audio switching lives INSIDE the AniFlick player (one menu:
+               Hindi / Japanese / English Dub). No server or track buttons. -->
 
           <!-- Episode navigation + watchlist -->
           <div class="watch-controls-row">
@@ -306,6 +300,8 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=43"></script>
+  <script src="js/vendor/hls.min.js?v=1"></script>
+  <script src="js/aniflick-player.js?v=1"></script>
+  <script src="js/zoro-aizen.js?v=44"></script>
 </body>
 </html>

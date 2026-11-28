@@ -2293,6 +2293,11 @@ async function runTests() {
         "MegaPlay complete on ep 3 of 12 loads ep 4"
       );
       assert.deepEqual(
+        autoNextAction({ server: "aniflick", currentEp: 3, totalEps: 12, autonext: true }),
+        { action: "next", nextEp: 4 },
+        "native player ended on ep 3 of 12 loads ep 4"
+      );
+      assert.deepEqual(
         autoNextAction({ server: "zoko", currentEp: 12, totalEps: 12, autonext: true }),
         { action: "completed" },
         "the last episode reports completed (no next)"
@@ -2328,13 +2333,13 @@ async function runTests() {
         "auto-next off never continues either"
       );
 
-      /* Both real end-of-episode handlers must go through the shared decision
-         (the backup branch has no such path). */
+      /* The single end-of-episode handler (native player) must go through the
+         shared decision (the backup branch has no such path). */
       const src = readFileSync(ZORO_JS_PATH, "utf8");
       const decisionCalls = src.match(/autoNextAction\(/g) || [];
-      assert.equal(decisionCalls.length, 3, "one definition + the Zoko and MegaPlay handlers");
-      assert.ok(src.includes('server: "zoko"'), "the Zoko ended handler uses the shared decision");
-      assert.ok(src.includes('server: "megaplay"'), "the MegaPlay complete handler uses the shared decision");
+      assert.equal(decisionCalls.length, 2, "one definition + the native-player ended handler");
+      assert.ok(src.includes('server: "aniflick"'), "the native player's ended handler uses the shared decision");
+      assert.ok(src.includes("function handlePlayerEnded()"), "the native player's ended handler exists");
     });
 
     // 62. MAL-id overrides: a live title whose AniList idMal is null is served
@@ -2388,7 +2393,7 @@ async function runTests() {
     // 64. The dead Zoko AniList fallback is gone: the shipped frontend builder
     //     never emits a /stream/anilist/ URL, and a no-MAL live title is routed
     //     to the WORKING TVplus AniList route.
-    await test("no-MAL live title: no Zoko anilist URL, TVplus anilist primary", async () => {
+    await test("no-MAL live title: no Zoko anilist URL, TVplus stays the fallback (native player)", async () => {
       const src = readFileSync(ZORO_JS_PATH, "utf8");
       /* The only anilist URLs the frontend builds are TVplus ones. */
       assert.ok(
@@ -2399,10 +2404,17 @@ async function runTests() {
         src.includes("${BACKUP_ORIGIN}/home/embed/${route}/${id}/${epNum}"),
         "the TVplus embed route is still built (the anilist route works there)"
       );
-      /* A no-MAL live title starts on the backup (TVplus) player. */
+      /* A no-MAL live title is NOT force-switched to TVplus any more: the
+         native player simply gets no Zoko streams for it, and
+         /api/player/streams returns the TVplus embed as a fallback the
+         player shows only if every direct stream fails. */
       assert.ok(
-        src.includes("This title has no MAL id, so it streams on the TVplus player"),
-        "the no-MAL live title is handed to the working TVplus route"
+        !src.includes("This title has no MAL id, so it streams on the TVplus player"),
+        "the no-MAL forced TVplus switch is gone (native player + fallback instead)"
+      );
+      assert.ok(
+        src.includes("simply gets no Zoko streams"),
+        "startWatch documents the no-MAL behaviour for the native player"
       );
 
       /* The server-side builder also refuses the dead route. */
@@ -2675,10 +2687,14 @@ async function runTests() {
         !html.includes('data-server="animegg"'),
         "watch.html must NOT carry the animegg server pill (dead player)"
       );
-      /* The ?player hook and session handling stay (routes live for tests). */
+      /* The ?player hook and session server choice are RETIRED with the
+         native player (2026-11-29): there is no server to choose any more.
+         switchServer itself stays defined (dormant, for the TVplus fallback
+         path and its tests) and still accepts animegg. */
       assert.ok(src.includes('server !== ANIMEGG_SERVER_ID'), "switchServer accepts animegg");
-      assert.ok(src.includes("storedServer === ANIMEGG_SERVER_ID"), "the session choice persists");
-      assert.ok(src.includes('playerHook === ANIMEGG_SERVER_ID'), "the ?player=animegg hook exists");
+      assert.ok(!src.includes("storedServer === ANIMEGG_SERVER_ID"), "the session server choice is retired — no server to persist");
+      assert.ok(!src.includes('playerHook === ANIMEGG_SERVER_ID'), "the ?player=animegg hook is retired");
+      assert.ok(src.includes('let activeServer = "aniflick"'), "the native player is the only active server");
       /* Sub-only: the track pills are disabled on animegg and the label is SUB. */
       assert.ok(src.includes("animegg is sub only"), "the Dub/Hard-sub pills carry an honest sub-only tooltip");
       assert.ok(src.includes('activeServer === ANIMEGG_SERVER_ID') && src.includes('label.textContent = "SUB"'), "the track label is SUB on animegg");
@@ -2713,9 +2729,19 @@ async function runTests() {
       const playerCss = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoko-player.css", import.meta.url)), "utf8");
 
       assert.ok(html.includes('class="watch-controls"'), "watch.html has the grouped controls card");
-      for (const id of ["zoko-server-switcher", "zoko-track-switcher", "zoko-setting-toggles", "btn-prev-ep", "btn-next-ep"]) {
+      /* Server + Audio pill rows are REMOVED with the native player (2026-11-29):
+         audio switching lives inside the player, not in separate pills. */
+      for (const id of ["zoko-server-switcher", "zoko-track-switcher"]) {
+        assert.ok(!html.includes(`id="${id}"`), `watch.html must NOT keep #${id} (server/track pills removed)`);
+      }
+      for (const id of ["zoko-setting-toggles", "btn-prev-ep", "btn-next-ep"]) {
         assert.ok(html.includes(`id="${id}"`), `watch.html keeps #${id}`);
       }
+      /* The native player markup + scripts are present. */
+      assert.ok(html.includes('id="aniflick-video"'), "watch.html has the native <video id=aniflick-video>");
+      assert.ok(html.includes("aniflick-player.js"), "watch.html loads the AniFlick player module");
+      assert.ok(html.includes("aniflick-player.css"), "watch.html loads the player stylesheet");
+      assert.ok(html.includes("hls.min.js"), "watch.html loads the vendored HLS.js");
       /* Theater mode + watch-page Add to List were removed by user request
          (2026-11-28): they must NOT be present on the watch page. */
       assert.ok(!html.includes('id="btn-theater-mode"'), "watch.html has no #btn-theater-mode (removed)");
@@ -2796,47 +2822,40 @@ async function runTests() {
     //     loadEpisode right after the src assignment) and fires on NO playback
     //     evidence within 45s — ready or not. `ready` must never retire it;
     //     only playback evidence, an error, or a teardown does.
-    await test("Zoko no-playback deadline is armed at load start, never retired by ready", async () => {
+    await test("Native-player load timeout replaces the Zoko no-playback deadline (iframe detection retired)", async () => {
       const src = readFileSync(ZORO_JS_PATH, "utf8");
+      const playerJs = readFileSync(fileURLToPath(new URL("../../ani-verse/js/aniflick-player.js", import.meta.url)), "utf8");
 
-      /* The deadline constant + timer + evidence flag exist. */
-      assert.ok(src.includes("ZOKO_NO_PLAYBACK_DEADLINE_MS"), "the load-start deadline constant exists");
-      assert.ok(src.includes("let zokoNoPlaybackTimer"), "the deadline timer variable exists");
-      assert.ok(src.includes("let playbackEvidenceForLoad"), "the playback-evidence flag exists");
+      /* The native player owns the load timeout now: 20s with no playback
+         evidence fires onStreamFatal, which walks the fallback chain and
+         surfaces an error via onError when nothing plays (no spinner stuck
+         forever, as the old Zoko deadline guarded). */
+      assert.ok(playerJs.includes("LOAD_TIMEOUT_MS = 20000"), "the player module defines a 20s load timeout");
+      assert.ok(playerJs.includes("armLoadTimer"), "the player arms its load timer per load");
+      assert.ok(
+        playerJs.includes("if (!self.playingEvidence) self.onStreamFatal();"),
+        "the load timer fires the fatal path only without playback evidence"
+      );
+      assert.ok(playerJs.includes("onStreamFatal"), "the fatal path exists");
+      assert.ok(playerJs.includes("this.cb.onError"), "the player surfaces a dead stream via onError");
 
-      /* Armed inside armZokoFailureDetection — the load-start arming point. */
-      const armSrc = src.match(/function armZokoFailureDetection\(streamUrl, token\)\s*\{[\s\S]*?\n    \}\n/);
-      assert.ok(armSrc, "zoro-aizen.js must define armZokoFailureDetection(streamUrl, token)");
-      assert.ok(armSrc[0].includes("zokoNoPlaybackTimer = setTimeout"), "armZokoFailureDetection must arm the no-playback deadline");
-      assert.ok(armSrc[0].includes("ZOKO_NO_PLAYBACK_DEADLINE_MS"), "the deadline uses its own timeout constant");
-      /* The deadline guard must NOT check playerReady — that was the hole.
-         Scope the check to the deadline callback itself (the reachability
-         probe below it legitimately checks playerReady — a ready player
-         moots a network probe). */
-      const deadlineStart = armSrc[0].indexOf("zokoNoPlaybackTimer = setTimeout");
-      const deadlineEnd = armSrc[0].indexOf("}, ZOKO_NO_PLAYBACK_DEADLINE_MS);", deadlineStart);
-      assert.ok(deadlineStart >= 0 && deadlineEnd > deadlineStart, "the deadline timer must be armed with its own timeout");
-      const deadlineBlock = armSrc[0].slice(deadlineStart, deadlineEnd);
-      assert.ok(deadlineBlock.includes("playbackEvidenceForLoad"), "the deadline fires only without playback evidence");
-      assert.ok(!deadlineBlock.includes("playerReady"), "the deadline guard must NOT check playerReady (ready must never retire it)");
-
-      /* loadEpisode arms detection on every load path (initial load, server
-         switch, episode switch all flow through loadEpisode). */
-      assert.ok(src.includes("armZokoFailureDetection(streamUrl, token)"), "loadEpisode arms Zoko failure detection");
-      /* Playback evidence is reset per load and set on play / first time. */
-      assert.ok(src.includes("playbackEvidenceForLoad = false"), "loadEpisode resets the playback-evidence flag per load");
-      assert.equal((src.match(/playbackEvidenceForLoad = true/g) || []).length, 2, "play AND first time event set playback evidence");
-
-      /* The ready handler arms the 30s timer ONCE per load (a retrying embed
-         firing ready repeatedly must not keep resetting the window), and
-         ready itself must not touch the deadline. */
-      const readyBlock = src.match(/if \(data\.type === "ready"\) \{[\s\S]*?\/\/ Event: play/);
-      assert.ok(readyBlock, "the Zoko ready handler must exist");
-      assert.ok(readyBlock[0].includes("if (!zokoNoPlayTimer)"), "the ready handler arms the 30s timer only if not already armed");
-      const readyHead = readyBlock[0].slice(0, readyBlock[0].indexOf("if (!zokoNoPlayTimer)"));
-      assert.ok(!readyHead.includes("zokoNoPlaybackTimer"), "ready itself must not touch the load-start deadline");
-
-      /* Teardown clears the deadline like every other player timer. */
+      /* loadEpisode no longer arms the Zoko iframe failure detection: the
+         only occurrence of the call signature is the definition itself. */
+      assert.equal(
+        (src.match(/armZokoFailureDetection\(streamUrl, token\)/g) || []).length,
+        1,
+        "loadEpisode no longer arms Zoko iframe failure detection (definition only, no calls)"
+      );
+      /* The old detection stays defined but dormant (kept for the TVplus
+         iframe fallback path); its constants and timers are untouched. */
+      assert.ok(src.includes("function armZokoFailureDetection(streamUrl, token)"), "the dormant detection function is kept");
+      assert.ok(src.includes("ZOKO_NO_PLAYBACK_DEADLINE_MS"), "the load-start deadline constant still exists");
+      assert.ok(src.includes("let zokoNoPlaybackTimer"), "the deadline timer variable still exists");
+      assert.ok(src.includes("let playbackEvidenceForLoad"), "the playback-evidence flag still exists");
+      /* Playback evidence is still set by the native player's callbacks
+         (onPlay + first time event), exactly twice. */
+      assert.equal((src.match(/playbackEvidenceForLoad = true/g) || []).length, 2, "onPlay AND first time event set playback evidence");
+      /* Teardown still clears the deadline timer like every other player timer. */
       const clearSrc = src.match(/function clearPlayerTimersAndProbes\(\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(clearSrc && clearSrc[0].includes("zokoNoPlaybackTimer"), "clearPlayerTimersAndProbes must clear the deadline timer");
     });
@@ -3800,19 +3819,22 @@ async function runTests() {
       );
     });
 
-    await test("Hindi player (Vidstream-3): server option, embed URL, sandbox, CSP, and Multi Audio badge", async () => {
+    await test("Hindi player (Vidstream-3): native-player audio, embed URL, sandbox, CSP, and Multi Audio badge", async () => {
       const html = readFileSync(fileURLToPath(new URL("../../ani-verse/watch.html", import.meta.url)), "utf8");
       const js = readFileSync(ZORO_JS_PATH, "utf8");
 
-      // 1. Server pills in watch.html: Zoko primary, TVplus backup, then hidden Vidstream-3 (Hindi); no Vidstream (Hindi) or Vidmoly
-      const zokoIdx = html.indexOf('data-server="zoko"');
-      const backupIdx = html.indexOf('data-server="backup"');
-      const vidstream3Idx = html.indexOf('data-server="vidstream3"');
-      assert.ok(zokoIdx >= 0 && backupIdx > zokoIdx, "Zoko and TVplus stay first in order");
-      assert.ok(vidstream3Idx > backupIdx, "Vidstream-3 (Hindi) follows TVplus");
+      // 1. Server pills are GONE (native player, 2026-11-29): no Zoko /
+      //    TVplus / Vidstream-3 buttons at all — Hindi is an audio option
+      //    inside the player, resolved by /api/player/streams. No Vidstream
+      //    (Hindi) or Vidmoly anywhere.
+      assert.ok(!html.includes('data-server="zoko"'), "watch.html must not have a Zoko server pill");
+      assert.ok(!html.includes('data-server="backup"'), "watch.html must not have a TVplus server pill");
+      assert.ok(!html.includes('data-server="vidstream3"'), "watch.html must not have a Vidstream-3 (Hindi) server pill");
       assert.ok(!html.includes('data-server="vidstream"'), "watch.html must not have Vidstream (Hindi) button");
       assert.ok(!html.includes("Vidstream (Hindi)"), "watch.html must not have Vidstream (Hindi) label");
-      assert.ok(html.includes("Vidstream-3 (Hindi)"), "watch.html has Vidstream-3 (Hindi) label");
+      assert.ok(!html.includes("Vidstream-3 (Hindi)"), "watch.html must not label a Vidstream-3 server button");
+      /* The watch page resolves languages through the streams endpoint. */
+      assert.ok(js.includes("/api/player/streams"), "the watch page fetches /api/player/streams");
       assert.ok(!/vidmoly/i.test(html) && !/vidmoly/i.test(js), "Vidmoly must NOT be added anywhere");
       assert.ok(!/ravok\.buzz/i.test(js), "ravok.buzz must not appear in client JS");
       assert.ok(!/getVidstreamApiPath|probeVidstream\b/.test(js), "dead Vidstream client helpers must be removed");
@@ -3875,7 +3897,10 @@ async function runTests() {
       assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: null }, 1), null);
       assert.ok(!js.includes("https://animedekho.tv"), "client JS must never reference animedekho.tv");
 
-      // 4. CSP frame-src keeps blakiteapi.xyz and existing origins, and excludes ravok.buzz & animedekho.tv
+      // 4. CSP: frame-src keeps the iframe origins (Zoko/TVplus/Turnstile) but
+      //    NO LONGER frames blakiteapi.xyz (its HLS is played natively from
+      //    hugh.cdn.rumble.cloud); media-src/connect-src carry the stream
+      //    hosts, and ravok.buzz & animedekho.tv stay excluded.
       const watchRes = await fetch(`${baseUrl}/watch`);
       assert.equal(watchRes.status, 200);
       const csp = watchRes.headers.get("content-security-policy") || "";
@@ -3883,12 +3908,20 @@ async function runTests() {
         "https://zokoanime.video",
         "https://embed.animetvplus.site",
         "https://challenges.cloudflare.com",
-        "https://blakiteapi.xyz",
       ]) {
-        assert.ok(csp.includes(origin), `CSP frame-src keeps ${origin}`);
+        assert.ok(csp.includes(origin), `CSP keeps ${origin}`);
       }
-      assert.ok(!csp.includes("ravok.buzz"), "CSP frame-src must not include ravok.buzz");
-      assert.ok(!csp.includes("animedekho.tv"), "CSP frame-src must not include animedekho.tv");
+      assert.ok(!csp.includes("https://blakiteapi.xyz"), "CSP must not frame blakiteapi.xyz any more (native HLS instead)");
+      for (const host of [
+        "https://hls.dramahot.top",
+        "https://wts.itsnitrox.tech",
+        "https://hugh.cdn.rumble.cloud",
+        "https://dl.opensubtitles.org",
+      ]) {
+        assert.ok(csp.includes(host), `CSP allows stream/subtitle host ${host}`);
+      }
+      assert.ok(!csp.includes("ravok.buzz"), "CSP must not include ravok.buzz");
+      assert.ok(!csp.includes("animedekho.tv"), "CSP must not include animedekho.tv");
 
       // 5. Catalog titles: Naruto (sea-of-stars) resolves TMDB TV id; A Silent Voice (Film) does not
       const narutoRes = await fetch(`${baseUrl}/api/titles/sea-of-stars`);
@@ -3962,6 +3995,68 @@ async function runTests() {
     await test("Hindi endpoint: GET /api/hindi/vidstream is removed and returns 404", async () => {
       const removedRes = await fetch(`${baseUrl}/api/hindi/vidstream?tmdbId=280042&season=1&episode=1`);
       assert.equal(removedRes.status, 404);
+    });
+
+    // Custom player (2026-11-29): /api/player/streams resolves direct HLS
+    // per language for one episode; unknown slug / out-of-range episode is
+    // 404 like /api/stream; the endpoint is rate-limited (30/min/IP).
+    await test("GET /api/player/streams resolves Naruto ep 1 to direct streams per language (live)", async () => {
+      const res = await fetch(`${baseUrl}/api/player/streams?slug=sea-of-stars&ep=1`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.ok, true);
+      assert.equal(data.slug, "sea-of-stars");
+      assert.equal(data.episode, 1);
+      assert.equal(data.malId, 20, "Naruto resolves to MAL 20");
+      assert.ok(Array.isArray(data.languages) && data.languages.length > 0, "at least one language resolves");
+      const ids = data.languages.map((l) => l.id);
+      assert.ok(ids.includes("ja"), "Japanese (Sub) resolves via Zoko");
+      assert.ok(ids.includes("hi"), "Hindi resolves via Nitro or Vidstream-3");
+      for (const lang of data.languages) {
+        assert.ok(typeof lang.label === "string" && lang.label.length > 0, "every language has a label");
+        assert.ok(typeof lang.source === "string" && lang.source.length > 0, "every language names its source");
+      }
+      assert.ok(data.streams && typeof data.streams === "object", "streams object present");
+      assert.ok(
+        data.tvplusFallback && typeof data.tvplusFallback.embedUrl === "string" &&
+        data.tvplusFallback.embedUrl.startsWith("https://embed.animetvplus.site/"),
+        "TVplus fallback embed URL is returned for the iframe fallback"
+      );
+      /* Every returned stream URL is a real https URL (never a placeholder).
+         Zoko/Nitro entries carry a masterUrl; Vidstream-3 carries
+         per-quality HLS URLs instead. */
+      for (const [key, s] of Object.entries(data.streams)) {
+        if (!s) continue;
+        if (key === "vidstream3") {
+          assert.ok(Array.isArray(s.qualities) && s.qualities.length > 0, "vidstream3 returns per-quality HLS URLs");
+          for (const q of s.qualities) {
+            assert.ok(typeof q.url === "string" && q.url.startsWith("https://"), `vidstream3 ${q.label} is https`);
+          }
+        } else {
+          assert.ok(typeof s.masterUrl === "string" && s.masterUrl.startsWith("https://"), `${key} masterUrl is https`);
+        }
+      }
+    });
+
+    await test("GET /api/player/streams 404s on unknown slug / out-of-range episode and rate-limits at 30/min", async () => {
+      const badSlug = await fetch(`${baseUrl}/api/player/streams?slug=does-not-exist&ep=1`);
+      assert.equal(badSlug.status, 404);
+      const badEp = await fetch(`${baseUrl}/api/player/streams?slug=sea-of-stars&ep=9999`);
+      assert.equal(badEp.status, 404);
+      /* A live id with no title behind it also 404s (mocked AniList, empty). */
+      mockAniList({ mediaById: {} });
+      const badLive = await fetch(`${baseUrl}/api/player/streams?live=999999999&ep=1`);
+      assert.equal(badLive.status, 404);
+      /* The limiter runs before resolution, so 404s count toward it: 1 live
+         test + 3 above = 4 requests so far; 26 more fill the 30/min window,
+         and the 31st must be 429. (Only this test calls the endpoint.) */
+      for (let i = 0; i < 26; i++) {
+        const r = await fetch(`${baseUrl}/api/player/streams?slug=does-not-exist&ep=1`);
+        assert.equal(r.status, 404, `request ${i + 5} of the window still allowed`);
+      }
+      const limited = await fetch(`${baseUrl}/api/player/streams?slug=does-not-exist&ep=1`);
+      assert.equal(limited.status, 429, "31st request in a minute is rate-limited");
+      assert.equal((await limited.json()).error, "rate_limited");
     });
 
     await test("Hindi endpoint: GET /api/hindi/vidstream3 checks availability, caches briefly, updates hindiAvailable, and fails open on network errors", async () => {
@@ -4130,7 +4225,7 @@ async function runTests() {
       );
     });
 
-    await test("Watch page live title (?live=180523&ep=1): first load succeeds, 12 episodes render, Vidstream-3 probes on load, Zoko URL & TVplus auto-fallback work", async () => {
+    await test("Watch page live title (?live=180523&ep=1): first load succeeds, 12 episodes render, Vidstream-3 probes on load, native player resolves streams", async () => {
       const watchBootPath = fileURLToPath(new URL("../../ani-verse/js/watch-boot.js", import.meta.url));
       const watchBootSrc = readFileSync(watchBootPath, "utf8");
       const zoroJsSrc = readFileSync(ZORO_JS_PATH, "utf8");
@@ -4179,7 +4274,7 @@ async function runTests() {
         };
       }
 
-      function runWatchHarness({ zokoHealthy = true, liveFailuresBeforeOk = 0 } = {}) {
+      function runWatchHarness({ zokoHealthy = true, liveFailuresBeforeOk = 0, playerStreams = null } = {}) {
         const timers = [];
         const intervals = [];
         const byId = new Map();
@@ -4375,6 +4470,7 @@ async function runTests() {
         let liveCalls = 0;
         let vidstream3ProbeCalls = 0;
         const zokoProbeUrls = [];
+        const playerStreamsCalls = [];
 
         const windowObj = {
           location: { search: "?live=180523&ep=1", href: "https://aniflick.duckdns.org/watch.html?live=180523&ep=1", origin: "https://aniflick.duckdns.org" },
@@ -4411,6 +4507,10 @@ async function runTests() {
             }
             if (url.startsWith("/api/hindi/vidstream3")) {
               vidstream3ProbeCalls++;
+            }
+            if (url.startsWith("/api/player/streams")) {
+              playerStreamsCalls.push(url);
+              if (playerStreams) return jsonResponse(playerStreams);
             }
             return realFetch(`${baseUrl}${url}`, init);
           }
@@ -4453,6 +4553,7 @@ async function runTests() {
           zokoProbeUrls,
           getLiveCalls: () => liveCalls,
           getVidstream3ProbeCalls: () => vidstream3ProbeCalls,
+          getPlayerStreamsCalls: () => playerStreamsCalls,
           triggerDomContentLoaded: async () => {
             for (const fn of docListeners.get("DOMContentLoaded") || []) {
               fn();
@@ -4487,8 +4588,27 @@ async function runTests() {
         });
 
         // Case A: First load with transient 502 -> retries automatically, no first-load error,
-        // 12 episodes render, Vidstream-3 button visible on load, Zoko URL uses MAL 59644.
-        const healthyRun = runWatchHarness({ zokoHealthy: true, liveFailuresBeforeOk: 1 });
+        // 12 episodes render, Vidstream-3 button visible on load, the native
+        // player resolves Hindi + Japanese through /api/player/streams.
+        const healthyStreams = {
+          ok: true,
+          liveId: 180523,
+          episode: 1,
+          malId: 59644,
+          anilistId: 180523,
+          tmdbId: 280042,
+          languages: [
+            { id: "hi", label: "Hindi", source: "nitro", subtitles: [], skip: null, available: true },
+            { id: "ja", label: "Japanese (Sub)", source: "zoko", subtitles: [], skip: null, available: true },
+          ],
+          streams: {
+            nitro: { masterUrl: "https://wts.itsnitrox.tech/pitro/test/master.m3u8", label: "hguider" },
+            zokoSub: { masterUrl: "https://hls.dramahot.top/test/master.m3u8", subtitles: [], skip: null },
+          },
+          defaultLanguage: "hi",
+          tvplusFallback: { embedUrl: "https://embed.animetvplus.site/home/embed/mal/59644/1?accent=cae962" },
+        };
+        const healthyRun = runWatchHarness({ zokoHealthy: true, liveFailuresBeforeOk: 1, playerStreams: healthyStreams });
         try {
           await healthyRun.triggerDomContentLoaded();
           assert.equal(healthyRun.byId.get("watch-data-error").hidden, true, "first load must not show watch-data-error");
@@ -4506,28 +4626,42 @@ async function runTests() {
           assert.equal(healthyRun.vidstream3Pill.hidden, false, "Vidstream-3 (Hindi) button is visible on load without clicking Play");
           assert.ok(healthyRun.byId.get("watch-anime-badges").innerHTML.includes("Multi Audio"), "Multi Audio badge renders on load");
 
-          const frame = healthyRun.byId.get("zoko-embed-frame");
+          /* The episode is resolved through the streams endpoint (not an
+             iframe URL built client-side), the badge + track label follow
+             the resolved languages, and the fallback iframe stays blank. */
+          assert.ok(healthyRun.getPlayerStreamsCalls().length >= 1, "loadEpisode resolves streams via /api/player/streams");
           assert.ok(
-            frame.src.startsWith("https://zokoanime.video/stream/mal/59644/1/sub?"),
-            `Zoko URL for live title must use MAL id 59644, got: ${frame.src}`
+            healthyRun.getPlayerStreamsCalls()[0].includes("live=180523") && healthyRun.getPlayerStreamsCalls()[0].includes("ep=1"),
+            "the streams request carries the live id and episode"
           );
+          assert.equal(healthyRun.byId.get("track-label").textContent, "HINDI", "track label follows the first resolved language (Hindi)");
+          const frame = healthyRun.byId.get("zoko-embed-frame");
+          assert.equal(frame.src, "about:blank", "direct streams never touch the fallback iframe");
         } finally {
           healthyRun.cleanup();
         }
 
-        // Case B: Zoko outage (fetch rejects like ERR_INVALID_RESPONSE) -> automatically falls back to TVplus
-        const outageRun = runWatchHarness({ zokoHealthy: false, liveFailuresBeforeOk: 0 });
+        // Case B: no direct stream resolves (all upstreams down) -> the
+        // watch page shows "Stream unavailable" instead of silently iframing
+        // a dead player. (The TVplus iframe fallback itself lives in the
+        // player module, which this harness does not load; it is covered by
+        // the live browser play-test, not here.)
+        const outageRun = runWatchHarness({
+          zokoHealthy: false,
+          liveFailuresBeforeOk: 0,
+          playerStreams: {
+            ok: true, liveId: 180523, episode: 1, malId: 59644, anilistId: 180523, tmdbId: 280042,
+            languages: [], streams: {}, defaultLanguage: null,
+            tvplusFallback: { embedUrl: "https://embed.animetvplus.site/home/embed/mal/59644/1?accent=cae962" },
+          },
+        });
         try {
           await outageRun.triggerDomContentLoaded();
           assert.equal(outageRun.byId.get("watch-data-error").hidden, true);
+          assert.equal(outageRun.byId.get("zoko-player-overlay").hidden, false, "no direct stream shows the error overlay");
+          assert.equal(outageRun.byId.get("zoko-overlay-title").textContent, "Stream unavailable");
           const frame = outageRun.byId.get("zoko-embed-frame");
-          assert.ok(
-            frame.src.startsWith("https://embed.animetvplus.site/home/embed/mal/59644/1?"),
-            `when Zoko fails, player must auto-switch to TVplus, got: ${frame.src}`
-          );
-          assert.equal(outageRun.backupPill.classList.contains("active"), true, "TVplus pill becomes active on fallback");
-          assert.equal(outageRun.byId.get("zoko-fallback-note").hidden, false, "fallback notice is shown with Back to Zoko option");
-          assert.equal(outageRun.vidstream3Pill.hidden, false, "Vidstream-3 stays visible after TVplus fallback");
+          assert.equal(frame.src, "about:blank", "without the player module the fallback iframe stays blank in the harness");
         } finally {
           outageRun.cleanup();
         }

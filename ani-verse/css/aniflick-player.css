@@ -1,0 +1,218 @@
+/* AniFlick custom player (aniflick-player.js). Dark obsidian + lime theme,
+   44px minimum tap targets, menus open upward from the control bar. */
+
+#aniflick-video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #000;
+  object-fit: contain;
+}
+
+#aniflick-video::cue {
+  background: rgba(0, 0, 0, 0.65);
+  color: #fff;
+  font-size: 1.05em;
+}
+
+.afp-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+  background: linear-gradient(to top, rgba(5, 6, 10, 0.92) 0%, rgba(5, 6, 10, 0.55) 70%, transparent 100%);
+  z-index: 6;
+}
+
+.afp-btn {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #eef0ff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.afp-btn:hover,
+.afp-btn:focus-visible {
+  background: rgba(202, 233, 98, 0.16);
+  color: #cae962;
+  outline: none;
+}
+
+.afp-btn.afp-play {
+  font-size: 18px;
+}
+
+.afp-time {
+  color: #eef0ff;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.afp-seek {
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 44px;
+  accent-color: #cae962;
+  cursor: pointer;
+}
+
+.afp-vol-slider {
+  width: 72px;
+  height: 44px;
+  accent-color: #cae962;
+  cursor: pointer;
+}
+
+.afp-spacer {
+  flex: 0 0 4px;
+}
+
+.afp-skip {
+  background: rgba(202, 233, 98, 0.9);
+  color: #0c0d12;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.afp-skip:hover {
+  background: #cae962;
+  color: #0c0d12;
+}
+
+.afp-menu {
+  position: absolute;
+  right: 8px;
+  bottom: 60px;
+  min-width: 190px;
+  max-width: calc(100% - 16px);
+  max-height: 260px;
+  overflow-y: auto;
+  background: #14161f;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  padding: 6px;
+  z-index: 8;
+}
+
+.afp-menu-title {
+  padding: 8px 10px 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #9aa0c8;
+}
+
+.afp-menu-item {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #eef0ff;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.afp-menu-item:hover,
+.afp-menu-item:focus-visible {
+  background: rgba(202, 233, 98, 0.14);
+  outline: none;
+}
+
+.afp-menu-item.active {
+  color: #cae962;
+  font-weight: 700;
+}
+
+.afp-menu-empty {
+  padding: 8px 10px 10px;
+  color: #9aa0c8;
+  font-size: 14px;
+}
+
+.afp-center-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 72px;
+  height: 72px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(12, 13, 18, 0.72);
+  color: #cae962;
+  font-size: 28px;
+  cursor: pointer;
+  z-index: 5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.afp-center-play:hover {
+  background: rgba(12, 13, 18, 0.9);
+}
+
+.afp-next {
+  position: absolute;
+  right: 12px;
+  bottom: 76px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #14161f;
+  border: 1px solid rgba(202, 233, 98, 0.45);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  z-index: 7;
+}
+
+.afp-next-text {
+  color: #eef0ff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.afp-next-play {
+  background: #cae962;
+  color: #0c0d12;
+}
+
+.afp-next-cancel {
+  color: #9aa0c8;
+}
+
+@media (max-width: 640px) {
+  .afp-vol-slider {
+    display: none;
+  }
+
+  .afp-time {
+    font-size: 12px;
+  }
+
+  .afp-btn {
+    min-width: 40px;
+    padding: 0 5px;
+  }
+}
