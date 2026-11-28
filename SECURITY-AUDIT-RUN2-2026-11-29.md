@@ -63,8 +63,21 @@ Test suite: 32/32 smoke + 153/153 E2E = 185 green (1 new audit regression test).
   browser after deploy.
 - **NV2:** DNS-rebinding residual from run-1 C5-SSRF is unchanged (accepted, carried forward).
 
+## ZAP aws5 ALERTS (all noise, no fix — false positives with evidence)
+
+- **Low — Timestamp Disclosure - Unix, `js/vendor/hls.min.js?v=1`:** evidence `1886614376`
+  is the MP4 box-type magic `0x70747466` (`getUint32(4)` comparison in hls.js MP4 parsing),
+  not a Unix timestamp. Editing the vendored library to silence it would be wrong.
+- **Informational — Suspicious Comments, `js/aniflick-player.js?v=2` / `js/login.js?v=6` /
+  `js/zoro-aizen.js?v=44`:** ordinary dev comments (`loadToken` is an internal
+  load-generation counter, not a secret; the login.js comment names audit C4). No
+  credentials, paths or secrets disclosed. Same alert class was accepted as noise in
+  aws3 (31 informational). Note aws4's "0 alerts" was a coverage artifact: its spider
+  never fetched the player JS files at all (42 URLs, no `aniflick-player.js`/`hls.min.js`
+  in the URL list); aws5 found 47 URLs.
+
 ## DEPLOY + LIVE VERIFICATION
 
-- **Commit:** TBD (audit fix) on top of `4d5c8f8`, pushed to `faijaleaqbal/Aniverse` master.
+- **Commit:** `e1bc0a3` (audit fix) on top of `4d5c8f8`, pushed to `faijaleaqbal/Aniverse` master.
 - **EC2:** `git pull` → `sudo systemctl restart aniverse` → service **active**.
-- **ZAP:** baseline re-scan from EC2 — TBD (target: 0 total alerts, same bar as aws4).
+- **ZAP:** baseline re-scan from EC2 (`run_baseline5.py`, same method as aws4) — **47 URLs, 4 total alerts: 0 High, 0 Medium, 1 Low, 3 Informational.** The 4 are scanner noise, not findings (see below). Reports: `~/workspace/tools/zap/zap-baseline-report-aws5.{json,html,log}` (also on EC2 at `~/zap/`).
