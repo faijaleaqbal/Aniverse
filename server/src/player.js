@@ -275,24 +275,6 @@ async function nxshaApi(path, obj, { timeoutMs = 15_000 } = {}) {
 }
 
 /**
- * The nxsha.space embed page for a TMDB episode, forced to Hindi.
- * This is NOT a direct stream: the embed page plays in a real browser
- * (verified by ear for Frieren S1E1) but the EC2 datacenter IP is
- * Cloudflare-blocked from the nxsha API, so the server cannot resolve a
- * direct Nitro .m3u8 from EC2. The endpoint offers this URL as an
- * embed fallback for Hindi when neither Nitro nor Vidstream-3 resolves.
- */
-export function nxshaEmbedUrl({ tmdbId, season = 1, episode = 1 } = {}) {
-  const id = Math.trunc(Number(tmdbId));
-  const s = Math.trunc(Number(season));
-  const ep = Math.trunc(Number(episode));
-  if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(s) || s <= 0 || !Number.isFinite(ep) || ep <= 0) {
-    return null;
-  }
-  return `${NXS_API_ORIGIN_DEFAULT}/embed/tv/${id}/${s}/${ep}?lang=hi`;
-}
-
-/**
  * Resolve the Nitro (multi-lang) direct master .m3u8 for a TMDB episode.
  * Returns null when Nitro has no source for it.
  */

@@ -373,19 +373,7 @@
     var ordered = [];
     FALLBACK_ORDER.forEach(function (id) { if (ids.indexOf(id) >= 0) ordered.push(id); });
     ids.forEach(function (id) { if (ordered.indexOf(id) < 0) ordered.push(id); });
-    /* Embed fallbacks (nxsha) play in a third-party iframe: try every
-       direct stream first, the embed last — even if it is Hindi. */
-    var byId = {};
-    langs.forEach(function (l) { byId[l.id] = l; });
-    var direct = ordered.filter(function (id) { return !byId[id] || byId[id].source !== "nxsha-embed"; });
-    var embed = ordered.filter(function (id) { return byId[id] && byId[id].source === "nxsha-embed"; });
-    return direct.concat(embed);
-  };
-
-  Player.prototype.languageEntry = function (langId) {
-    var langs = (this.payload && this.payload.languages) || [];
-    for (var i = 0; i < langs.length; i++) if (langs[i].id === langId) return langs[i];
-    return null;
+    return ordered;
   };
 
   Player.prototype.streamFor = function (langId) {
@@ -396,12 +384,6 @@
       if (s.vidstream3 && s.vidstream3.qualities && s.vidstream3.qualities.length) {
         return { kind: "vidstream3", qualities: s.vidstream3.qualities, def: s.vidstream3.defaultLabel };
       }
-      /* No direct Hindi stream: the endpoint may offer the nxsha embed
-         page instead (server cannot resolve Nitro from a datacenter IP).
-         The embed plays in a sandboxed iframe, tried only after every
-         direct language (see languageOrder). */
-      var entry = this.languageEntry("hi");
-      if (entry && entry.embedUrl) return { kind: "embed", embedUrl: entry.embedUrl };
       return null;
     }
     if (langId === "ja") return s.zokoSub ? { kind: "hls", url: s.zokoSub.masterUrl, skip: s.zokoSub.skip } : null;
@@ -451,15 +433,6 @@
     if (this.cb.onFallbackNotice && Object.keys(this.tried).length > 1) {
       this.cb.onFallbackNotice("Switched audio to " + this.languageLabel(langId) + ".");
     }
-    if (stream.kind === "embed") {
-      /* Hindi via the third-party embed page: show it sandboxed, with a
-         plain toast (the embed has its own player UI and may show ads). */
-      if (this.cb.onFallbackNotice) this.cb.onFallbackNotice("Hindi plays in the external player for this title.");
-      this.showFallback(stream.embedUrl, "Nxsha player (Hindi)");
-      return;
-    }
-    /* A direct stream after an embed fallback: put the iframe away first. */
-    this.hideFallback();
     var url = stream.kind === "vidstream3"
       ? this.pickVidstreamQuality(stream.qualities, stream.def)
       : stream.url;
@@ -921,7 +894,7 @@
   };
 
   /* ------------------------------------------------ TVplus iframe fallback */
-  Player.prototype.showFallback = function (embedUrl, title) {
+  Player.prototype.showFallback = function (embedUrl) {
     var self = this;
     this.hideFallback();
     this.fallbackActive = true;
@@ -929,7 +902,7 @@
     if (!frame) return;
     frame.style.display = "";
     frame.setAttribute("sandbox", "allow-scripts allow-forms allow-presentation");
-    frame.title = title || "TVplus player";
+    frame.title = "TVplus player";
     frame.addEventListener("load", function onLoad() {
       frame.removeEventListener("load", onLoad);
       if (!self.fallbackActive) return;

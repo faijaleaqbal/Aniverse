@@ -105,7 +105,6 @@ import {
   resolveNitroStream,
   resolveNitroSubtitles,
   resolveVidstream3Stream,
-  nxshaEmbedUrl,
 } from "./player.js";
 
 const app = express();
@@ -126,7 +125,7 @@ const CSP_HEADER = [
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data: https://s4.anilist.co",
-  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://nxsha.space https://challenges.cloudflare.com",
+  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com",
   "frame-ancestors 'self'",
   "media-src 'self' https://hls.dramahot.top https://hls1.drama1.cfd https://hls1.drama2.cfd https://hls1.drama3.cfd https://hls1.proxy1.cfd https://hls1.proxy2.cfd https://wts.itsnitrox.tech https://hugh.cdn.rumble.cloud",
   "connect-src 'self' https://zokoanime.video https://hls.dramahot.top https://hls1.drama1.cfd https://hls1.drama2.cfd https://hls1.drama3.cfd https://hls1.proxy1.cfd https://hls1.proxy2.cfd https://wts.itsnitrox.tech https://hugh.cdn.rumble.cloud https://dl.opensubtitles.org",
@@ -1668,22 +1667,6 @@ app.get("/api/player/streams", async (req, res, next) => {
         source: nitro ? "nitro" : "vidstream3",
         subtitles: nitroSubs ? { lang: "en", label: "English", src: nitroSubs.uri, format: "srt" } : null,
       });
-    } else if (hasTmdb) {
-      /* No direct Hindi stream resolves from this server (Nitro's API is
-         Cloudflare-blocked for the EC2 datacenter IP, and Vidstream-3 does
-         not carry the title) — offer Hindi through the nxsha embed page,
-         which plays in a real browser. The player iframes it (sandboxed)
-         only when the viewer picks Hindi; direct streams always win. */
-      const embedUrl = nxshaEmbedUrl({ tmdbId, season: tmdbSeason, episode: tmdbEp });
-      if (embedUrl) {
-        languages.push({
-          id: "hi",
-          label: "Hindi",
-          source: "nxsha-embed",
-          embedUrl,
-          subtitles: null,
-        });
-      }
     }
     if (zokoSub) {
       languages.push({

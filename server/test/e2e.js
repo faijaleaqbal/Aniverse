@@ -2860,19 +2860,6 @@ async function runTests() {
       assert.ok(clearSrc && clearSrc[0].includes("zokoNoPlaybackTimer"), "clearPlayerTimersAndProbes must clear the deadline timer");
     });
 
-    // Custom player (2026-11-29): when no direct Hindi stream resolves, the
-    // player offers Hindi through the sandboxed nxsha embed page — tried
-    // only after every direct language, never as the default.
-    await test("Player module: Hindi embed fallback is offered last, sandboxed, and labelled", async () => {
-      const playerJs = readFileSync(fileURLToPath(new URL("../../ani-verse/js/aniflick-player.js", import.meta.url)), "utf8");
-      assert.ok(playerJs.includes('kind: "embed"'), "streamFor can return an embed stream");
-      assert.ok(playerJs.includes("entry.embedUrl"), "the embed URL comes from the language entry, never a hardcoded host");
-      assert.ok(playerJs.includes('showFallback(stream.embedUrl, "Nxsha player (Hindi)")'), "the embed fallback is shown with its own title");
-      assert.ok(playerJs.includes('source !== "nxsha-embed"'), "languageOrder puts embed languages after direct ones");
-      assert.ok(playerJs.includes('frame.setAttribute("sandbox", "allow-scripts allow-forms allow-presentation")'), "the embed iframe keeps the B1 sandbox (no allow-same-origin)");
-      assert.ok(!playerJs.includes("allow-same-origin"), "the player module never grants allow-same-origin");
-    });
-
     // 76. Remind Me on detail pages (live-browser defect #2, 23 Nov): the flow
     //     worked from the Schedule page, but detail pages had no button at all.
     //     Airing + upcoming titles (catalog AND live) now get the same
@@ -3568,7 +3555,7 @@ async function runTests() {
 
       const csp = res.headers.get("content-security-policy") || "";
       assert.ok(csp.includes("script-src 'self' https://challenges.cloudflare.com"), "script-src allows Turnstile");
-      assert.ok(csp.includes("frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://nxsha.space https://challenges.cloudflare.com"), "frame-src allows Turnstile");
+      assert.ok(csp.includes("frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com"), "frame-src allows Turnstile");
       assert.ok(csp.includes("style-src 'self'"), "style-src remains strict 'self'");
       assert.ok(!csp.includes("'unsafe-inline'"), "CSP never reintroduces unsafe-inline");
       assert.equal(res.headers.get("cache-control"), "no-cache, no-store, must-revalidate");
@@ -3920,7 +3907,6 @@ async function runTests() {
       for (const origin of [
         "https://zokoanime.video",
         "https://embed.animetvplus.site",
-        "https://nxsha.space",
         "https://challenges.cloudflare.com",
       ]) {
         assert.ok(csp.includes(origin), `CSP keeps ${origin}`);
@@ -4050,26 +4036,6 @@ async function runTests() {
           assert.ok(typeof s.masterUrl === "string" && s.masterUrl.startsWith("https://"), `${key} masterUrl is https`);
         }
       }
-      const narutoHi = data.languages.find((l) => l.id === "hi");
-      assert.notEqual(narutoHi.source, "nxsha-embed", "Naruto Hindi is a direct stream, not the embed fallback");
-
-      /* Frieren has no direct Hindi stream from a datacenter IP (Nitro's
-         API is Cloudflare-blocked for EC2, Vidstream-3 does not carry it)
-         — but this test runs on the VM, whose egress IP is NOT blocked, so
-         Nitro may resolve directly here. Either way Hindi must be offered,
-         and the embed fallback (when used) must point at the right page. */
-      const frierenRes = await fetch(`${baseUrl}/api/player/streams?slug=cobalt-season&ep=1`);
-      assert.equal(frierenRes.status, 200);
-      const frieren = await frierenRes.json();
-      assert.ok(frieren.languages.some((l) => l.id === "hi"), "Frieren offers Hindi");
-      const frierenHi = frieren.languages.find((l) => l.id === "hi");
-      assert.ok(["nitro", "vidstream3", "nxsha-embed"].includes(frierenHi.source), "Frieren Hindi comes from a known source");
-      if (frierenHi.source === "nxsha-embed") {
-        assert.ok(
-          typeof frierenHi.embedUrl === "string" && frierenHi.embedUrl.startsWith("https://nxsha.space/embed/tv/209867/1/1?lang=hi"),
-          "embed-fallback Hindi URL is the nxsha page for TMDB 209867 S1E1"
-        );
-      }
     });
 
     await test("GET /api/player/streams 404s on unknown slug / out-of-range episode and rate-limits at 30/min", async () => {
@@ -4081,12 +4047,12 @@ async function runTests() {
       mockAniList({ mediaById: {} });
       const badLive = await fetch(`${baseUrl}/api/player/streams?live=999999999&ep=1`);
       assert.equal(badLive.status, 404);
-      /* The limiter runs before resolution, so 404s count toward it: 2 live
-         calls + 3 above = 5 requests so far; 25 more fill the 30/min window,
+      /* The limiter runs before resolution, so 404s count toward it: 1 live
+         test + 3 above = 4 requests so far; 26 more fill the 30/min window,
          and the 31st must be 429. (Only this test calls the endpoint.) */
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < 26; i++) {
         const r = await fetch(`${baseUrl}/api/player/streams?slug=does-not-exist&ep=1`);
-        assert.equal(r.status, 404, `request ${i + 6} of the window still allowed`);
+        assert.equal(r.status, 404, `request ${i + 5} of the window still allowed`);
       }
       const limited = await fetch(`${baseUrl}/api/player/streams?slug=does-not-exist&ep=1`);
       assert.equal(limited.status, 429, "31st request in a minute is rate-limited");

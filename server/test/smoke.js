@@ -17,7 +17,6 @@ import {
 import { buildDetailSeo, truncateDescription } from "../src/seo.js";
 import { extractTmdbFromExternalLinks, resolveTmdbInfo } from "../src/tmdb.js";
 import { isBlakiteUnavailableHtml, withHindiAvailability, clearHindiCaches } from "../src/hindi.js";
-import { buildBlakiteQualities, encodeNxshaQ, decodeNxshaHash, nxshaEmbedUrl } from "../src/player.js";
 import { resolveProbeUrl } from "../src/dub-check.js";
 
 console.log("=== Running ZokoAnime Unit / Smoke Tests ===");
@@ -538,47 +537,11 @@ test("login.js wires Turnstile error-callback and names the 110200 domain fix", 
   );
 });
 
-// Custom player (2026-11-29): blakite per-quality HLS builder
-test("buildBlakiteQualities builds per-quality HLS URLs from window.CFG ranges", () => {
-  const qs = buildBlakiteQualities({
-    dataId: "abc123",
-    format: "M3U8",
-    ranges: "0-100 (240p)\n101-200 (360p)\n201-300 (480p)\n301-400 (720p)",
-    qid: 4,
-    quality: "480p",
-  });
-  assert.equal(qs.length, 4);
-  assert.deepEqual(qs.map((q) => q.h), [240, 360, 480, 720]);
-  const q480 = qs.find((q) => q.h === 480);
-  assert.equal(q480.type, "hls");
-  assert.ok(q480.url.startsWith("https://hugh.cdn.rumble.cloud/video/abc123.caa.tar?r_file=chunklist.m3u8"), "480p uses the caa code on rumble.cloud");
-  assert.ok(q480.url.includes("r_range=201-300"), "480p carries its byte range");
-  assert.deepEqual(buildBlakiteQualities({}), [], "a cfg without dataId builds nothing");
-  assert.deepEqual(buildBlakiteQualities(null), [], "a null cfg builds nothing");
-  /* No ranges: fall back to qid count, lowest qualities first. */
-  const fallback = buildBlakiteQualities({ dataId: "zz9", format: "M3U8", qid: 2 });
-  assert.deepEqual(fallback.map((q) => q.h), [240, 360]);
-  assert.ok(fallback[0].url.includes("r_file=chunklist.m3u8"), "fallback qualities are HLS too");
-});
-
-// Custom player (2026-11-29): nxsha AES q scheme round-trips
-test("encodeNxshaQ / decodeNxshaHash round-trip the CryptoJS passphrase scheme", () => {
-  const dec = decodeNxshaHash(encodeNxshaQ({ tmdbId: 209867, provider: "nitro", season: 1, episode: 1 }));
-  assert.deepEqual(dec, { tmdbId: 209867, provider: "nitro", season: 1, episode: 1 });
-  assert.equal(decodeNxshaHash("not-base64!!"), null, "garbage decodes to null");
-  assert.equal(decodeNxshaHash(""), null, "empty decodes to null");
-});
-
-// Custom player (2026-11-29): nxsha embed fallback URL for Hindi
-test("nxshaEmbedUrl builds the Hindi-forced embed URL, null for bad ids", () => {
-  assert.equal(
-    nxshaEmbedUrl({ tmdbId: 209867, season: 1, episode: 1 }),
-    "https://nxsha.space/embed/tv/209867/1/1?lang=hi"
-  );
-  assert.equal(nxshaEmbedUrl({ tmdbId: 280042, season: 1, episode: 5 }), "https://nxsha.space/embed/tv/280042/1/5?lang=hi");
-  assert.equal(nxshaEmbedUrl({ tmdbId: 0, season: 1, episode: 1 }), null, "a zero TMDB id builds nothing");
-  assert.equal(nxshaEmbedUrl({}), null, "a missing TMDB id builds nothing");
-});
+// (Custom-player unit tests removed with the 2026-11-29 player revert:
+// hls.dramahot.top referer-gates its manifests to zokoanime.video, so the
+// direct Zoko streams can never play from a browser — see
+// ~/workspace/aniflick-player-fix-2026-11-29.md. The blakite/nxsha helpers
+// lived in the deleted server/src/player.js.)
 
 // Security audit run-2 P1: resolveProbeUrl must reject IPv6 literals and
 // special-use IPv4 ranges — the guard previously only matched dotted IPv4,
