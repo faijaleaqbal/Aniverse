@@ -18,6 +18,7 @@ import { buildDetailSeo, truncateDescription } from "../src/seo.js";
 import { extractTmdbFromExternalLinks, resolveTmdbInfo } from "../src/tmdb.js";
 import { isBlakiteUnavailableHtml, withHindiAvailability, clearHindiCaches } from "../src/hindi.js";
 import { buildBlakiteQualities, encodeNxshaQ, decodeNxshaHash, nxshaEmbedUrl } from "../src/player.js";
+import { resolveProbeUrl } from "../src/dub-check.js";
 
 console.log("=== Running ZokoAnime Unit / Smoke Tests ===");
 
@@ -577,6 +578,41 @@ test("nxshaEmbedUrl builds the Hindi-forced embed URL, null for bad ids", () => 
   assert.equal(nxshaEmbedUrl({ tmdbId: 280042, season: 1, episode: 5 }), "https://nxsha.space/embed/tv/280042/1/5?lang=hi");
   assert.equal(nxshaEmbedUrl({ tmdbId: 0, season: 1, episode: 1 }), null, "a zero TMDB id builds nothing");
   assert.equal(nxshaEmbedUrl({}), null, "a missing TMDB id builds nothing");
+});
+
+// Security audit run-2 P1: resolveProbeUrl must reject IPv6 literals and
+// special-use IPv4 ranges — the guard previously only matched dotted IPv4,
+// so https://[::1]/, https://[fe80::1]/ and https://[::ffff:127.0.0.1]/
+// were all allowed and a provider-steered URL could reach loopback.
+test("AUDIT run-2 P1: resolveProbeUrl rejects IPv6 loopback/link-local/mapped hosts and CGNAT/benchmark ranges", () => {
+  for (const bad of [
+    "https://[::1]/x.m3u8",
+    "https://[0:0:0:0:0:0:0:1]/x.m3u8",
+    "https://[fe80::1]/x.m3u8",
+    "https://[fd00::1]/x.m3u8",
+    "https://[::ffff:127.0.0.1]/x.m3u8",
+    "https://[::ffff:7f00:1]/x.m3u8",
+    "https://100.64.0.1/x.m3u8",
+    "https://192.0.0.1/x.m3u8",
+    "https://198.18.0.1/x.m3u8",
+    "https://127.0.0.1/x.m3u8",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://0x7f000001/x.m3u8",
+    "https://0177.0.0.1/x.m3u8",
+    "http://hls.dramahot.top/x.m3u8",
+  ]) {
+    assert.throws(() => resolveProbeUrl(bad), /probe url/, `${bad} must be rejected`);
+  }
+  assert.equal(
+    resolveProbeUrl("https://hls.dramahot.top/x.m3u8"),
+    "https://hls.dramahot.top/x.m3u8",
+    "a legit public HLS host still passes"
+  );
+  assert.equal(
+    resolveProbeUrl("https://wts.itsnitrox.tech/x.m3u8"),
+    "https://wts.itsnitrox.tech/x.m3u8",
+    "a legit Nitro host still passes"
+  );
 });
 
 console.log(`\nAll ${passed} smoke / unit tests passed successfully!\n`);

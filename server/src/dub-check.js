@@ -93,13 +93,25 @@ export function resolveProbeUrl(raw, base) {
 function isPublicHost(hostname) {
   const h = hostname.toLowerCase();
   if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local")) return false;
+  /* SECURITY (audit run-2 P1): IPv6 literals bypassed this guard entirely —
+     the IPv4 regex below never matched a colon-bearing hostname, so
+     https://[::1]/, https://[fe80::1]/ and the IPv4-mapped
+     https://[::ffff:127.0.0.1]/ were all ALLOWED and a provider-steered URL
+     could reach the loopback/link-local stack. Reject every colon-bearing
+     hostname: no legitimate stream host is an IPv6 literal. */
+  if (h.includes(":")) return false;
   const v4 = h.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
   if (v4) {
-    const [a, b] = v4.slice(1, 3).map(Number);
+    const [a, b, c] = v4.slice(1, 4).map(Number);
     if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
     if (a === 172 && b >= 16 && b <= 31) return false;
     if (a === 192 && b === 168) return false;
     if (a === 169 && b === 254) return false;
+    /* Special-use ranges with no legitimate public stream host: CGNAT
+       100.64.0.0/10, IANA 192.0.0.0/24, benchmarking 198.18.0.0/15. */
+    if (a === 100 && b >= 64 && b <= 127) return false;
+    if (a === 192 && b === 0 && c === 0) return false;
+    if (a === 198 && b >= 18 && b <= 19) return false;
   }
   return true;
 }
