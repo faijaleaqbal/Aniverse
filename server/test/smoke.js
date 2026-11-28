@@ -412,17 +412,28 @@ test("withHindiAvailability uses the swept map: true when Vidstream-3 or Nitro h
   clearHindiCaches();
   assert.deepEqual(
     withHindiAvailability({ tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0 }),
-    { tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0, hindiAvailable: false }
+    { tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0, hindiAvailable: false, hindiNitro: false }
   );
   /* Frieren (209867): no Vidstream-3, Nitro-only — still Hindi, badge allowed. */
   assert.deepEqual(
     withHindiAvailability({ tmdbId: 209867, tmdbSeason: 1, tmdbEpisodeOffset: 0 }),
-    { tmdbId: 209867, tmdbSeason: 1, tmdbEpisodeOffset: 0, hindiAvailable: true }
+    { tmdbId: 209867, tmdbSeason: 1, tmdbEpisodeOffset: 0, hindiAvailable: true, hindiNitro: true }
   );
   /* Naruto (46260): both players. */
   assert.equal(
     withHindiAvailability({ tmdbId: 46260, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
     true
+  );
+  assert.equal(
+    withHindiAvailability({ tmdbId: 46260, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
+    true,
+    "Naruto is Nitro-carried too"
+  );
+  /* Wild Last Boss (280042): Vidstream-3 only, no Nitro. */
+  assert.equal(
+    withHindiAvailability({ tmdbId: 280042, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
+    false,
+    "Wild Last Boss has no Nitro copy"
   );
   /* Cowboy Bebop (30991): swept, neither player — badge must stay hidden. */
   assert.equal(

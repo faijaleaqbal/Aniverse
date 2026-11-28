@@ -119,26 +119,31 @@ export function getKnownVidstream3Availability({ tmdbId, season = 1, episode = 1
 }
 
 /**
- * Attach `hindiAvailable` (`true` | `false`) to a resolved TMDB info object.
- * A live Vidstream-3 probe cache entry always wins; otherwise the startup sweep
- * map (`hindi-availability.json`, Vidstream-3 OR Nitro) is the source of truth
- * and unswept titles default to `false`.
+ * Attach `hindiAvailable` (`true` | `false`) and `hindiNitro` (`true` | `false`)
+ * to a resolved TMDB info object.
+ * A live Vidstream-3 probe cache entry always wins for the Vidstream-3 half;
+ * Nitro (nxsha.space) is a separate Hindi source, so a title stays
+ * Hindi-available via Nitro even when Vidstream-3 has no copy (e.g. Frieren).
+ * Otherwise the startup sweep map (`hindi-availability.json`, Vidstream-3 OR
+ * Nitro) is the source of truth and unswept titles default to `false`.
  */
 export function withHindiAvailability(tmdbInfo = {}) {
   const tmdbId = tmdbInfo && tmdbInfo.tmdbId ? Number(tmdbInfo.tmdbId) : null;
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
-    return { ...tmdbInfo, hindiAvailable: false };
+    return { ...tmdbInfo, hindiAvailable: false, hindiNitro: false };
   }
   const season = Number(tmdbInfo.tmdbSeason) > 0 ? Math.floor(Number(tmdbInfo.tmdbSeason)) : 1;
   const offset = Number(tmdbInfo.tmdbEpisodeOffset) > 0 ? Math.floor(Number(tmdbInfo.tmdbEpisodeOffset)) : 0;
+  const mapped = HINDI_AVAILABILITY_BY_TMDB.get(Math.trunc(tmdbId));
+  const hindiNitro = Boolean(mapped && mapped.nitro);
   const liveKnown = getKnownVidstream3Availability({ tmdbId, season, episode: 1 + offset });
   if (liveKnown !== null) {
-    return { ...tmdbInfo, hindiAvailable: liveKnown };
+    return { ...tmdbInfo, hindiAvailable: liveKnown || hindiNitro, hindiNitro };
   }
-  const mapped = HINDI_AVAILABILITY_BY_TMDB.get(Math.trunc(tmdbId));
   return {
     ...tmdbInfo,
     hindiAvailable: Boolean(mapped && (mapped.vidstream3 || mapped.nitro)),
+    hindiNitro,
   };
 }
 

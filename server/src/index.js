@@ -117,7 +117,7 @@ const CSP_HEADER = [
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data: https://s4.anilist.co",
-  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com https://blakiteapi.xyz",
+  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com https://blakiteapi.xyz https://nxsha.space",
   "frame-ancestors 'self'",
   "connect-src 'self' https://zokoanime.video",
   "object-src 'none'",

@@ -377,11 +377,13 @@
   /* __HINDI_PLAYER_LOGIC_START__ */
   const VIDSTREAM3_SERVER_ID = "vidstream3";
   const VIDSTREAM3_ORIGIN = "https://blakiteapi.xyz";
+  const NXSHA_SERVER_ID = "nxsha";
+  const NXSHA_ORIGIN = "https://nxsha.space";
   const HINDI_AVAIL_SS_KEY = "av_vidstream3_avail_v1";
   const HINDI_AVAIL_MEM = new Map();
 
   function isHindiServer(server) {
-    return server === VIDSTREAM3_SERVER_ID;
+    return server === VIDSTREAM3_SERVER_ID || server === NXSHA_SERVER_ID;
   }
 
   function hasHindiPlayers(t) {
@@ -474,6 +476,15 @@
     if (!hasHindiPlayers(t)) return null;
     const { season, ep } = getHindiSeasonEpisode(t, epNum);
     return `${VIDSTREAM3_ORIGIN}/embed/${Math.floor(Number(t.tmdbId))}/${season}-${ep}`;
+  }
+
+  /* Nxsha (Hindi) — embed forces Hindi via ?lang=hi. No live server-side
+     availability probe: nxsha's API 403s from the datacenter IP, so the
+     sweep map (titleData.hindiNitro) gates the button instead. */
+  function getNxshaEmbedUrl(t, epNum) {
+    if (!hasHindiPlayers(t)) return null;
+    const { season, ep } = getHindiSeasonEpisode(t, epNum);
+    return `${NXSHA_ORIGIN}/embed/tv/${Math.floor(Number(t.tmdbId))}/${season}/${ep}?lang=hi`;
   }
   /* __HINDI_PLAYER_LOGIC_END__ */
 
@@ -3573,6 +3584,7 @@
       megaplay: PLAYER_IFRAME_SANDBOX,
       animegg: PLAYER_IFRAME_SANDBOX,
       vidstream3: PLAYER_IFRAME_SANDBOX,
+      nxsha: PLAYER_IFRAME_SANDBOX,
     };
     /* __PLAYER_IFRAME_SANDBOX_END__ */
     let iframe = document.getElementById("zoko-embed-frame");
@@ -3963,7 +3975,7 @@
         if (server === "backup") showBackupNote("TVplus player isn't responding.");
         else if (server === "megaplay") showMegaPlayFailureOffer("MegaPlay isn't responding.");
         else if (server === ANIMEGG_SERVER_ID) showAnimeggFailureOffer("The animegg player isn't responding.");
-        else if (isHindiServer(server)) showHindiFailureOffer("Vidstream-3 (Hindi) isn't responding.");
+        else if (isHindiServer(server)) showHindiFailureOffer(server === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
         else fallbackToBackup("Main player isn't responding — switched to TVplus player.");
       }, SWITCH_SETTLE_TIMEOUT_MS);
     }
@@ -4168,7 +4180,7 @@
         markPlayerSettled();
         if (spinner) spinner.hidden = true;
         if (coverOverlay) coverOverlay.style.display = "none";
-        showHindiFailureOffer("Vidstream-3 (Hindi) isn't responding.");
+        showHindiFailureOffer(activeServer === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
       }, HINDI_NO_LOAD_TIMEOUT_MS);
     }
 
@@ -4176,6 +4188,7 @@
       if (server !== "zoko" && server !== "backup" && server !== ANIMEGG_SERVER_ID && !isHindiServer(server)) return;
       if (isHindiServer(server) && !hasHindiPlayers(titleData)) return;
       if (server === VIDSTREAM3_SERVER_ID && vidstream3State === "unavailable") return;
+      if (server === NXSHA_SERVER_ID && (!titleData || titleData.hindiNitro !== true)) return;
       if (server === activeServer) return;
       
       loadToken++;
@@ -4210,7 +4223,10 @@
     function updateWatchBadges() {
       const badgesEl = document.getElementById("watch-anime-badges");
       if (!badgesEl || !titleData) return;
-      const showMultiAudio = hasHindiPlayers(titleData) && vidstream3State === "available";
+      const showMultiAudio = hasHindiPlayers(titleData) && (
+        vidstream3State === "available" ||
+        (titleData.hindiNitro === true && vidstream3State === "unavailable")
+      );
       const badgeParts = [
         showMultiAudio ? `<span class="badge badge-multi-audio">Multi Audio</span>` : "",
         titleData.is18plus ? `<span class="badge badge-18plus">18+</span>` : "",
@@ -4224,13 +4240,20 @@
       const onMegaPlay = activeServer === "megaplay";
       const onAnimegg = activeServer === ANIMEGG_SERVER_ID;
       const onVidstream3 = activeServer === VIDSTREAM3_SERVER_ID;
-      const onHindi = onVidstream3;
+      const onNxsha = activeServer === NXSHA_SERVER_ID;
+      const onHindi = onVidstream3 || onNxsha;
       const hindiAvailable = hasHindiPlayers(titleData);
       if (serverSwitcher) {
         serverSwitcher.querySelectorAll(".server-pill").forEach((p) => {
           p.classList.toggle("active", p.dataset.server === activeServer);
           if (p.dataset.server === VIDSTREAM3_SERVER_ID) {
             p.hidden = !hindiAvailable || vidstream3State !== "available";
+          }
+          if (p.dataset.server === NXSHA_SERVER_ID) {
+            /* Nxsha is the Hindi fallback: show it only when the sweep map
+               says Nitro carries this title AND Vidstream-3 is not the
+               available Hindi source — at most ONE Hindi button. */
+            p.hidden = !(titleData && titleData.hindiNitro === true) || vidstream3State === "available";
           }
           if (p.dataset.server === ANIMEGG_SERVER_ID) {
             const off = animeggState === "unavailable";
@@ -4246,6 +4269,7 @@
           : onBackup ? "TVplus player"
           : onAnimegg ? "animegg player"
           : onVidstream3 ? "Vidstream-3 (Hindi) player"
+          : onNxsha ? "Nxsha (Hindi) player"
           : "ZokoAnime player";
       }
       if (trackSwitcher) {
@@ -4297,6 +4321,7 @@
               : onBackup ? "Not available on the TVplus player"
               : onAnimegg ? "Not available on the animegg player"
               : onVidstream3 ? "Not available on the Vidstream-3 (Hindi) player"
+              : onNxsha ? "Not available on the Nxsha (Hindi) player"
               : key === "autoplay" ? "MegaPlay always auto-plays"
               : "Not available on the MegaPlay player";
           }
@@ -4312,6 +4337,8 @@
           ? '<span class="text-zoro-lime">⚡</span> Stream with animegg (Sub, SD)'
           : onVidstream3
           ? '<span class="text-zoro-lime">⚡</span> Stream with Vidstream-3 (Hindi)'
+          : onNxsha
+          ? '<span class="text-zoro-lime">⚡</span> Stream with Nxsha (Hindi)'
           : '<span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)';
       }
       updateWatchBadges();
@@ -5042,6 +5069,11 @@
           return;
         }
         streamUrl = getVidstream3EmbedUrl(titleData, currentEp);
+      } else if (activeServer === NXSHA_SERVER_ID) {
+        /* No availability probe: nxsha's API 403s from the datacenter IP,
+           so the sweep map (titleData.hindiNitro === true) already gated
+           the button. armHindiFailureDetection covers a dead player. */
+        streamUrl = getNxshaEmbedUrl(titleData, currentEp);
       } else if (activeServer === "megaplay") {
         streamUrl = getMegaPlayEmbedUrl(currentEp, currentTrack);
       } else if (activeServer === ANIMEGG_SERVER_ID) {
@@ -5097,6 +5129,7 @@
           : activeServer === "backup" ? "TVplus player"
           : activeServer === ANIMEGG_SERVER_ID ? "animegg player"
           : activeServer === VIDSTREAM3_SERVER_ID ? "Vidstream-3 (Hindi) player"
+          : activeServer === NXSHA_SERVER_ID ? "Nxsha (Hindi) player"
           : "ZokoAnime player";
         
       }
@@ -5880,12 +5913,21 @@
           // for a player that loaded and plays fine.
           playerReady = true;
           if (backupFailTimer) { clearTimeout(backupFailTimer); backupFailTimer = null; }
+          // TVplus never postMessages time/ready (opaque origin), so nothing
+          // else hides the spinner — hide it here or the "Loading stream…"
+          // overlay covers the video forever while audio plays.
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
           return;
         }
         if (activeServer === ANIMEGG_SERVER_ID) {
           markPlayerSettled();
           playerEp = currentEp;
           if (animeggFailTimer) { clearTimeout(animeggFailTimer); animeggFailTimer = null; }
+          // Same as backup: animegg never signals playback, so hide the
+          // spinner on load or it covers the video forever.
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
           return;
         }
         if (isHindiServer(activeServer)) {

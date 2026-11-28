@@ -3808,8 +3808,11 @@ async function runTests() {
       const zokoIdx = html.indexOf('data-server="zoko"');
       const backupIdx = html.indexOf('data-server="backup"');
       const vidstream3Idx = html.indexOf('data-server="vidstream3"');
+      const nxshaIdx = html.indexOf('data-server="nxsha"');
       assert.ok(zokoIdx >= 0 && backupIdx > zokoIdx, "Zoko and TVplus stay first in order");
       assert.ok(vidstream3Idx > backupIdx, "Vidstream-3 (Hindi) follows TVplus");
+      assert.ok(nxshaIdx > vidstream3Idx, "Nxsha (Hindi) follows Vidstream-3 (Hindi)");
+      assert.ok(html.includes("Nxsha (Hindi)"), "watch.html has Nxsha (Hindi) label");
       assert.ok(!html.includes('data-server="vidstream"'), "watch.html must not have Vidstream (Hindi) button");
       assert.ok(!html.includes("Vidstream (Hindi)"), "watch.html must not have Vidstream (Hindi) label");
       assert.ok(html.includes("Vidstream-3 (Hindi)"), "watch.html has Vidstream-3 (Hindi) label");
@@ -3831,6 +3834,11 @@ async function runTests() {
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-same-origin"));
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-popups"));
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-top-navigation"));
+      /* Nxsha (Hindi) uses the same sandbox as Vidstream-3 (audit B1). */
+      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha, PLAYER_IFRAME_SANDBOX, "nxsha is sandboxed");
+      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-same-origin"));
+      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-popups"));
+      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-top-navigation"));
 
       // 3. Vidstream-3 API paths, URL builder, and Multi Audio badge visibility logic
       const hindi = evalZoroBlock("HINDI_PLAYER_LOGIC", [
@@ -3843,8 +3851,11 @@ async function runTests() {
         "multiAudioDetailBadge",
         "getVidstream3ApiPath",
         "getVidstream3EmbedUrl",
+        "getNxshaEmbedUrl",
       ]);
       assert.equal(hindi.isHindiServer("vidstream3"), true);
+      assert.equal(hindi.isHindiServer("nxsha"), true, "nxsha is a Hindi server");
+      assert.equal(hindi.isHindiServer("zoko"), false);
       assert.equal(hindi.isHindiServer("vidstream"), false);
       assert.equal(hindi.hasHindiPlayers({ tmdbId: 31910 }), true);
       assert.equal(hindi.hasHindiPlayers({ tmdbId: null }), false);
@@ -3873,6 +3884,14 @@ async function runTests() {
       assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: 85937 }, 1), "https://blakiteapi.xyz/embed/85937/1-1");
       assert.equal(hindi.getVidstream3ApiPath({ tmdbId: null }, 1), null);
       assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: null }, 1), null);
+      /* Nxsha embed forces Hindi via ?lang=hi and mirrors the Vidstream-3
+         season/episode-offset math. */
+      assert.equal(hindi.getNxshaEmbedUrl({ tmdbId: 209867 }, 1), "https://nxsha.space/embed/tv/209867/1/1?lang=hi");
+      assert.equal(
+        hindi.getNxshaEmbedUrl({ tmdbId: 120089, tmdbSeason: 1, tmdbEpisodeOffset: 12 }, 1),
+        "https://nxsha.space/embed/tv/120089/1/13?lang=hi"
+      );
+      assert.equal(hindi.getNxshaEmbedUrl({ tmdbId: null }, 1), null);
       assert.ok(!js.includes("https://animedekho.tv"), "client JS must never reference animedekho.tv");
 
       // 4. CSP frame-src keeps blakiteapi.xyz and existing origins, and excludes ravok.buzz & animedekho.tv
@@ -3884,6 +3903,7 @@ async function runTests() {
         "https://embed.animetvplus.site",
         "https://challenges.cloudflare.com",
         "https://blakiteapi.xyz",
+        "https://nxsha.space",
       ]) {
         assert.ok(csp.includes(origin), `CSP frame-src keeps ${origin}`);
       }
@@ -3927,6 +3947,22 @@ async function runTests() {
       const liveWithoutTmdb = await fetch(`${baseUrl}/api/live/987222`);
       assert.equal(liveWithoutTmdb.status, 200);
       assert.equal((await liveWithoutTmdb.json()).title.tmdbId, null);
+    });
+
+    await test("Served zoro-aizen.js contains the Nxsha embed builder and the TVplus spinner hide", async () => {
+      const res = await fetch(`${baseUrl}/js/zoro-aizen.js?v=44`);
+      assert.equal(res.status, 200);
+      const served = await res.text();
+      assert.ok(served.includes("getNxshaEmbedUrl"), "served JS has the Nxsha embed URL builder");
+      assert.ok(served.includes("/embed/tv/"), "served JS builds nxsha.space embed URLs");
+      assert.ok(served.includes("NXSHA_ORIGIN"), "served JS defines the nxsha origin");
+      /* TVplus never postMessages time/ready (opaque origin), so the backup
+         load branch must hide the spinner/cover itself — otherwise the
+         "Loading stream…" overlay covers the video forever. */
+      assert.ok(
+        served.includes("TVplus never postMessages time/ready"),
+        "served JS hides the spinner on TVplus iframe load"
+      );
     });
 
     await test("Search dropdown ranking: exact > prefix > substring, across romaji/english titles", () => {
@@ -4009,7 +4045,9 @@ async function runTests() {
         assert.equal(availJson.available, true);
         assert.ok(availJson.embedUrl.endsWith("/embed/280042/1-1"));
 
-        // Live API responses reflect known Vidstream-3 availability from cache (Frieren false, Wild Last Boss true)
+        // Live API responses reflect known Vidstream-3 availability from cache, but
+        // Nitro is a separate Hindi source: Frieren's Vidstream-3 copy is missing
+        // yet it stays Hindi-available via Nitro (hindiNitro: true).
         mockAniList({
           mediaById: {
             987333: fakeMedia({
@@ -4025,9 +4063,11 @@ async function runTests() {
           },
         });
         const frierenLive = await (await fetch(`${baseUrl}/api/live/987333`)).json();
-        assert.equal(frierenLive.title.hindiAvailable, false, "Frieren cached unavailable must surface as hindiAvailable: false");
+        assert.equal(frierenLive.title.hindiAvailable, true, "Frieren stays Hindi-available via Nitro even when Vidstream-3 has no copy");
+        assert.equal(frierenLive.title.hindiNitro, true, "Frieren is Nitro-carried");
         const bossLive = await (await fetch(`${baseUrl}/api/live/987444`)).json();
         assert.equal(bossLive.title.hindiAvailable, true, "Wild Last Boss cached available must surface as hindiAvailable: true");
+        assert.equal(bossLive.title.hindiNitro, false, "Wild Last Boss has no Nitro copy");
 
         // /api/search results also surface hindiAvailable for pure live results
         mockAniList({
@@ -4047,8 +4087,10 @@ async function runTests() {
           ],
         });
         const searchRes = await (await fetch(`${baseUrl}/api/search?q=test`)).json();
-        assert.equal(searchRes.results[0].hindiAvailable, false);
+        assert.equal(searchRes.results[0].hindiAvailable, true, "Frieren search result stays Hindi-available via Nitro");
+        assert.equal(searchRes.results[0].hindiNitro, true);
         assert.equal(searchRes.results[1].hindiAvailable, true);
+        assert.equal(searchRes.results[1].hindiNitro, false, "Wild Last Boss search result has no Nitro copy");
 
         // Transient upstream failure fails open (available: true, checked: false)
         mode = "error";
