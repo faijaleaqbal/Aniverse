@@ -89,10 +89,6 @@ export const DUB_CHECK_MAX_ATTEMPTS = 30;
 export const DUB_CHECK_WINDOW_MS = 60 * 1000;
 export const HINDI_MAX_ATTEMPTS = 60;
 export const HINDI_WINDOW_MS = 60 * 1000;
-/* Custom-player stream resolution: one call fans out to Zoko + Nitro +
-   Vidstream-3, so the cap is per-IP per minute like the other probes. */
-export const PLAYER_STREAMS_MAX_ATTEMPTS = 30;
-export const PLAYER_STREAMS_WINDOW_MS = 60 * 1000;
 
 /* Password-reset token lifetimes. A reset link is short-lived (1 hour);
    the set-password link for a new social account lives a day, because the

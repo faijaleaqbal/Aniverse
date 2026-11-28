@@ -37,8 +37,6 @@ import {
   DUB_CHECK_WINDOW_MS,
   HINDI_MAX_ATTEMPTS,
   HINDI_WINDOW_MS,
-  PLAYER_STREAMS_MAX_ATTEMPTS,
-  PLAYER_STREAMS_WINDOW_MS,
   ZOKO_EMBED_ORIGIN,
   ZOKO_DEFAULT_SOURCE,
   ZOKO_DEFAULT_TRACK,
@@ -100,12 +98,6 @@ import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
 import { renderDetailHtml } from "./seo.js";
 import { resolveTmdbInfo } from "./tmdb.js";
 import { checkVidstream3Availability, withHindiAvailability } from "./hindi.js";
-import {
-  resolveZokoStream,
-  resolveNitroStream,
-  resolveNitroSubtitles,
-  resolveVidstream3Stream,
-} from "./player.js";
 
 const app = express();
 
@@ -125,10 +117,9 @@ const CSP_HEADER = [
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data: https://s4.anilist.co",
-  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com",
+  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com https://blakiteapi.xyz",
   "frame-ancestors 'self'",
-  "media-src 'self' https://hls.dramahot.top https://hls1.drama1.cfd https://hls1.drama2.cfd https://hls1.drama3.cfd https://hls1.proxy1.cfd https://hls1.proxy2.cfd https://wts.itsnitrox.tech https://hugh.cdn.rumble.cloud",
-  "connect-src 'self' https://zokoanime.video https://hls.dramahot.top https://hls1.drama1.cfd https://hls1.drama2.cfd https://hls1.drama3.cfd https://hls1.proxy1.cfd https://hls1.proxy2.cfd https://wts.itsnitrox.tech https://hugh.cdn.rumble.cloud https://dl.opensubtitles.org",
+  "connect-src 'self' https://zokoanime.video",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -172,7 +163,6 @@ const coverLimiter = createRateLimiter({ max: COVER_MAX_ATTEMPTS, windowMs: COVE
 const animeggLimiter = createRateLimiter({ max: ANIME_GG_MAX_ATTEMPTS, windowMs: ANIME_GG_WINDOW_MS });
 const dubCheckLimiter = createRateLimiter({ max: DUB_CHECK_MAX_ATTEMPTS, windowMs: DUB_CHECK_WINDOW_MS });
 const hindiLimiter = createRateLimiter({ max: HINDI_MAX_ATTEMPTS, windowMs: HINDI_WINDOW_MS });
-const playerStreamsLimiter = createRateLimiter({ max: PLAYER_STREAMS_MAX_ATTEMPTS, windowMs: PLAYER_STREAMS_WINDOW_MS });
 
 // Body parser (default to {} for non-JSON requests so routes never 500 on req.body.*)
 app.use(express.json());
@@ -1545,197 +1535,6 @@ app.get("/api/player/config", (req, res) => {
       autonext: true,
     },
   });
-});
-
-/* ==========================================================================
-   CUSTOM PLAYER — DIRECT STREAM RESOLUTION
-   ========================================================================== */
-
-/* GET /api/player/streams?slug=<slug>&ep=<n> or ?live=<anilistId>&ep=<n>
-   Resolves every playable audio language for one episode to DIRECT stream
-   URLs (no iframes): Hindi via Nitro (nxsha) or Vidstream-3, Japanese
-   (Sub/Hard-sub) and English Dub via Zoko. A language is listed only when
-   its stream actually resolved; a missing source is omitted, never faked.
-   TVplus has no direct stream, so it is returned as a fallback embed URL
-   for the player to iframe only when every direct stream fails. The
-   endpoint itself stays 200 with whatever resolved; unknown slug/live or
-   out-of-range episode is 404, like /api/stream. */
-app.get("/api/player/streams", async (req, res, next) => {
-  try {
-    const rl = playerStreamsLimiter.check(`ip:${clientIp(req)}`);
-    if (!rl.allowed) {
-      return res.status(429).json({ ok: false, error: "rate_limited" });
-    }
-    const epNum = toInt(req.query.ep, 1);
-    if (!Number.isInteger(epNum) || epNum < 1) {
-      throw notFound(`Episode ${req.query.ep} not found.`);
-    }
-    const trackParam = String(req.query.track || "sub").toLowerCase();
-
-    let slug = null;
-    let liveId = null;
-    let malId = null;
-    let anilistId = null;
-    let tmdbId = null;
-    let tmdbSeason = 1;
-    let tmdbEpisodeOffset = 0;
-    let totalEps = null;
-
-    if (req.query.live != null && String(req.query.live) !== "") {
-      liveId = toInt(req.query.live, null);
-      if (liveId == null || liveId <= 0) throw notFound("Title not found.");
-      let live;
-      try {
-        live = await getLiveTitle(liveId);
-      } catch (err) {
-        if (err instanceof AniListBusyError) return busyResponse(res);
-        throw err;
-      }
-      if (!live) throw notFound("Title not found.");
-      anilistId = liveId;
-      malId = live.malId != null ? Number(live.malId) : null;
-      const isFilm = String(live.format || "").toUpperCase() === "MOVIE";
-      if (isFilm) totalEps = 1;
-      else if (live.nextAiringEpisode && live.nextAiringEpisode.episode) {
-        totalEps = Math.max(0, Number(live.nextAiringEpisode.episode) - 1);
-      } else if (live.episodes != null) {
-        totalEps = Number(live.episodes);
-      }
-      const tmdb = resolveTmdbInfo({
-        anilistId: liveId,
-        malId,
-        format: live.format,
-        externalLinks: live.externalLinks,
-      });
-      tmdbId = tmdb.tmdbId;
-      tmdbSeason = tmdb.tmdbSeason || 1;
-      tmdbEpisodeOffset = tmdb.tmdbEpisodeOffset || 0;
-    } else {
-      slug = resolveSlug(req.query.slug || "");
-      if (!slug) throw notFound("Title not found.");
-      const title = db
-        .prepare("SELECT slug, mal_id, anilist_id, episodes, kind FROM titles WHERE slug = ?")
-        .get(slug);
-      if (!title) throw notFound("Title not found.");
-      malId = title.mal_id != null ? Number(title.mal_id) : null;
-      anilistId = title.anilist_id != null ? Number(title.anilist_id) : null;
-      totalEps = title.episodes != null ? Number(title.episodes) : null;
-      const tmdb = resolveTmdbInfo({ anilistId, malId, kind: title.kind, preferMal: true });
-      tmdbId = tmdb.tmdbId;
-      tmdbSeason = tmdb.tmdbSeason || 1;
-      tmdbEpisodeOffset = tmdb.tmdbEpisodeOffset || 0;
-    }
-    if (totalEps != null && epNum > totalEps) {
-      throw notFound(`Episode ${epNum} not found.`);
-    }
-
-    const tmdbEp = epNum + tmdbEpisodeOffset;
-    const hasTmdb = tmdbId != null && tmdbId > 0;
-
-    // Resolve everything in parallel; each resolver returns null on failure.
-    const dubCheckPromise = malId
-      ? checkDubAvailability(malId, epNum).catch(() => ({ available: null, reason: "probe-error" }))
-      : Promise.resolve({ available: null, reason: "no-mal-id" });
-    const [zokoSub, zokoHsub, zokoDub, nitro, vidstream3, nitroSubs, dubCheck] = await Promise.all([
-      malId ? resolveZokoStream({ malId, episode: epNum, track: "sub" }) : Promise.resolve(null),
-      malId ? resolveZokoStream({ malId, episode: epNum, track: "hsub" }) : Promise.resolve(null),
-      malId ? resolveZokoStream({ malId, episode: epNum, track: "dub" }) : Promise.resolve(null),
-      hasTmdb ? resolveNitroStream({ tmdbId, season: tmdbSeason, episode: tmdbEp }) : Promise.resolve(null),
-      hasTmdb
-        ? resolveVidstream3Stream({ tmdbId, season: tmdbSeason, episode: tmdbEp })
-        : Promise.resolve(null),
-      hasTmdb ? resolveNitroSubtitles({ tmdbId, season: tmdbSeason, episode: tmdbEp }) : Promise.resolve(null),
-      dubCheckPromise,
-    ]);
-
-    // A dub is real only when the probe says so (or, when the probe is
-    // unknown, when the dub payload is a different video from sub).
-    let dubAvailable = dubCheck && typeof dubCheck.available === "boolean" ? dubCheck.available : null;
-    if (dubAvailable == null && zokoDub && zokoSub) {
-      if (zokoDub.videoId != null && zokoSub.videoId != null) {
-        dubAvailable = zokoDub.videoId !== zokoSub.videoId;
-      }
-    }
-    const dubReal = zokoDub && dubAvailable !== false;
-
-    const languages = [];
-    const streams = { zokoSub, zokoHsub, zokoDub: dubReal ? zokoDub : null, nitro, vidstream3 };
-    if (nitro || vidstream3) {
-      languages.push({
-        id: "hi",
-        label: "Hindi",
-        source: nitro ? "nitro" : "vidstream3",
-        subtitles: nitroSubs ? { lang: "en", label: "English", src: nitroSubs.uri, format: "srt" } : null,
-      });
-    }
-    if (zokoSub) {
-      languages.push({
-        id: "ja",
-        label: "Japanese (Sub)",
-        source: "zoko",
-        subtitles:
-          zokoSub.subtitles && zokoSub.subtitles.length
-            ? { lang: "en", label: "English", src: zokoSub.subtitles[0].src, format: "vtt" }
-            : null,
-        skip: zokoSub.skip || null,
-      });
-    }
-    if (zokoHsub) {
-      languages.push({
-        id: "ja-hsub",
-        label: "Japanese (Hard-sub)",
-        source: "zoko",
-        subtitles: null,
-        skip: zokoHsub.skip || null,
-      });
-    }
-    if (dubReal) {
-      languages.push({
-        id: "dub",
-        label: "English (Dub)",
-        source: "zoko",
-        subtitles: null,
-        skip: zokoDub.skip || null,
-        available: dubAvailable,
-      });
-    }
-
-    const requestedLang =
-      trackParam === "dub" ? "dub" : trackParam === "hsub" ? "ja-hsub" : "ja";
-    const defaultLanguage = languages.some((l) => l.id === requestedLang)
-      ? requestedLang
-      : languages.some((l) => l.id === "ja")
-        ? "ja"
-        : languages.length
-          ? languages[0].id
-          : null;
-
-    // TVplus fallback (iframe only, when every direct stream fails).
-    let tvplusFallback = null;
-    const fallbackRoute = malId ? "mal" : anilistId ? "anilist" : null;
-    const fallbackId = malId || anilistId;
-    if (fallbackRoute && fallbackId) {
-      tvplusFallback = {
-        embedUrl: `https://embed.animetvplus.site/home/embed/${fallbackRoute}/${fallbackId}/${epNum}?accent=cae962`,
-      };
-    }
-
-    return res.json({
-      ok: true,
-      slug,
-      liveId,
-      episode: epNum,
-      malId,
-      anilistId,
-      tmdbId,
-      languages,
-      streams,
-      defaultLanguage,
-      tvplusFallback,
-    });
-  } catch (err) {
-    next(err);
-  }
 });
 
 /* ==========================================================================

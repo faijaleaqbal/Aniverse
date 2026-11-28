@@ -3607,9 +3607,6 @@
     const rangeTabs = document.querySelector(".ep-range-tabs");
 
     let titleData = null;
-    const videoEl = document.getElementById("aniflick-video");
-    let currentLanguages = [];
-    let currentLanguage = null;
     let episodesList = [];
     let currentPosition = 0;
     let duration = 1440;
@@ -3686,12 +3683,20 @@
     const MEGAPLAY_ORIGIN = "https://megaplay.buzz";
     
     const ANIMEGG_SERVER_ID = "animegg";
-    /* AniFlick custom player: one native player, no server buttons. The
-       activeServer value is kept for the dormant iframe-fallback helpers
-       (switchServer / rebuildIframe / applyIframeSandbox — used by the
-       TVplus fallback path and covered by tests), but playback never
-       switches servers. Stored ?player= / session choices are ignored. */
-    let activeServer = "aniflick";
+    let activeServer = "zoko";
+    try {
+      const storedServer = sessionStorage.getItem(SS_SERVER_KEY);
+      if (storedServer === "backup" || storedServer === ANIMEGG_SERVER_ID || isHindiServer(storedServer)) {
+        activeServer = storedServer;
+      }
+    } catch {}
+    const playerHook = params.get("player");
+    if (playerHook === "backup" || playerHook === ANIMEGG_SERVER_ID || isHindiServer(playerHook)) {
+      activeServer = playerHook;
+      try { sessionStorage.setItem(SS_SERVER_KEY, playerHook); } catch {}
+    }
+    
+    applyIframeSandbox(activeServer);
     
     let megaPlayTrack = null;
     let megaPlayFrameLoaded = false;
@@ -4205,7 +4210,7 @@
     function updateWatchBadges() {
       const badgesEl = document.getElementById("watch-anime-badges");
       if (!badgesEl || !titleData) return;
-      const showMultiAudio = currentLanguages.some((l) => l.id === "hi");
+      const showMultiAudio = hasHindiPlayers(titleData) && vidstream3State === "available";
       const badgeParts = [
         showMultiAudio ? `<span class="badge badge-multi-audio">Multi Audio</span>` : "",
         titleData.is18plus ? `<span class="badge badge-18plus">18+</span>` : "",
@@ -4307,7 +4312,7 @@
           ? '<span class="text-zoro-lime">⚡</span> Stream with animegg (Sub, SD)'
           : onVidstream3
           ? '<span class="text-zoro-lime">⚡</span> Stream with Vidstream-3 (Hindi)'
-          : '<span class="text-zoro-lime">⚡</span> Stream with AniFlick Player';
+          : '<span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)';
       }
       updateWatchBadges();
       updateTrackLabel();
@@ -4357,18 +4362,14 @@
     }
 
     // seek/settings commands would be fake controls there.
-    // Commands now go straight to the native player (no iframe postMessage).
     function sendPlayerCommand(cmd) {
-      if (!cmd || !window.AniFlickPlayer) return;
-      if (cmd.type === "seek") {
-        seekCommandThisLoad = true;
-        window.AniFlickPlayer.seek(cmd.time || 0);
-      } else if (cmd.type === "play") {
-        window.AniFlickPlayer.play();
-      } else if (cmd.type === "pause") {
-        window.AniFlickPlayer.pause();
-      } else if (cmd.type === "autoplay" || cmd.type === "autoskip" || cmd.type === "autonext") {
-        window.AniFlickPlayer.syncSettings(playerSettings);
+      if (activeServer !== "zoko") return;
+      if (cmd && cmd.type === "seek") seekCommandThisLoad = true;
+      if (iframe && iframe.contentWindow) {
+        iframe.contentWindow.postMessage(
+          Object.assign({ channel: "zokoanime" }, cmd),
+          "https://zokoanime.video"
+        );
       }
     }
 
@@ -4816,190 +4817,6 @@
       resumeNoteTimer = setTimeout(hideResumeNote, 6000);
     }
 
-
-    /* ---------------------------------------------------------------
-       AniFlick native player adapter. The player module (aniflick-player.js)
-       owns the <video> element + HLS; these callbacks wire its events into
-       the existing watch-page machinery (progress sync, resume notes,
-       auto-next, toasts, overlay). The old iframe postMessage flow is gone:
-       the only iframe left is the sandboxed TVplus fallback, which the
-       player module drives itself (load == ready, per the 1b963d5 fix).
-       --------------------------------------------------------------- */
-    function handlePlayerTime(cur, dur) {
-      if (playerEp == null) return;
-      const hasRealDuration = typeof dur === "number" && dur > 0;
-      const realDur = hasRealDuration ? dur : duration;
-      const now = Date.now();
-
-      if (currentUser && !isLive && cur > 0 && now - lastProgressSync > 5000) {
-        lastProgressSync = now;
-        api("/api/progress", {
-          method: "POST",
-          body: {
-            slug: currentSlug,
-            episode: playerEp,
-            positionSec: Math.floor(cur),
-            durationSec: Math.floor(realDur),
-          },
-        });
-      }
-      if ((!currentUser || isLive) && cur > 0 && now - lastLocalSave > 5000) {
-        lastLocalSave = now;
-        writeLocalProgress(progressKey, playerEp, cur, realDur);
-      }
-
-      if (playerEp !== currentEp) return;
-      markPlayerSettled();
-      currentPosition = cur;
-
-      if (hasRealDuration) {
-        duration = dur;
-        durationIsReal = true;
-      }
-
-      if (cur > 0) {
-        playbackEvidenceForLoad = true;
-        if (zokoNoPlayTimer) { clearTimeout(zokoNoPlayTimer); zokoNoPlayTimer = null; }
-        if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
-        if (spinner) spinner.hidden = true;
-        if (coverOverlay) coverOverlay.style.display = "none";
-
-        if (Date.now() - lastZokoErrorAt > ZOKO_RECOVERY_GUARD_MS) {
-          if (fallbackOfferVisible) hideFallbackNote();
-          if (overlay && !overlay.hidden && lastZokoErrorAt > 0) overlay.hidden = true;
-        }
-      }
-
-      if (timeText) {
-        timeText.textContent = `${formatTime(cur)} / ${durationIsReal && duration > 0 ? formatTime(duration) : "--:--"}`;
-      }
-
-      if (
-        !resumeNoteShownForLoad &&
-        resumeTimeForLoad === 0 &&
-        !skippedThisLoad &&
-        !seekCommandThisLoad &&
-        cur > 30 &&
-        now - loadStartedAt < 15000
-      ) {
-        showResumeNote(cur);
-      }
-      if (
-        resumeNote &&
-        !resumeNote.hidden &&
-        resumeNoteShownForLoad &&
-        !skippedThisLoad &&
-        !seekCommandThisLoad &&
-        now - loadStartedAt < 15000 &&
-        Math.abs(cur - resumeTimeForLoad) >= 2
-      ) {
-        resumeTimeForLoad = Math.floor(cur);
-        showResumeNote(cur);
-      }
-      if (cur > 0) armResumeNoteAutoHide();
-    }
-
-    function handlePlayerEnded() {
-      markPlayerSettled();
-      const decision = autoNextAction({
-        server: "aniflick",
-        currentEp,
-        totalEps: totalEpisodes(),
-        autonext: playerSettings.autonext,
-        continuation: titleContinuation(),
-      });
-      if (decision.action === "next") {
-        showToast(`Episode finished! Auto-playing Episode ${decision.nextEp}...`);
-        setTimeout(() => loadEpisode(decision.nextEp), 1500);
-      } else if (decision.action === "continue") {
-        showToast(`Part finished! Continuing to ${decision.name || "the next part"}...`);
-        setTimeout(() => { window.location.href = `watch.html?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
-      } else if (decision.action === "completed") {
-        showToast("You finished this anime!");
-      }
-    }
-
-    let nativePlayerBound = false;
-    function bindNativePlayer() {
-      if (nativePlayerBound || !window.AniFlickPlayer || !videoEl) return;
-      nativePlayerBound = true;
-      window.AniFlickPlayer.init(videoEl, playerWrap, {
-        onLoading() {
-          playerReady = false;
-          playerSettled = false;
-        },
-        onReady() {
-          playerReady = true;
-          markPlayerSettled();
-          if (spinner) spinner.hidden = true;
-          if (overlay) overlay.hidden = true;
-          if (coverOverlay) coverOverlay.style.display = "none";
-        },
-        onPlay() {
-          playerReady = true;
-          markPlayerSettled();
-          playbackEvidenceForLoad = true;
-          isPaused = false;
-          if (spinner) spinner.hidden = true;
-          if (coverOverlay) coverOverlay.style.display = "none";
-          armResumeNoteAutoHide();
-        },
-        onPause() {
-          isPaused = true;
-        },
-        onMeta(dur) {
-          if (typeof dur === "number" && dur > 0) {
-            duration = dur;
-            durationIsReal = true;
-          }
-        },
-        onTime(cur, dur) { handlePlayerTime(cur, dur); },
-        onEnded() { handlePlayerEnded(); },
-        onError(message) {
-          markPlayerSettled();
-          if (spinner) spinner.hidden = true;
-          if (overlay) {
-            overlay.hidden = false;
-            if (overlayTitle) overlayTitle.textContent = "Stream error";
-            if (overlayText) overlayText.textContent = message || "The player could not load this stream.";
-          }
-        },
-        onLanguageChange(langId) {
-          currentLanguage = langId;
-          updateTrackLabel();
-        },
-        onFallbackNotice(msg) { showToast(msg); },
-        onSkipped(segment) {
-          skippedThisLoad = true;
-          showToast(`Skipped ${segment}`);
-        },
-      });
-    }
-
-    function loadWithNativePlayer(streamsData, resumeTime, token) {
-      if (!window.AniFlickPlayer || !videoEl) {
-        loadInFlight = false;
-        if (spinner) spinner.hidden = true;
-        if (overlay) {
-          overlay.hidden = false;
-          if (overlayTitle) overlayTitle.textContent = "Player failed to load";
-          if (overlayText) overlayText.textContent = "The AniFlick player script did not load. Please reload the page.";
-        }
-        return;
-      }
-      bindNativePlayer();
-      playerEp = currentEp;
-      const totalEps = totalEpisodes();
-      window.AniFlickPlayer.syncSettings(playerSettings);
-      window.AniFlickPlayer.load(streamsData, {
-        resumeTime,
-        autoplay: playerSettings.autoplay,
-        autoskip: playerSettings.autoskip,
-        autonext: playerSettings.autonext,
-        hasNext: totalEps > 0 && currentEp < totalEps,
-      });
-    }
-
     async function loadEpisode(epNum, prefetched, startFromBeginning = false, positionOverride = null, opts = {}) {
       if (!titleData) {
         loadInFlight = false;
@@ -5039,9 +4856,47 @@
         iframe.src = "about:blank";
       }
 
-      /* Native player: no server/track pills. The audio default comes
-         from the stored track preference; /api/player/streams decides what
-         is actually available for this episode. */
+      const knownAvail = dubAvailability.get(Number(epNum));
+      if (activeServer === "backup" || isHindiServer(activeServer)) {
+        
+        currentTrack = "sub";
+        applyTrackPill("sub");
+        updateTrackLabel();
+      } else if (activeServer === ANIMEGG_SERVER_ID) {
+        
+        currentTrack = "sub";
+        applyTrackPill("sub");
+        updateTrackLabel();
+      } else if (activeServer === "megaplay") {
+        
+        const storedTrack = readPreferredTrack();
+        currentTrack = megaPlayTrack || (storedTrack === "dub" ? "dub" : "sub");
+        applyTrackPill(currentTrack);
+        updateTrackLabel();
+      } else if (isLive) {
+        
+        currentTrack = preferredTrack === "hsub" ? "hsub" : preferredTrack;
+        applyTrackPill(currentTrack);
+        updateTrackLabel();
+      } else {
+        const optimisticTrack = preferredTrack === "dub"
+          ? (knownAvail === true ? "dub" : "sub")
+          : (preferredTrack === "hsub" ? "hsub" : "sub");
+        currentTrack = optimisticTrack;
+        applyTrackPill(optimisticTrack);
+        updateTrackLabel();
+      }
+
+      const probePromise = activeServer === "zoko" && !isLive ? probeDubAvailability(epNum) : null;
+
+      ensureVidstream3Probed(epNum);
+
+      if (activeServer !== ANIMEGG_SERVER_ID) {
+        const bgToken = animeggLoadToken;
+        probeAnimegg(epNum).then(() => {
+          if (bgToken === animeggLoadToken) applyAnimeggPill();
+        }).catch(() => {});
+      }
 
       const epSearchInput = document.getElementById("ep-search-input");
       if (epSearchInput && epSearchInput.value) {
@@ -5149,20 +5004,81 @@
         timeText.textContent = `${formatTime(resumeTime)} / ${durationIsReal && duration > 0 ? formatTime(duration) : "--:--"}`;
       }
 
-      // Resolve direct streams for this episode and hand them to the
-      // AniFlick player (one native player; the audio menu lives inside it).
-      const streamsUrl = isLive
-        ? `/api/player/streams?live=${encodeURIComponent(liveId)}&ep=${epNum}&track=${encodeURIComponent(preferredTrack)}`
-        : `/api/player/streams?slug=${encodeURIComponent(currentSlug)}&ep=${epNum}&track=${encodeURIComponent(preferredTrack)}`;
-      let streamsRes = null;
-      try {
-        streamsRes = await api(streamsUrl, { timeoutMs: 30000 });
-      } catch {
-        streamsRes = null;
+      if (activeServer === "zoko") {
+        if (isLive) {
+          
+          currentTrack = preferredTrack === "hsub" ? "hsub" : preferredTrack;
+          applyTrackPill(currentTrack);
+        } else if (preferredTrack === "dub") {
+          
+          const avail = typeof knownAvail === "boolean" ? knownAvail : await probePromise;
+          if (token !== loadToken || currentEp !== epNum) return; // superseded while probing
+          currentTrack = avail === true ? "dub" : "sub";
+          applyTrackPill(currentTrack);
+        } else {
+          
+          currentTrack = preferredTrack === "hsub" ? "hsub" : "sub";
+          applyTrackPill(currentTrack);
+        }
+        updateTrackLabel();
       }
-      if (token !== loadToken || currentEp !== epNum) return;
-      const streamsData = streamsRes && streamsRes.ok && streamsRes.data ? streamsRes.data : null;
-      if (!streamsData || !Array.isArray(streamsData.languages) || !streamsData.languages.length) {
+
+      let streamUrl;
+      if (activeServer === "backup") {
+        streamUrl = getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true);
+      } else if (activeServer === VIDSTREAM3_SERVER_ID) {
+        const avail = vidstream3State === "available"
+          ? true
+          : vidstream3State === "unavailable"
+          ? false
+          : await ensureVidstream3Probed(currentEp);
+        if (token !== loadToken || currentEp !== epNum) return;
+        applyServerUI();
+        if (!avail) {
+          loadInFlight = false;
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          showHindiFailureOffer("Vidstream-3 (Hindi) isn't available for this episode.");
+          return;
+        }
+        streamUrl = getVidstream3EmbedUrl(titleData, currentEp);
+      } else if (activeServer === "megaplay") {
+        streamUrl = getMegaPlayEmbedUrl(currentEp, currentTrack);
+      } else if (activeServer === ANIMEGG_SERVER_ID) {
+        
+        const url = await resolveAnimeggStreamUrl(currentEp);
+        if (token !== loadToken || currentEp !== epNum) return; // superseded while resolving
+        if (!url) {
+          
+          loadInFlight = false;
+          animeggState = "unavailable";
+          applyAnimeggPill();
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          showAnimeggUnavailableNote("This episode isn't available on the animegg player.");
+          return;
+        }
+        streamUrl = url;
+      } else {
+        
+        const useAnilistRoute = isLive && !(titleData && titleData.malId);
+        if (useAnilistRoute) {
+          streamUrl = getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true);
+        } else {
+          const playerId = getCustomMalId(progressKey) || (titleData && titleData.malId);
+          streamUrl = getEmbedUrl(playerId, currentEp, currentTrack, {
+            source: "mal",
+            autoplay: playerSettings.autoplay,
+            autoskip: playerSettings.autoskip,
+            autonext: playerSettings.autonext,
+            startTime: resumeTime,
+            
+            noResume: startFromBeginning === true || resumeTime === 0,
+          });
+        }
+      }
+
+      if (!streamUrl) {
         loadInFlight = false;
         if (spinner) spinner.hidden = true;
         if (overlay) {
@@ -5170,27 +5086,51 @@
           if (overlayTitle) overlayTitle.textContent = "Stream unavailable";
           if (overlayText) overlayText.textContent = isLive
             ? "This title is not available on any player."
-            : "No stream could be resolved for this episode.";
+            : "No MAL ID mapped for this title, so the stream cannot be loaded.";
         }
         return;
       }
-      currentLanguages = streamsData.languages;
-      updateWatchBadges();
-      updateTrackLabel();
 
+      if (iframe) {
+        iframe.src = streamUrl;
+        iframe.title = activeServer === "megaplay" ? "MegaPlay player"
+          : activeServer === "backup" ? "TVplus player"
+          : activeServer === ANIMEGG_SERVER_ID ? "animegg player"
+          : activeServer === VIDSTREAM3_SERVER_ID ? "Vidstream-3 (Hindi) player"
+          : "ZokoAnime player";
+        
+      }
+      
       loadInFlight = false;
+      
+      if (activeServer === "zoko") {
+        armZokoFailureDetection(streamUrl, token);
+      } else if (activeServer === "megaplay") {
+        armMegaPlayFailureDetection(token);
+      } else if (activeServer === ANIMEGG_SERVER_ID) {
+        armAnimeggFailureDetection(token);
+      } else if (isHindiServer(activeServer)) {
+        armHindiFailureDetection(token);
+      } else {
+        armBackupFailureDetection(token);
+      }
+      
+      if (pendingSwitchWatchdog) {
+        pendingSwitchWatchdog = false;
+        armSettleWatchdog(token, activeServer, 0);
+      }
       if (spinner) {
         spinner.hidden = false;
+        
         spinner.style.pointerEvents = "none";
       }
       if (coverOverlay) {
+        
         coverOverlay.style.display = "";
         coverOverlay.style.pointerEvents = "none";
         const bigPlay = coverOverlay.querySelector(".player-big-play");
         if (bigPlay) bigPlay.style.display = "none";
       }
-
-      loadWithNativePlayer(streamsData, resumeTime, token);
 
       // Reload comments for this episode
       if (reloadComments) reloadComments(true);
@@ -5271,14 +5211,26 @@
     function updateTrackLabel() {
       const label = document.getElementById("track-label");
       if (!label) return;
-      /* The label follows the native player's audio, not a server pill:
-         the current language when playing, else what the episode offers. */
-      const lang = currentLanguage || (currentLanguages.length ? currentLanguages[0].id : null);
-      if (lang === "hi") label.textContent = "HINDI";
-      else if (lang === "dub") label.textContent = "DUB";
-      else if (lang === "ja-hsub") label.textContent = "HSUB";
-      else if (currentLanguages.some((l) => l.id === "dub")) label.textContent = "SUB / DUB";
-      else label.textContent = "SUB";
+      
+      if (activeServer === ANIMEGG_SERVER_ID) {
+        label.textContent = "SUB";
+        return;
+      }
+      if (isHindiServer(activeServer)) {
+        label.textContent = "HINDI";
+        return;
+      }
+      if (activeServer === "backup" || activeServer === "megaplay") {
+        label.textContent = "—";
+        return;
+      }
+      
+      if (isLive) {
+        label.textContent = "SUB / DUB";
+        return;
+      }
+      const avail = dubAvailability.get(Number(currentEp));
+      label.textContent = avail === true ? "SUB / DUB" : "SUB";
     }
 
     if (trackSwitcher) {
@@ -5502,7 +5454,408 @@
       });
     }
 
+    window.addEventListener("message", async (event) => {
+      
+      if (event.origin === MEGAPLAY_ORIGIN) {
+        if (activeServer !== "megaplay") return;
+        let mdata = event.data;
+        if (typeof mdata === "string") {
+          try { mdata = JSON.parse(mdata); } catch { return; }
+        }
+        if (!mdata || typeof mdata !== "object") return;
+        const isWatchingLog = mdata.type === "watching-log";
+        if (!isWatchingLog && mdata.channel !== "megacloud") return;
+        const mev = mdata.event || mdata.type;
 
+        if (mev !== "error" && !megaPlayFrameLoaded && playerEp === currentEp) return;
+
+        if (mev === "time" || isWatchingLog) {
+          markPlayerSettled();
+          if (playerEp == null) return;
+          const cur = typeof mdata.time === "number" ? mdata.time
+                    : typeof mdata.currentTime === "number" ? mdata.currentTime : 0;
+          const hasRealDuration = typeof mdata.duration === "number" && mdata.duration > 0;
+          const dur = hasRealDuration ? mdata.duration : duration;
+          const now = Date.now();
+          
+          if (currentUser && !isLive && cur > 0 && now - lastProgressSync > 5000) {
+            lastProgressSync = now;
+            api("/api/progress", {
+              method: "POST",
+              body: {
+                slug: currentSlug,
+                episode: playerEp,
+                positionSec: Math.floor(cur),
+                durationSec: Math.floor(dur),
+              },
+            });
+          }
+          
+          if ((!currentUser || isLive) && cur > 0 && now - lastLocalSave > 5000) {
+            lastLocalSave = now;
+            writeLocalProgress(progressKey, playerEp, cur, dur);
+          }
+          
+          if (playerEp !== currentEp) return;
+          
+          if (!playerReady) {
+            playerReady = true;
+            if (megaplayFailTimer) { clearTimeout(megaplayFailTimer); megaplayFailTimer = null; }
+          }
+          currentPosition = cur;
+          if (hasRealDuration) {
+            duration = mdata.duration;
+            durationIsReal = true;
+          }
+          if (cur > 0) {
+            if (spinner) spinner.hidden = true;
+            if (coverOverlay) coverOverlay.style.display = "none";
+            
+            if (Date.now() - lastMegaPlayErrorAt > MEGAPLAY_RECOVERY_GUARD_MS) {
+              if (fallbackOfferVisible) hideFallbackNote();
+            }
+          }
+          if (timeText) {
+            timeText.textContent = `${formatTime(cur)} / ${durationIsReal && duration > 0 ? formatTime(duration) : "--:--"}`;
+          }
+          
+          if (
+            !resumeNoteShownForLoad &&
+            resumeTimeForLoad === 0 &&
+            !skippedThisLoad &&
+            !seekCommandThisLoad &&
+            cur > 30 &&
+            now - loadStartedAt < 15000
+          ) {
+            showResumeNote(cur);
+          }
+          if (
+            resumeNote &&
+            !resumeNote.hidden &&
+            resumeNoteShownForLoad &&
+            !skippedThisLoad &&
+            !seekCommandThisLoad &&
+            now - loadStartedAt < 15000 &&
+            Math.abs(cur - resumeTimeForLoad) >= 2
+          ) {
+            resumeTimeForLoad = Math.floor(cur);
+            showResumeNote(cur);
+          }
+          if (cur > 0) armResumeNoteAutoHide();
+          return;
+        }
+
+        if (mev === "complete") {
+          markPlayerSettled();
+          if (playerEp == null || playerEp !== currentEp) return;
+          
+          const decision = autoNextAction({
+            server: "megaplay",
+            currentEp,
+            totalEps: totalEpisodes(),
+            autonext: playerSettings.autonext,
+            continuation: titleContinuation(),
+          });
+          if (decision.action === "next") {
+            showToast(`Episode finished! Auto-playing Episode ${decision.nextEp}...`);
+            setTimeout(() => loadEpisode(decision.nextEp), 1500);
+          } else if (decision.action === "continue") {
+            showToast(`Part finished! Continuing to ${decision.name || "the next part"}...`);
+            setTimeout(() => { window.location.href = `watch.html?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
+          } else if (decision.action === "completed") {
+            showToast("You finished this anime!");
+          }
+          return;
+        }
+
+        if (mev === "error") {
+          markPlayerSettled();
+          lastMegaPlayErrorAt = Date.now();
+          if (megaplayFailTimer) { clearTimeout(megaplayFailTimer); megaplayFailTimer = null; }
+          
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          showMegaPlayFailureOffer("MegaPlay couldn't play this episode.");
+          return;
+        }
+        return;
+      }
+
+      if (event.origin === BACKUP_ORIGIN) {
+        if (activeServer !== "backup") return;
+        let bdata = event.data;
+        if (typeof bdata === "string") {
+          try { bdata = JSON.parse(bdata); } catch {}
+        }
+        if (!bdata || bdata.source !== "animetvplus-embed") return;
+        if (bdata.type === "ready") {
+          
+          if (bdata.episode != null && Number(bdata.episode) !== Number(currentEp)) return;
+          playerEp = currentEp;
+          playerReady = true;
+          markPlayerSettled();
+          if (backupFailTimer) { clearTimeout(backupFailTimer); backupFailTimer = null; }
+          
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          showToast("TVplus player ready — press Play inside the player", "▶", 4000);
+        } else if (bdata.type === "error") {
+          markPlayerSettled();
+          if (backupFailTimer) { clearTimeout(backupFailTimer); backupFailTimer = null; }
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          
+          const msg = bdata.error === "no_episode" ? "This episode isn't available on the TVplus player."
+                    : bdata.error === "unknown_title" ? "This title isn't available on the TVplus player."
+                    : "The TVplus player couldn't load this episode.";
+          showBackupNote(msg);
+        } else if (bdata.type === "fullscreen" || bdata.type === "requestFullscreen" || bdata.type === "toggleFullscreen") {
+          
+          const req = bdata.request;
+          if (req === "enter" && !document.fullscreenElement) toggleFullscreen();
+          else if (req === "exit" && document.fullscreenElement) toggleFullscreen();
+          else if (req == null) toggleFullscreen();
+        }
+        return;
+      }
+
+      if (event.origin !== "https://zokoanime.video") return;
+      
+      if (activeServer !== "zoko") return;
+      let data = event.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch {}
+      }
+      if (!data || data.channel !== "zokoanime") return;
+
+      if (
+        data.type !== "ready" &&
+        data.type !== "error" &&
+        !playerReady &&
+        playerEp === currentEp
+      ) return;
+
+      const eventIsForCurrentLoad = playerEp != null && playerEp === currentEp;
+
+      // Event: ready
+      if (data.type === "ready") {
+        
+        playerEp = currentEp;
+        playerReady = true;
+        markPlayerSettled();
+        
+        if (zokoFailTimer) { clearTimeout(zokoFailTimer); zokoFailTimer = null; }
+        if (fallbackOfferVisible) hideFallbackNote();
+        
+        if (!zokoNoPlayTimer) {
+          const readyToken = loadToken;
+          zokoNoPlayTimer = setTimeout(() => {
+            zokoNoPlayTimer = null;
+            if (readyToken !== loadToken || activeServer !== "zoko") return;
+            markPlayerSettled();
+            if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
+            fallbackToBackup("Main player isn't responding — switched to TVplus player.");
+          }, ZOKO_NO_PLAY_AFTER_READY_MS);
+        }
+        
+        if (spinner) spinner.style.pointerEvents = "none";
+        if (overlay) overlay.hidden = true;
+      }
+
+      // Event: play
+      if (data.type === "play") {
+        if (!eventIsForCurrentLoad) return;
+        markPlayerSettled();
+        
+        playbackEvidenceForLoad = true;
+        if (zokoNoPlayTimer) { clearTimeout(zokoNoPlayTimer); zokoNoPlayTimer = null; }
+        if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
+        isPaused = false;
+        if (playPauseBtn) playPauseBtn.textContent = "❚❚";
+        
+        if (spinner) spinner.hidden = true;
+        if (coverOverlay) coverOverlay.style.display = "none";
+        
+        if (Date.now() - lastZokoErrorAt > ZOKO_RECOVERY_GUARD_MS) {
+          if (fallbackOfferVisible) hideFallbackNote();
+          if (overlay && !overlay.hidden && lastZokoErrorAt > 0) overlay.hidden = true;
+        }
+        
+        armResumeNoteAutoHide();
+      }
+
+      // Event: pause
+      if (data.type === "pause") {
+        if (!eventIsForCurrentLoad) return;
+        isPaused = true;
+        if (playPauseBtn) playPauseBtn.textContent = "▶";
+      }
+
+      // Event: state
+      if (data.type === "state") {
+        if (!eventIsForCurrentLoad) return;
+        const pos = typeof data.position === "number" ? data.position
+                  : typeof data.currentTime === "number" ? data.currentTime
+                  : typeof data.time === "number" ? data.time
+                  : null;
+        if (pos != null) currentPosition = pos;
+        if (typeof data.duration === "number" && data.duration > 0) {
+          duration = data.duration;
+          durationIsReal = true;
+        }
+        if (typeof data.paused === "boolean") {
+          isPaused = data.paused;
+          if (playPauseBtn) playPauseBtn.textContent = isPaused ? "▶" : "❚❚";
+        }
+        
+      }
+
+      if (data.type === "watching-log" || data.type === "time") {
+        if (playerEp == null) return;
+        const cur = typeof data.currentTime === "number" ? data.currentTime
+                  : (typeof data.position === "number" ? data.position
+                  : (typeof data.time === "number" ? data.time
+                  : (typeof data.seconds === "number" ? data.seconds : 0)));
+        const hasRealDuration = typeof data.duration === "number" && data.duration > 0;
+        const dur = hasRealDuration ? data.duration : duration;
+        const now = Date.now();
+
+        if (currentUser && !isLive && cur > 0 && now - lastProgressSync > 5000) {
+          lastProgressSync = now;
+          api("/api/progress", {
+            method: "POST",
+            body: {
+              slug: currentSlug,
+              episode: playerEp,
+              positionSec: Math.floor(cur),
+              durationSec: Math.floor(dur),
+            },
+          });
+        }
+        if ((!currentUser || isLive) && cur > 0 && now - lastLocalSave > 5000) {
+          lastLocalSave = now;
+          writeLocalProgress(progressKey, playerEp, cur, dur);
+        }
+
+        if (playerEp !== currentEp) return;
+        markPlayerSettled();
+        currentPosition = cur;
+        
+        if (hasRealDuration) {
+          duration = data.duration;
+          durationIsReal = true;
+        }
+
+        if (cur > 0) {
+          
+          playbackEvidenceForLoad = true;
+          if (zokoNoPlayTimer) { clearTimeout(zokoNoPlayTimer); zokoNoPlayTimer = null; }
+          if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          
+          if (Date.now() - lastZokoErrorAt > ZOKO_RECOVERY_GUARD_MS) {
+            if (fallbackOfferVisible) hideFallbackNote();
+            if (overlay && !overlay.hidden && lastZokoErrorAt > 0) overlay.hidden = true;
+          }
+        }
+
+        if (timeText) {
+          timeText.textContent = `${formatTime(cur)} / ${durationIsReal && duration > 0 ? formatTime(duration) : "--:--"}`;
+        }
+
+        if (
+          !resumeNoteShownForLoad &&
+          resumeTimeForLoad === 0 &&
+          !skippedThisLoad &&
+          !seekCommandThisLoad &&
+          cur > 30 &&
+          now - loadStartedAt < 15000
+        ) {
+          showResumeNote(cur);
+        }
+        if (
+          resumeNote &&
+          !resumeNote.hidden &&
+          resumeNoteShownForLoad &&
+          !skippedThisLoad &&
+          !seekCommandThisLoad &&
+          now - loadStartedAt < 15000 &&
+          Math.abs(cur - resumeTimeForLoad) >= 2
+        ) {
+          resumeTimeForLoad = Math.floor(cur);
+          showResumeNote(cur);
+        }
+        if (cur > 0) armResumeNoteAutoHide();
+      }
+
+      if (data.type === "skipped") {
+        if (!eventIsForCurrentLoad) return;
+        skippedThisLoad = true;
+        const segment = data.name === "outro" ? "outro" : "intro";
+        showToast(`Skipped ${segment}`);
+      }
+
+      // Event: error
+      if (data.type === "error") {
+        markPlayerSettled();
+        
+        if (zokoNoPlayTimer) { clearTimeout(zokoNoPlayTimer); zokoNoPlayTimer = null; }
+        if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
+        
+        lastZokoErrorAt = Date.now();
+        if (data.reason !== "sandboxed" && fallbackToBackup("Main player couldn't load this episode — switched to TVplus player.")) {
+          return;
+        }
+        if (spinner) spinner.hidden = true;
+        if (overlay) {
+          overlay.hidden = false;
+          if (overlayTitle) overlayTitle.textContent = "Stream error";
+          if (overlayText) {
+            if (data.reason === "sandboxed") {
+              overlayText.textContent = "Player blocked: remove sandbox attribute from iframe.";
+            } else {
+              overlayText.textContent = data.message || data.reason || "The player could not load this stream.";
+            }
+          }
+        }
+        
+        showFallbackOffer();
+      }
+
+      // Event: ended (auto-next is parent-driven)
+      if (data.type === "ended") {
+        if (!eventIsForCurrentLoad) return;
+        markPlayerSettled();
+        
+        const decision = autoNextAction({
+          server: "zoko",
+          currentEp,
+          totalEps: totalEpisodes(),
+          autonext: playerSettings.autonext,
+          continuation: titleContinuation(),
+        });
+        if (decision.action === "next") {
+          showToast(`Episode finished! Auto-playing Episode ${decision.nextEp}...`);
+          setTimeout(() => loadEpisode(decision.nextEp), 1500);
+        } else if (decision.action === "continue") {
+          showToast(`Part finished! Continuing to ${decision.name || "the next part"}...`);
+          setTimeout(() => { window.location.href = `watch.html?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
+        } else if (decision.action === "completed") {
+          showToast("You finished this anime!");
+        }
+      }
+
+      if (data.type === "fullscreen") {
+        if (data.request === "enter" && !document.fullscreenElement) {
+          toggleFullscreen();
+        } else if (data.request === "exit" && document.fullscreenElement) {
+          toggleFullscreen();
+        }
+      }
+    });
 
     const containFocus = () => {
       if (activeServer !== "zoko" || !playerWrap) return;
@@ -5566,6 +5919,7 @@
         return;
       }
       
+      if (activeServer !== "zoko") return;
       if (e.code === "Space") {
         e.preventDefault();
         sendPlayerCommand({ type: isPaused ? "play" : "pause" });
@@ -5577,9 +5931,6 @@
         e.preventDefault();
         const target = Math.min(duration, currentPosition + 10);
         sendPlayerCommand({ type: "seek", time: target });
-      } else if (e.code === "KeyM") {
-        e.preventDefault();
-        if (window.AniFlickPlayer) window.AniFlickPlayer.toggleMute();
       }
       
     });
@@ -5602,10 +5953,22 @@
         const loaded = await loadTitleData();
         if (!loaded) return;
 
-        /* Native player: no server switching. A title without a MAL id
-           simply gets no Zoko streams; /api/player/streams returns the
-           TVplus fallback URL and the player shows it only if every direct
-           stream fails. */
+        if (isHindiServer(activeServer) && !hasHindiPlayers(titleData)) {
+          activeServer = "zoko";
+          applyIframeSandbox("zoko");
+          applyServerUI();
+          try { sessionStorage.removeItem(SS_SERVER_KEY); } catch {}
+        }
+        
+        if (activeServer === "zoko" && !(titleData && titleData.malId)) {
+          const tvp = getBackupEmbedUrl(currentEp, 0, true);
+          if (tvp) {
+            activeServer = "backup";
+            applyIframeSandbox("backup");
+            applyServerUI();
+            showBackupNote("This title has no MAL id, so it streams on the TVplus player (Zoko has no AniList route).");
+          }
+        }
         await loadEpisode(currentEp, null);
         return;
       }
@@ -5616,6 +5979,12 @@
         episodeDataPromise.catch(() => {});
         return;
       }
+      if (isHindiServer(activeServer) && !hasHindiPlayers(titleData)) {
+        activeServer = "zoko";
+        applyIframeSandbox("zoko");
+        applyServerUI();
+        try { sessionStorage.removeItem(SS_SERVER_KEY); } catch {}
+      }
       await loadEpisode(currentEp, episodeDataPromise);
     }
 
@@ -5624,6 +5993,9 @@
         showPlaceholder("Loading episode…");
         
         applyServerUI();
+        if (activeServer === "backup") {
+          showBackupNote("TVplus player active — audio depends on the source file. Press Play inside the player.");
+        }
         await startWatch();
       } catch (err) {
         console.error("Watch page init failed:", err);

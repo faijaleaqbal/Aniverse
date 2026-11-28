@@ -537,6 +537,7 @@ test("login.js wires Turnstile error-callback and names the 110200 domain fix", 
   );
 });
 
+<<<<<<< HEAD
 // (Custom-player unit tests removed with the 2026-11-29 player revert:
 // hls.dramahot.top referer-gates its manifests to zokoanime.video, so the
 // direct Zoko streams can never play from a browser — see

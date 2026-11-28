@@ -76,9 +76,8 @@ async function fetchWithTimeout(url, as = "text", base) {
 }
 
 /* Resolve a provider-supplied URL (absolute, or relative to a playlist base)
-   and reject anything that is not a public https target. Exported so the
-   custom-player resolvers (player.js) apply the same SSRF guard. */
-export function resolveProbeUrl(raw, base) {
+   and reject anything that is not a public https target. */
+function resolveProbeUrl(raw, base) {
   let u;
   try {
     u = new URL(raw, base);
