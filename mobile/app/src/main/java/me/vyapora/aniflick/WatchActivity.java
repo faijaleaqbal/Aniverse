@@ -1,5 +1,6 @@
 package me.vyapora.aniflick;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,6 +18,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.RecyclerView;
 
 /** Watch: the 4 players (Zoko, TVplus, Vidstream-3 Hindi, Nxsha Hindi) + WebView. */
 public class WatchActivity extends AppCompatActivity {
