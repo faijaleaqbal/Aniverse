@@ -546,7 +546,10 @@ async function buildTokenFallbackSnapshot(tokens) {
     items.push(mediaView(media));
   }
   items.sort((a, b) => tokenOverlapScore(b, tokens) - tokenOverlapScore(a, tokens));
-  return items.slice(0, SEARCH_SNAPSHOT_PER_PAGE);
+  /* Drop titles matching NONE of the query's words — AniList's fuzzy match
+     can return unrelated titles for a token (page 2 of 'trap in a dating'
+     showed titles with neither word). A result must match at least one word. */
+  return items.filter((item) => tokenOverlapScore(item, tokens) > 0).slice(0, SEARCH_SNAPSHOT_PER_PAGE);
 }
 
 /* One snapshot of a search: the raw media list, de-duplicated by id and

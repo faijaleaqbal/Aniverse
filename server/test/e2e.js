@@ -963,9 +963,15 @@ async function runTests() {
         id: 111, idMal: 111,
         title: { romaji: "Netsuzou Trap -NTR-", english: "Netsuzou Trap -NTR-", native: null },
       });
+      /* AniList's fuzzy match also returns unrelated titles for a token —
+         those must be dropped (they match none of the query's words). */
+      const unrelated = fakeMedia({
+        id: 999, idMal: 999,
+        title: { romaji: "Cosmic Fantasy", english: "Cosmic Fantasy", native: null },
+      });
       mockAniList({ routes: [
         { test: (body) => String(body.variables?.search || "").toLowerCase() === "dating",
-          answer: () => jsonResponse({ data: { Page: { pageInfo: MOCK_PAGE_INFO, media: [mobseka] } } }) },
+          answer: () => jsonResponse({ data: { Page: { pageInfo: MOCK_PAGE_INFO, media: [mobseka, unrelated] } } }) },
         { test: (body) => String(body.variables?.search || "").toLowerCase() === "trap",
           answer: () => jsonResponse({ data: { Page: { pageInfo: MOCK_PAGE_INFO, media: [trapTitle] } } }) },
       ] });
@@ -974,6 +980,7 @@ async function runTests() {
       const data = await res.json();
       assert.ok(data.results.some((t) => t.anilistId === 142074), "token fallback must surface Trapped in a Dating Sim");
       assert.equal(data.results[0].anilistId, 142074, "the 2/2 token match ranks first");
+      assert.ok(!data.results.some((t) => t.anilistId === 999), "titles matching no query word must be dropped");
       resetAniListMock();
     });
 
