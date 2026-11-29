@@ -2795,12 +2795,22 @@
       if (isSearch()) {
         const local = Array.isArray(data.local) ? data.local : [];
         const more = Array.isArray(data.results) ? data.results : [];
-        
+        /* Degraded mode (user order 2026-11-29): the live catalog was busy
+           and the server answered from the local catalog instead
+           (liveAvailable: false). Show those matches with a busy notice —
+           never a dead error when the library has the title. */
+        const liveAvailable = data.liveAvailable !== false;
+
         const filtered = state.genre
           ? more.filter((t) => (t.genres || []).some((g) => g.toLowerCase() === state.genre.toLowerCase()))
           : more;
 
         if (!local.length && !filtered.length) {
+          if (!liveAvailable) {
+            renderSearchError();
+            updateHeading(null, null);
+            return;
+          }
           renderEmptyState();
           updateHeading(0, pageInfo);
           return;
@@ -2833,6 +2843,9 @@
         renderPagination(pageInfo);
         attachTooltipListeners();
         markContentReady();
+        if (!liveAvailable) {
+          renderLiveNotice("Showing library matches only — the live catalog didn't answer. Try again in a moment.", "busy");
+        }
         return;
       }
       const results = Array.isArray(data.results) ? data.results : [];

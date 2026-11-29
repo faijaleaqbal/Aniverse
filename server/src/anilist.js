@@ -96,12 +96,37 @@ export const MEDIA_FIELDS = `
 
 /* POST the GraphQL query with an 8s timeout. 429 / 5xx / timeout / network
    failure all surface as AniListBusyError -> the routes answer HTTP 502
-   {error:"search_busy"} and the UI degrades to the local catalog. */
+   {error:"search_busy"} and the UI degrades to the local catalog.
+   Transient failures are retried ONCE after a short delay (user order
+   2026-11-29: search showed "Service is busy" on a ~2min AniList blip
+   even though the catalog was fine) — a blip that heals in under a second
+   never reaches the user. A definitive miss (GraphQL "Not Found") is never
+   retried. */
+const ANILIST_RETRY_DELAY_MS = 400;
+
 export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
   const key = JSON.stringify({ query, variables });
   const hit = cacheGet(key);
   if (hit) return hit;
 
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await anilistQueryOnce(query, variables, ttlMs);
+    } catch (err) {
+      if (err instanceof AniListNotFoundError) throw err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, ANILIST_RETRY_DELAY_MS));
+        continue;
+      }
+      throw err;
+    }
+  }
+  /* Unreachable: the loop always returns or throws. */
+  throw new AniListBusyError("AniList request failed");
+}
+
+async function anilistQueryOnce(query, variables, ttlMs) {
+  const key = JSON.stringify({ query, variables });
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   let res;

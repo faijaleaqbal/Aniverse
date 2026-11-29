@@ -910,24 +910,74 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 22. Audit-6 B4: when ALL 3 snapshot pages fail, /api/search answers
-    //     502 search_busy and caches NOTHING — an empty set must never be
+    // 22. Audit-6 B4 (REVISED 2026-11-29, user order: search must not die on
+    //     a transient AniList blip): when ALL snapshot pages fail, /api/search
+    //     NO LONGER answers 502 — it degrades to the local catalog
+    //     (liveAvailable: false) and caches NOTHING, so an empty set is never
     //     cached as a real "no results" for 30 minutes.
-    await test("GET /api/search answers 502 when all snapshot pages fail and caches nothing", async () => {
+    await test("GET /api/search degrades to local results (liveAvailable false) when all snapshot pages fail", async () => {
       mockAniList({ fail: true });
       const res = await fetch(`${baseUrl}/api/search?q=all-pages-fail`);
-      assert.equal(res.status, 502);
+      assert.equal(res.status, 200);
       const data = await res.json();
-      assert.equal(data.ok, false);
-      assert.equal(data.error, "search_busy");
+      assert.equal(data.ok, true);
+      assert.equal(data.liveAvailable, false);
+      assert.deepEqual(data.results, []);
+      assert.equal(data.pageInfo.total, 0);
       /* AniList recovers: the SAME query must now return real results —
          proof the failed build did not cache an empty snapshot. */
       mockAniList({ mediaList: [fakeMedia({ id: 987654, idMal: 987654 })] });
       const res2 = await fetch(`${baseUrl}/api/search?q=all-pages-fail`);
       assert.equal(res2.status, 200);
       const data2 = await res2.json();
+      assert.equal(data2.liveAvailable, true);
       assert.equal(data2.pageInfo.total, 1);
       assert.equal(data2.results[0].anilistId, 987654);
+      resetAniListMock();
+    });
+
+    // 22b. Degraded search returns LOCAL matches while AniList is down —
+    //     the user sees Solo Leveling, not a dead "Service is busy" page.
+    await test("GET /api/search returns local matches with liveAvailable false while AniList is down", async () => {
+      mockAniList({ fail: true });
+      const res = await fetch(`${baseUrl}/api/search?q=solo`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.ok, true);
+      assert.equal(data.liveAvailable, false);
+      assert.ok(data.results.some((t) => t.slug === "second-wind"), "Solo Leveling (second-wind) must surface from the local catalog");
+      assert.ok(data.local.some((t) => t.slug === "second-wind"), "local shelf must carry it too");
+      resetAniListMock();
+    });
+
+    // 22c. A one-time AniList failure is healed by the single retry inside
+    //     anilistQuery: the first 3 page fetches 500, their retries succeed,
+    //     and the search answers 200 with real results.
+    await test("anilistQuery retries once: search succeeds after a one-time AniList failure", async () => {
+      clearAniListCache();
+      anilistRequests.length = 0;
+      let n = 0;
+      anilistResponder = async () => {
+        n++;
+        if (n <= 3) {
+          return jsonResponse({ errors: [{ message: "Upstream boom", status: 500 }] }, 500);
+        }
+        return jsonResponse({
+          data: {
+            Page: {
+              pageInfo: MOCK_PAGE_INFO,
+              media: [fakeMedia({ id: 987654, idMal: 987654 })],
+            },
+          },
+        });
+      };
+      const res = await fetch(`${baseUrl}/api/search?q=retry-heals-query`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.ok, true);
+      assert.equal(data.liveAvailable, true);
+      assert.ok(data.results.some((t) => t.anilistId === 987654));
+      assert.equal(anilistRequests.length, 6, "3 failed pages + 3 retried pages, no more");
       resetAniListMock();
     });
 

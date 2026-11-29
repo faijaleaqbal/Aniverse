@@ -944,18 +944,50 @@ app.get("/api/search", async (req, res, next) => {
         query: "",
         local: [],
         results: [],
+        liveAvailable: true,
         pageInfo: { total: 0, currentPage: 1, lastPage: 1, hasNextPage: false },
       });
     }
 
-    const live = await searchAniList(q);
+    /* Live catalog first — but a transient AniList failure must NOT kill
+       the search: the local catalog answers instead (degraded mode,
+       liveAvailable: false). User order 2026-11-29: search showed
+       "Service is busy" on a ~2min AniList blip even though the catalog
+       was fine. */
+    let live = null;
+    let liveAvailable = true;
+    try {
+      live = await searchAniList(q);
+    } catch (err) {
+      if (err instanceof AniListBusyError) {
+        liveAvailable = false;
+      } else {
+        throw err;
+      }
+    }
 
+    const localRows = localSearchRows(q);
+    if (!liveAvailable) {
+      const views = localRows.map((row) => withDubCount(titleView(row)));
+      const total = views.length;
+      const lastPage = Math.max(1, Math.ceil(total / SEARCH_PAGE_SIZE));
+      const safePage = Math.min(page, lastPage);
+      const start = (safePage - 1) * SEARCH_PAGE_SIZE;
+      return res.json({
+        ok: true,
+        query: q,
+        page: safePage,
+        local: safePage === 1 ? views.slice(0, 12) : [],
+        results: views.slice(start, start + SEARCH_PAGE_SIZE),
+        liveAvailable: false,
+        pageInfo: { total, currentPage: safePage, lastPage, hasNextPage: safePage < lastPage },
+      });
+    }
     /* Catalog entries for this query: the text matches, PLUS any catalog
        title that the live results revealed (same MAL id) — that title is
        shown once, under "On AniFlick", and dropped from the live list.
        The twin check runs over the WHOLE snapshot, so a catalog title is
        never shown twice and never appears on two different pages. */
-    const localRows = localSearchRows(q);
     const localBySlug = new Map();
     for (const row of localRows) localBySlug.set(row.slug, row);
 
@@ -998,6 +1030,7 @@ app.get("/api/search", async (req, res, next) => {
       page: safePage,
       local,
       results,
+      liveAvailable: true,
       pageInfo: {
         total,
         currentPage: safePage,
