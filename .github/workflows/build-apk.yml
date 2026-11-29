@@ -14,12 +14,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      # No setup-android step: the ubuntu runner already ships a full
+      # Android SDK (ANDROID_HOME is pre-set). android-actions/setup-android
+      # fails because its default package list includes the removed 'tools'
+      # package.
 
       - uses: gradle/actions/setup-gradle@v3
         with:
