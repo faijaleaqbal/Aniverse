@@ -693,6 +693,10 @@ img.zoro-brand-icon {
   min-width: 0;
   font-size: 0.875rem;
   color: var(--text-main);
+  /* The browser's default focus outline is a square box drawn around the
+     input itself — inside the pill it looks like a second, ugly rectangle.
+     Focus is already shown by .search-box:focus-within (lime border + glow). */
+  outline: none;
 }
 
 .search-box input::placeholder {
