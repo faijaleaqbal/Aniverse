@@ -206,7 +206,7 @@
     return `/anime/${encodeURIComponent(slug)}`;
   }
   function watchHref(slug, ep) {
-    return `watch.html?slug=${encodeURIComponent(slug)}&ep=${encodeURIComponent(ep == null ? 1 : ep)}`;
+    return `watch?slug=${encodeURIComponent(slug)}&ep=${encodeURIComponent(ep == null ? 1 : ep)}`;
   }
   
   function parseTagList(value) {
@@ -355,15 +355,15 @@
   }
 
   function liveDetailHref(t) {
-    if (!t) return "browse.html";
+    if (!t) return "browse";
     if (t.catalogSlug) return detailHref(t.catalogSlug);
-    if (t.anilistId != null) return `detail.html?live=${encodeURIComponent(t.anilistId)}`;
-    return "browse.html";
+    if (t.anilistId != null) return `detail?live=${encodeURIComponent(t.anilistId)}`;
+    return "browse";
   }
 
   function liveWatchHref(t, ep) {
-    if (!t || t.anilistId == null) return "browse.html";
-    return `watch.html?live=${encodeURIComponent(t.anilistId)}&ep=${encodeURIComponent(ep == null ? 1 : ep)}`;
+    if (!t || t.anilistId == null) return "browse";
+    return `watch?live=${encodeURIComponent(t.anilistId)}&ep=${encodeURIComponent(ep == null ? 1 : ep)}`;
   }
 
   function eighteenBadge(t) {
@@ -527,7 +527,7 @@
   function reminderWatchHref(key) {
     if (typeof key === "string" && key.startsWith("live-")) {
       const id = key.slice("live-".length);
-      return `watch.html?live=${encodeURIComponent(id)}&ep=1`;
+      return `watch?live=${encodeURIComponent(id)}&ep=1`;
     }
     return watchHref(key, 1);
   }
@@ -958,20 +958,20 @@
             <button class="mobile-drawer-close" type="button" aria-label="Close Menu">&times;</button>
           </div>
           <nav class="mobile-drawer-links">
-            <a class="mobile-drawer-link" href="index.html">Home</a>
-            <a class="mobile-drawer-link" href="browse.html">Browse Catalog</a>
-            <a class="mobile-drawer-link" href="genres.html">All Genres</a>
-            <a class="mobile-drawer-link" href="schedule.html">Broadcast Schedule</a>
-            <a class="mobile-drawer-link" href="browse.html?view=subbed">Subbed</a>
-            <a class="mobile-drawer-link" href="browse.html?view=dubbed">Dubbed</a>
-            <a class="mobile-drawer-link" href="browse.html?view=movie">Movies</a>
-            <a class="mobile-drawer-link" href="browse.html?view=ona">ONAs</a>
-            <a class="mobile-drawer-link" href="browse.html?view=special">Specials</a>
-            <a class="mobile-drawer-link" href="browse.html?genre=action">Action Anime</a>
-            <a class="mobile-drawer-link" href="browse.html?genre=fantasy&tags=isekai">Fantasy & Isekai</a>
-            <a class="mobile-drawer-link" href="browse.html?view=top-airing&sort=newest">Top Airing</a>
-            <a class="mobile-drawer-link" href="browse.html?view=top-upcoming&sort=popular">Top Upcoming</a>
-            <a class="mobile-drawer-link" href="az-list.html">A-Z List</a>
+            <a class="mobile-drawer-link" href="/">Home</a>
+            <a class="mobile-drawer-link" href="browse">Browse Catalog</a>
+            <a class="mobile-drawer-link" href="genres">All Genres</a>
+            <a class="mobile-drawer-link" href="schedule">Broadcast Schedule</a>
+            <a class="mobile-drawer-link" href="browse?view=subbed">Subbed</a>
+            <a class="mobile-drawer-link" href="browse?view=dubbed">Dubbed</a>
+            <a class="mobile-drawer-link" href="browse?view=movie">Movies</a>
+            <a class="mobile-drawer-link" href="browse?view=ona">ONAs</a>
+            <a class="mobile-drawer-link" href="browse?view=special">Specials</a>
+            <a class="mobile-drawer-link" href="browse?genre=action">Action Anime</a>
+            <a class="mobile-drawer-link" href="browse?genre=fantasy&tags=isekai">Fantasy & Isekai</a>
+            <a class="mobile-drawer-link" href="browse?view=top-airing&sort=newest">Top Airing</a>
+            <a class="mobile-drawer-link" href="browse?view=top-upcoming&sort=popular">Top Upcoming</a>
+            <a class="mobile-drawer-link" href="az-list">A-Z List</a>
             <a class="mobile-drawer-link" href="/login">Sign In</a>
           </nav>
           <div class="mobile-drawer-actions">
@@ -1292,7 +1292,7 @@
             <span class="user-dropdown-icon">👤</span>
             <span>Profile</span>
           </a>
-          <a href="browse.html" class="user-dropdown-item" id="menu-item-mylist" role="menuitem">
+          <a href="browse" class="user-dropdown-item" id="menu-item-mylist" role="menuitem">
             <span class="user-dropdown-icon">📑</span>
             <span>My List</span>
           </a>
@@ -1566,7 +1566,7 @@
       if (!q) return;
       dropdown.classList.remove("is-open");
       activeIndex = -1;
-      const isBrowsePage = window.location.pathname.endsWith("browse.html") || window.location.pathname.endsWith("/browse");
+      const isBrowsePage = window.location.pathname.endsWith("browse") || window.location.pathname.endsWith("/browse");
       if (isBrowsePage) {
         const url = new URL(window.location);
         url.searchParams.set("q", q);
@@ -1575,7 +1575,7 @@
           window.__onSearchLiveFilter(q);
         }
       } else {
-        window.location.href = `browse.html?q=${encodeURIComponent(q)}`;
+        window.location.href = `browse?q=${encodeURIComponent(q)}`;
       }
     }
 
@@ -1789,7 +1789,7 @@
           const epNum = item.episodeNum || 1;
           const detailLink = detailHref(item.slug);
           
-          const resumeHref = `watch.html?slug=${encodeURIComponent(item.slug)}&ep=${encodeURIComponent(epNum)}`;
+          const resumeHref = `watch?slug=${encodeURIComponent(item.slug)}&ep=${encodeURIComponent(epNum)}`;
           const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
           const timeLabel = item.durationSec ? `${formatSec(item.positionSec)} / ${formatSec(item.durationSec)}` : `${pct}%`;
 
@@ -2021,7 +2021,7 @@
     const grid = document.getElementById("zoro-main-grid");
     if (!grid) return;
 
-    const isBrowse = window.location.pathname.endsWith("browse.html") || window.location.pathname.endsWith("/browse");
+    const isBrowse = window.location.pathname.endsWith("browse") || window.location.pathname.endsWith("/browse");
     const PAGE_SIZE = 12;
 
     if (isBrowse) {
@@ -2078,9 +2078,9 @@
       if (!isBrowse) return;
       const mode = browseMode();
       const wantHref =
-        mode === "movies" ? "browse.html?kind=film" :
-        mode === "topairing" ? "browse.html?view=top-airing&sort=newest" :
-        "browse.html";
+        mode === "movies" ? "browse?kind=film" :
+        mode === "topairing" ? "browse?view=top-airing&sort=newest" :
+        "browse";
       document.querySelectorAll(".header-nav .nav-link").forEach((a) => {
         a.classList.toggle("active", a.getAttribute("href") === wantHref);
       });
@@ -2215,7 +2215,7 @@
             </div>
             <h3 class="zoro-empty-state-title">No Anime Found</h3>
             <p class="zoro-empty-state-msg">We couldn't find any results${currentSearch ? ` for "<span class="accent-query">${escapeHtml(currentSearch)}</span>"` : ""}. Try another title or genre, or return to the full catalog.</p>
-            <a href="browse.html" class="empty-state-browse-link">Back to Browse</a>
+            <a href="browse" class="empty-state-browse-link">Back to Browse</a>
           </div>
         `;
         
@@ -2546,7 +2546,7 @@
       if (view) p.set("view", view);
       if (kind) p.set("kind", kind);
       const qs = p.toString();
-      window.history.replaceState({}, "", `browse.html${qs ? `?${qs}` : ""}`);
+      window.history.replaceState({}, "", `browse${qs ? `?${qs}` : ""}`);
     }
 
     function updateHeading(count, pageInfo) {
@@ -2730,7 +2730,7 @@
           </div>
           <h3 class="zoro-empty-state-title">${isSearch() ? `No anime found for '${escapeHtml(state.q)}'` : "No Anime Found"}</h3>
           <p class="zoro-empty-state-msg">We couldn't find any results${isSearch() ? ` for "<span class="accent-query">${escapeHtml(state.q)}</span>"` : ""}. Try another title or genre, or return to the full shelf.</p>
-          <a href="browse.html" class="empty-state-browse-link">Back to Browse</a>
+          <a href="browse" class="empty-state-browse-link">Back to Browse</a>
         </div>`;
       if (paginationWrap) {
         paginationWrap.hidden = true;
@@ -3061,7 +3061,7 @@
       if (state.letter !== "all") p.set("letter", state.letter);
       if (state.page > 1) p.set("page", String(state.page));
       const qs = p.toString();
-      window.history.replaceState({}, "", `az-list.html${qs ? `?${qs}` : ""}`);
+      window.history.replaceState({}, "", `az-list${qs ? `?${qs}` : ""}`);
     }
 
     function renderSkeleton() {
@@ -3140,7 +3140,7 @@
           </div>
           <h3 class="zoro-empty-state-title">No Anime Found</h3>
           <p class="zoro-empty-state-msg">We couldn't find any titles for “${escapeHtml(state.letter)}”. Try another letter.</p>
-          <a href="az-list.html" class="empty-state-browse-link">Back to A-Z List</a>
+          <a href="az-list" class="empty-state-browse-link">Back to A-Z List</a>
         </div>`;
       if (paginationWrap) {
         paginationWrap.hidden = true;
@@ -3458,7 +3458,7 @@
             ? `<span class="genre-card-count">${cnt} ${cnt === 1 ? "Title" : "Titles"}</span>`
             : `<span class="genre-card-count genre-card-count-none">—</span>`;
           return `
-            <a class="genre-shelf-card" href="browse.html?genre=${encodeURIComponent(key)}" data-genre="${escapeHtml(key)}">
+            <a class="genre-shelf-card" href="browse?genre=${encodeURIComponent(key)}" data-genre="${escapeHtml(key)}">
               <div class="genre-card-watermark">${meta.kanji}</div>
               <div class="genre-card-top">
                 <div class="genre-card-icon-pill">${meta.icon}</div>
@@ -4907,8 +4907,8 @@
       if (spinner) spinner.hidden = false;
 
       const newUrl = isLive
-        ? `watch.html?live=${encodeURIComponent(liveId)}&ep=${epNum}`
-        : `watch.html?slug=${encodeURIComponent(currentSlug)}&ep=${epNum}`;
+        ? `watch?live=${encodeURIComponent(liveId)}&ep=${epNum}`
+        : `watch?slug=${encodeURIComponent(currentSlug)}&ep=${epNum}`;
       window.history.replaceState({ slug: currentSlug, ep: epNum }, "", newUrl);
 
       // Highlight active episode button
@@ -5350,7 +5350,7 @@
         if (totalEps > 0 && currentEp >= totalEps) {
           const cont = titleContinuation();
           if (cont && cont.live) {
-            window.location.href = `watch.html?live=${encodeURIComponent(cont.live)}&ep=1`;
+            window.location.href = `watch?live=${encodeURIComponent(cont.live)}&ep=1`;
           }
         }
       });
@@ -5553,7 +5553,7 @@
             setTimeout(() => loadEpisode(decision.nextEp), 1500);
           } else if (decision.action === "continue") {
             showToast(`Part finished! Continuing to ${decision.name || "the next part"}...`);
-            setTimeout(() => { window.location.href = `watch.html?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
+            setTimeout(() => { window.location.href = `watch?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
           } else if (decision.action === "completed") {
             showToast("You finished this anime!");
           }
@@ -5834,7 +5834,7 @@
           setTimeout(() => loadEpisode(decision.nextEp), 1500);
         } else if (decision.action === "continue") {
           showToast(`Part finished! Continuing to ${decision.name || "the next part"}...`);
-          setTimeout(() => { window.location.href = `watch.html?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
+          setTimeout(() => { window.location.href = `watch?live=${encodeURIComponent(decision.live)}&ep=1`; }, 1500);
         } else if (decision.action === "completed") {
           showToast("You finished this anime!");
         }
@@ -6237,12 +6237,12 @@
     const genresEl = document.getElementById("detail-genres");
     if (genresEl) {
       genresEl.innerHTML = (t.genres || [])
-        .map((g) => `<a class="genre-chip-zoro" href="browse.html?genre=${encodeURIComponent(g)}">${escapeHtml(genreLabel(g))}</a>`)
+        .map((g) => `<a class="genre-chip-zoro" href="browse?genre=${encodeURIComponent(g)}">${escapeHtml(genreLabel(g))}</a>`)
         .join("");
       
       const tagChips = (t.tags || [])
         .filter((tag) => tag && tag.name)
-        .map((tag) => `<a class="genre-chip-zoro" href="browse.html?tags=${encodeURIComponent(tag.name)}">${escapeHtml(tag.name)}</a>`)
+        .map((tag) => `<a class="genre-chip-zoro" href="browse?tags=${encodeURIComponent(tag.name)}">${escapeHtml(tag.name)}</a>`)
         .join("");
       if (tagChips) genresEl.innerHTML += tagChips;
     }
@@ -6269,7 +6269,7 @@
       cover: t.cover,
       canonicalPath: t.catalogSlug
         ? `/anime/${encodeURIComponent(t.catalogSlug)}`
-        : `/detail.html?live=${encodeURIComponent(liveId)}`,
+        : `/detail?live=${encodeURIComponent(liveId)}`,
     });
 
     const listBtn = document.getElementById("detail-add-list");
@@ -6324,8 +6324,8 @@
 
     const relationCard = (r) => {
       const href = r.anilistId != null
-        ? `detail.html?live=${encodeURIComponent(r.anilistId)}`
-        : "browse.html";
+        ? `detail?live=${encodeURIComponent(r.anilistId)}`
+        : "browse";
       return `
         <a class="live-relation-card" href="${href}">
           <img src="${escapeHtml(r.cover || LIVE_POSTER_FALLBACK)}" alt="${escapeHtml(r.name || "")}" loading="lazy" decoding="async" ${livePosterAttrs()}>
@@ -6577,7 +6577,7 @@
     const genresEl = document.getElementById("detail-genres");
     if (genresEl) {
       genresEl.innerHTML = (t.genres || [])
-        .map((g) => `<a class="genre-chip-zoro" href="browse.html?genre=${encodeURIComponent(g)}">${escapeHtml(genreLabel(g))}</a>`)
+        .map((g) => `<a class="genre-chip-zoro" href="browse?genre=${encodeURIComponent(g)}">${escapeHtml(genreLabel(g))}</a>`)
         .join("");
     }
     const syn = document.getElementById("detail-synopsis");

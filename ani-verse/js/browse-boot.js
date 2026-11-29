@@ -127,15 +127,15 @@
     else if (mode === "dubbed") { note.textContent = "Dub status is verified for catalog titles only."; note.hidden = false; }
     else { note.textContent = ""; note.hidden = true; }
   }
-  var wantHref = mode === "movies" ? "browse.html?view=movie"
-    : mode === "ona" ? "browse.html?view=ona"
-    : mode === "special" ? "browse.html?view=special"
-    : mode === "tv" ? "browse.html?view=tv"
-    : mode === "subbed" ? "browse.html?view=subbed"
-    : mode === "dubbed" ? "browse.html?view=dubbed"
-    : mode === "topairing" ? "browse.html?view=top-airing"
-    : mode === "topupcoming" ? "browse.html?view=top-upcoming"
-    : "browse.html";
+  var wantHref = mode === "movies" ? "browse?view=movie"
+    : mode === "ona" ? "browse?view=ona"
+    : mode === "special" ? "browse?view=special"
+    : mode === "tv" ? "browse?view=tv"
+    : mode === "subbed" ? "browse?view=subbed"
+    : mode === "dubbed" ? "browse?view=dubbed"
+    : mode === "topairing" ? "browse?view=top-airing"
+    : mode === "topupcoming" ? "browse?view=top-upcoming"
+    : "browse";
   document.querySelectorAll(".header-nav .nav-link").forEach(function (a) {
     a.classList.toggle("active", a.getAttribute("href") === wantHref);
   });

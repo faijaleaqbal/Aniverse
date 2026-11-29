@@ -459,11 +459,28 @@ async function runTests() {
       }
     });
 
-    await test("GET /faq.html (old .html URL) still works", async () => {
-      const res = await fetch(`${baseUrl}/faq.html`);
-      assert.equal(res.status, 200);
-      const body = await res.text();
+    // Clean URLs (2026-11-29): old .html URLs 301-redirect to the
+    // extensionless path, so the address bar never shows .html.
+    await test("GET /faq.html 301-redirects to /faq", async () => {
+      const res = await fetch(`${baseUrl}/faq.html`, { redirect: "manual" });
+      assert.equal(res.status, 301);
+      assert.equal(res.headers.get("location"), "/faq");
+      const res2 = await fetch(`${baseUrl}/faq`);
+      assert.equal(res2.status, 200);
+      const body = await res2.text();
       assert.ok(body.includes("<title>Frequently Asked Questions | AniFlick</title>"));
+    });
+
+    await test("GET /browse.html and /index.html redirect to clean URLs (query preserved)", async () => {
+      const res = await fetch(`${baseUrl}/browse.html?view=subbed`, { redirect: "manual" });
+      assert.equal(res.status, 301);
+      assert.equal(res.headers.get("location"), "/browse?view=subbed");
+      const res2 = await fetch(`${baseUrl}/index.html`, { redirect: "manual" });
+      assert.equal(res2.status, 301);
+      assert.equal(res2.headers.get("location"), "/");
+      const res3 = await fetch(`${baseUrl}/watch.html?live=123&ep=1`, { redirect: "manual" });
+      assert.equal(res3.status, 301);
+      assert.equal(res3.headers.get("location"), "/watch?live=123&ep=1");
     });
 
     // 4c3. No email support anywhere (24 Nov): contact is Discord-only.
@@ -1805,7 +1822,7 @@ async function runTests() {
         "the view's default sort must be popular"
       );
       assert.ok(
-        src.includes('href="browse.html?view=top-upcoming&sort=popular"'),
+        src.includes('href="browse?view=top-upcoming&sort=popular"'),
         "the mobile drawer must link Top Upcoming"
       );
 
@@ -1816,11 +1833,11 @@ async function runTests() {
       for (const page of pages) {
         const html = readFileSync(`${pagesDir}/${page}`, "utf8");
         assert.ok(
-          html.includes('href="browse.html?view=top-upcoming">Top Upcoming</a>'),
+          html.includes('href="browse?view=top-upcoming">Top Upcoming</a>'),
           `${page} must link Top Upcoming in the header nav`
         );
         assert.ok(
-          html.includes('href="az-list.html">A-Z List</a>'),
+          html.includes('href="az-list">A-Z List</a>'),
           `${page} must link the A-Z List in the header nav`
         );
       }
@@ -2776,7 +2793,7 @@ async function runTests() {
       /* Split-cour continuation pin (client-side; no DB change). */
       assert.ok(src.includes("TITLE_CONTINUATIONS"), "zoro-aizen.js defines TITLE_CONTINUATIONS");
       assert.ok(src.includes('"corner-store-hours": { live: 142838'), "Spy x Family continues into Cour 2 (AniList 142838)");
-      assert.ok(src.includes("watch.html?live=${encodeURIComponent(cont.live)}&ep=1") || src.includes("watch.html?live=${encodeURIComponent(decision.live)}&ep=1"), "continuation navigates to the follow-on watch page");
+      assert.ok(src.includes("watch?live=${encodeURIComponent(cont.live)}&ep=1") || src.includes("watch?live=${encodeURIComponent(decision.live)}&ep=1"), "continuation navigates to the follow-on watch page");
       /* Header must fit one line at 390px: no wrapping pill labels, and the
          compact header starts at 480px (not 420px). */
       assert.ok(css.includes("white-space: nowrap;"), "the primary pill button never wraps its label");
@@ -2920,7 +2937,7 @@ async function runTests() {
       /* Live titles key by live-<id>; their Watch link is a live URL. */
       assert.ok(src.includes("function reminderWatchHref"), "reminderWatchHref builds the right Watch link per key type");
       assert.ok(src.includes('key.startsWith("live-")'), "live reminder keys are detected");
-      assert.ok(src.includes("watch.html?live=${encodeURIComponent(id)}&ep=1"), "a live reminder's Watch link is a live URL");
+      assert.ok(src.includes("watch?live=${encodeURIComponent(id)}&ep=1"), "a live reminder's Watch link is a live URL");
       assert.ok(src.includes("reminderWatchHref(r.slug)"), "Your Reminders uses reminderWatchHref for the Watch link");
 
       /* Both detail init functions wire the button, gated on airing/upcoming. */
@@ -4491,7 +4508,7 @@ async function runTests() {
         const zokoProbeUrls = [];
 
         const windowObj = {
-          location: { search: "?live=180523&ep=1", href: "https://aniflick.duckdns.org/watch.html?live=180523&ep=1", origin: "https://aniflick.duckdns.org" },
+          location: { search: "?live=180523&ep=1", href: "https://aniflick.duckdns.org/watch?live=180523&ep=1", origin: "https://aniflick.duckdns.org" },
           history: { replaceState: () => {} },
           outerWidth: 1280, innerWidth: 1280, outerHeight: 800, innerHeight: 800,
           scrollY: 0,

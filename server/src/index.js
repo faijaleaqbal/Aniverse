@@ -1874,6 +1874,21 @@ app.use((req, res, next) => {
   next();
 });
 
+/* Clean URLs (2026-11-29): every page answers at its extensionless path
+   (/browse, /watch, /login, ...) and all internal links use it, so the
+   address bar never shows .html. Old .html URLs 301-redirect to the clean
+   path (query string preserved); /index.html -> /. 404.html is excluded —
+   it is served directly by the 404 handler. */
+app.use((req, res, next) => {
+  if ((req.method === "GET" || req.method === "HEAD") && req.path.endsWith(".html") && req.path !== "/404.html") {
+    const clean = req.path === "/index.html" ? "/" : req.path.slice(0, -".html".length);
+    const qIndex = req.originalUrl.indexOf("?");
+    const query = qIndex >= 0 ? req.originalUrl.slice(qIndex) : "";
+    return res.redirect(301, clean + query);
+  }
+  next();
+});
+
 app.get(["/detail", "/detail.html"], (req, res, next) => {
   const rawSlug =
     typeof req.query.slug === "string"
