@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0A0D13</color>
+    <color name="card">#171A23</color>
+    <color name="card2">#1E222D</color>
+    <color name="border">#262A35</color>
+    <color name="lime">#CADF51</color>
+    <color name="lime_dark">#A8C22E</color>
+    <color name="text">#FFFFFF</color>
+    <color name="muted">#9AA0AE</color>
+    <color name="red">#FF5A5A</color>
+</resources>

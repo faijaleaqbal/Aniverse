@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.AniFlick" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.AniFlick" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#CADF51</item>
+        <item name="colorPrimaryDark">#0A0D13</item>
+        <item name="colorAccent">#CADF51</item>
         <item name="android:windowBackground">#0A0D13</item>
         <item name="android:statusBarColor">#0A0D13</item>
         <item name="android:navigationBarColor">#0A0D13</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#9AA0AE</item>
     </style>
 </resources>
