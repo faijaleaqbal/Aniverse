@@ -1,5 +1,7 @@
 package me.vyapora.aniflick;
 
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -9,17 +11,22 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.ProgressBar;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.browser.customtabs.CustomTabsIntent;
+
+import org.json.JSONObject;
 
 /**
  * Sign in exactly like the website: the site's own login page in a WebView,
  * so email + password, Turnstile and Discord / MAL / AniList all work.
- * (Google blocks sign-in inside WebViews — use email or another provider.)
- * On success the site sets the av_session cookie; the app reads it back
- * from the WebView cookie jar and keeps it for API calls.
+ *
+ * Google uses a Chrome Custom Tab instead: Google blocks sign-in inside
+ * WebViews, but allows it in a real browser tab. The app opens
+ * /auth/google?app=1; the server's OAuth callback redirects to
+ * aniflick://oauth?code=<one-time code> and the app exchanges the code
+ * for a session at POST /api/auth/app-exchange.
  */
 public class LoginActivity extends AppCompatActivity {
     private WebView webView;
@@ -34,6 +41,20 @@ public class LoginActivity extends AppCompatActivity {
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         progress = findViewById(R.id.progress);
         webView = findViewById(R.id.webview);
+
+        // Google via Custom Tab (WebView sign-in is blocked by Google).
+        findViewById(R.id.btn_google).setOnClickListener(v -> {
+            CustomTabsIntent tabs = new CustomTabsIntent.Builder().build();
+            try {
+                tabs.launchUrl(this, Uri.parse(Api.BASE + "/auth/google?app=1"));
+            } catch (Exception e) {
+                Toast.makeText(this, "Couldn't open the browser. Try email sign-in below.",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        // Deep link from the OAuth callback (aniflick://oauth?code=...).
+        handleAppLink(getIntent());
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -80,6 +101,66 @@ public class LoginActivity extends AppCompatActivity {
         openSite.setOnClickListener(v -> webView.loadUrl(Api.BASE + "/login"));
 
         webView.loadUrl(Api.BASE + "/login");
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAppLink(intent);
+    }
+
+    /** Exchange the one-time OAuth code for a session. */
+    private void handleAppLink(Intent intent) {
+        if (done || intent == null) return;
+        Uri data = intent.getData();
+        if (data == null) return;
+        if (!"aniflick".equals(data.getScheme()) || !"oauth".equals(data.getHost())) return;
+        String code = data.getQueryParameter("code");
+        if (code == null || code.isEmpty()) return;
+        done = true;
+        progress.setVisibility(View.VISIBLE);
+        try {
+            JSONObject body = new JSONObject();
+            body.put("code", code);
+            Api.post("/api/auth/app-exchange", body, new Api.Callback<JSONObject>() {
+                @Override public void onResult(JSONObject o) {
+                    runOnUiThread(() -> {
+                        try {
+                            String token = o.optString("token", null);
+                            Auth.User user = Auth.User.fromJson(o.optJSONObject("user"));
+                            if (token == null || token.isEmpty() || user == null) {
+                                throw new Exception("bad exchange response");
+                            }
+                            Auth.saveToken(LoginActivity.this, token);
+                            Auth.saveUser(LoginActivity.this, user);
+                            Toast.makeText(LoginActivity.this,
+                                    "Welcome back, " + user.name, Toast.LENGTH_SHORT).show();
+                            setResult(RESULT_OK);
+                            finish();
+                        } catch (Exception e) {
+                            done = false;
+                            progress.setVisibility(View.GONE);
+                            Toast.makeText(LoginActivity.this,
+                                    "Google login didn't finish. Please try again.",
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+                @Override public void onError(Exception e) {
+                    runOnUiThread(() -> {
+                        done = false;
+                        progress.setVisibility(View.GONE);
+                        Toast.makeText(LoginActivity.this,
+                                "Google login didn't finish. Please try again.",
+                                Toast.LENGTH_SHORT).show();
+                    });
+                }
+            });
+        } catch (Exception e) {
+            done = false;
+            progress.setVisibility(View.GONE);
+        }
     }
 
     private void checkSession() {

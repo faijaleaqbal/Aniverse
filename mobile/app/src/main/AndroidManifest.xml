@@ -39,8 +39,16 @@
             android:theme="@style/Theme.AniFlick" />
         <activity
             android:name=".LoginActivity"
-            android:exported="false"
-            android:theme="@style/Theme.AniFlick" />
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.AniFlick">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="aniflick" android:host="oauth" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".ProfileActivity"
             android:exported="false"

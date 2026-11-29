@@ -128,6 +128,21 @@ export function initSchema() {
     CREATE INDEX IF NOT EXISTS idx_reset_tokens_user ON password_reset_tokens(user_id);
     CREATE INDEX IF NOT EXISTS idx_reset_tokens_expires ON password_reset_tokens(expires_at);
 
+    /* One-time codes that hand an OAuth login to the Android app: the app
+       opens the provider login in a Custom Tab, the callback redirects to
+       aniflick://oauth?code=<code>, and the app exchanges the code for a
+       session at POST /api/auth/app-exchange. Single-use, 5-minute TTL;
+       the session token itself never appears in a URL. */
+    CREATE TABLE IF NOT EXISTS app_auth_codes (
+      code TEXT PRIMARY KEY,
+      user_id INTEGER NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_app_auth_codes_expires ON app_auth_codes(expires_at);
+
     CREATE TABLE IF NOT EXISTS watchlist (
       user_id INTEGER NOT NULL,
       title_slug TEXT NOT NULL,

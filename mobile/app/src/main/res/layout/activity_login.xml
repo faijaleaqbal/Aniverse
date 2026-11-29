@@ -39,9 +39,31 @@
         android:paddingStart="16dp"
         android:paddingTop="6dp"
         android:paddingEnd="16dp"
-        android:text="Website jaisa login — email + password ya Discord / MAL / AniList. Google login app ke andar nahi chalta, email se karo."
+        android:text="Google se login Chrome ki tab me khulega — wapas aate hi app me signed in ho jaoge. Neeche email + password ya Discord / MAL / AniList se bhi kar sakte ho."
         android:textColor="@color/muted"
         android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/btn_google"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="16dp"
+        android:background="@drawable/btn_player_active"
+        android:text="Continue with Google"
+        android:textColor="#0A0D13"
+        android:textSize="15sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="12dp"
+        android:text="— or sign in with email below —"
+        android:textColor="@color/muted"
+        android:textSize="12sp" />
 
     <ProgressBar
         android:id="@+id/progress"

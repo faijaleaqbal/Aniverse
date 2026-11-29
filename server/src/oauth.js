@@ -20,7 +20,7 @@
 */
 import { db } from "./db.js";
 import { createRateLimiter } from "./ratelimit.js";
-import { nowIso, randomToken, normalizeEmail } from "./utils.js";
+import { nowIso, addMs, randomToken, normalizeEmail } from "./utils.js";
 import { isMailConfigured, sendPasswordEmail } from "./mailer.js";
 import { createResetToken, resetLink } from "./password-reset.js";
 import {
@@ -35,6 +35,9 @@ import {
 
 export const OAUTH_ATTEMPT_TTL_MS = 10 * 60 * 1000;
 const OAUTH_FETCH_TIMEOUT_MS = 15000;
+/* One-time app-login codes live 5 minutes — long enough to switch from the
+   Custom Tab back into the app, short enough to be useless if leaked. */
+const APP_AUTH_CODE_TTL_MS = 5 * 60 * 1000;
 
 /* ==========================================================================
    ACCOUNT LINKING
@@ -136,9 +139,11 @@ export function linkOrCreateAccount({ provider, providerUserId, email, name }) {
    OAUTH FLOW
    ========================================================================== */
 
-/* In-memory pending attempts: state -> { provider, codeVerifier, next,
+/* In-memory pending attempts: state -> { provider, codeVerifier, next, app,
    createdAt }. A restart loses pending attempts (the user just retries) —
-   the same trade-off as the in-memory rate limiters. */
+   the same trade-off as the in-memory rate limiters. `app` marks a login
+   started from the Android app (Custom Tab): the callback hands the app a
+   one-time code instead of redirecting to a web page. */
 const attempts = new Map();
 
 function sweepAttempts(now) {
@@ -293,6 +298,7 @@ export function mountOAuthRoutes(app, { createSession }) {
       provider: cfg.id,
       codeVerifier,
       next: safeNextPath(req.query.next),
+      app: req.query.app === "1",
       createdAt: Date.now(),
     });
 
@@ -369,6 +375,18 @@ export function mountOAuthRoutes(app, { createSession }) {
       }
       const profile = await fetchProfile(cfg, tokenData.access_token);
       const user = linkOrCreateAccount({ provider: cfg.id, ...profile });
+      if (attempt.app) {
+        /* App login: the session token NEVER goes in a URL. Issue a
+           single-use code; the app exchanges it for a session at
+           POST /api/auth/app-exchange. The Custom Tab's own session is
+           not needed — the app creates its own. */
+        const appCode = randomToken(32);
+        db.prepare(
+          `INSERT INTO app_auth_codes (code, user_id, expires_at, created_at)
+           VALUES (?, ?, ?, ?)`
+        ).run(appCode, user.id, addMs(nowIso(), APP_AUTH_CODE_TTL_MS), nowIso());
+        return res.redirect(`aniflick://oauth?code=${encodeURIComponent(appCode)}`);
+      }
       createSession(req, res, user.id);
       res.redirect(attempt.next || "/");
     } catch (err) {

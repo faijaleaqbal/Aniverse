@@ -453,6 +453,29 @@ app.post("/api/auth/logout", (req, res) => {
   res.json({ ok: true });
 });
 
+/* App login exchange: the Android app opens the provider login in a Custom
+   Tab; the OAuth callback redirects to aniflick://oauth?code=<one-time code>
+   and the app exchanges that code here for a session. The code is
+   single-use and expires in 5 minutes; the session token itself never
+   appears in a URL. Returns the token in the JSON body (the app has no
+   cookie jar for API calls). */
+app.post("/api/auth/app-exchange", (req, res) => {
+  const code = typeof req.body.code === "string" ? req.body.code : "";
+  if (!code) throw badRequest("Missing code.");
+  db.prepare("DELETE FROM app_auth_codes WHERE expires_at <= ?").run(nowIso());
+  const row = db
+    .prepare("SELECT code, user_id, expires_at FROM app_auth_codes WHERE code = ?")
+    .get(code);
+  db.prepare("DELETE FROM app_auth_codes WHERE code = ?").run(code);
+  if (!row || Date.parse(row.expires_at) <= Date.now()) {
+    throw unauthorized("Invalid or expired code.");
+  }
+  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(row.user_id);
+  if (!user) throw unauthorized("Invalid or expired code.");
+  const { token } = createUserSession(req, res, user.id);
+  res.json({ ok: true, token, user: userView(user) });
+});
+
 /* Log out everywhere else (audit C3): deletes all of the user's sessions
    except the current one, so a stolen token can be evicted in-app. */
 app.post("/api/auth/logout-all", requireAuth, (req, res) => {
