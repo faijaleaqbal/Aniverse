@@ -4142,15 +4142,16 @@ async function runTests() {
         assert.equal(availJson.available, true);
         assert.ok(availJson.embedUrl.endsWith("/embed/207332/1-1"));
 
-        // Fan dub removed (user order 2026-11-29): Wild Last Boss (280042) IS
-        // carried by Vidstream-3, but it has NO official Hindi dub — the probe
-        // must report unavailable without touching upstream.
-        const fanDubRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=280042&season=1&episode=1`);
-        assert.equal(fanDubRes.status, 200);
-        const fanDubJson = await fanDubRes.json();
-        assert.equal(fanDubJson.available, false);
-        assert.equal(fanDubJson.reason, "not_official_dub");
-        assert.equal(fanDubJson.embedUrl, null);
+        // All player Hindi is shown again (user order 2026-11-29, reversing
+        // the official-only gate): Wild Last Boss (280042) IS carried by
+        // Vidstream-3, so the probe must report available. (It is also
+        // officially Hindi dubbed on Crunchyroll — ANN, Sept 2025 — the
+        // anilumi list behind the removed gate had missed it.)
+        const bossProbeRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=280042&season=1&episode=1`);
+        assert.equal(bossProbeRes.status, 200);
+        const bossProbeJson = await bossProbeRes.json();
+        assert.equal(bossProbeJson.available, true);
+        assert.ok(bossProbeJson.embedUrl.endsWith("/embed/280042/1-1"));
 
         // Live API responses reflect known Vidstream-3 availability from cache, but
         // Nitro is a separate Hindi source: Frieren's Vidstream-3 copy is missing
@@ -4180,9 +4181,9 @@ async function runTests() {
         const bossLive = await (await fetch(`${baseUrl}/api/live/987444`)).json();
         assert.equal(bossLive.title.hindiAvailable, true, "Sakamoto Days cached available must surface as hindiAvailable: true");
         assert.equal(bossLive.title.hindiNitro, false, "Sakamoto Days has no Nitro copy");
-        const fanDubLive = await (await fetch(`${baseUrl}/api/live/987555`)).json();
-        assert.equal(fanDubLive.title.hindiAvailable, false, "Wild Last Boss is fan-dub only — no Hindi even though Vidstream-3 carries it");
-        assert.equal(fanDubLive.title.hindiNitro, false, "Wild Last Boss has no official Nitro copy");
+        const wildBossLive = await (await fetch(`${baseUrl}/api/live/987555`)).json();
+        assert.equal(wildBossLive.title.hindiAvailable, true, "Wild Last Boss is Vidstream-3-carried — Hindi shows");
+        assert.equal(wildBossLive.title.hindiNitro, false, "Wild Last Boss has no Nitro copy");
 
         // /api/search results also surface hindiAvailable for pure live results
         mockAniList({
