@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="210dp"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingEnd="12dp">
+
+    <ImageView
+        android:id="@+id/continue_cover"
+        android:layout_width="match_parent"
+        android:layout_height="118dp"
+        android:background="@color/card"
+        android:scaleType="centerCrop" />
+
+    <ProgressBar
+        android:id="@+id/continue_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="4dp"
+        android:layout_marginTop="0dp"
+        android:max="100"
+        android:progress="0"
+        android:progressTint="@color/lime" />
+
+    <TextView
+        android:id="@+id/continue_name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textColor="@color/text"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/continue_sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="@color/muted"
+        android:textSize="11sp" />
+
+</LinearLayout>

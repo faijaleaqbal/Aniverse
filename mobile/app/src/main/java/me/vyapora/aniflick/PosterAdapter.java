@@ -46,6 +46,8 @@ public class PosterAdapter extends RecyclerView.Adapter<PosterAdapter.Holder> {
         String url = Api.absUrl(t.cover);
         if (url != null) {
             Glide.with(h.cover).load(url).centerCrop()
+                    .transform(new com.bumptech.glide.load.resource.bitmap.RoundedCorners(28))
+                    .transition(com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions.withCrossFade())
                     .placeholder(R.color.card2).error(R.color.card2).into(h.cover);
         } else {
             h.cover.setImageResource(R.color.card2);

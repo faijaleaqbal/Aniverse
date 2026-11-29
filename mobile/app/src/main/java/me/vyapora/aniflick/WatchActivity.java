@@ -53,6 +53,18 @@ public class WatchActivity extends AppCompatActivity {
         webView = findViewById(R.id.webview);
         progressBar = findViewById(R.id.progress);
         fullscreenContainer = findViewById(R.id.fullscreen_container);
+
+        // True 16:9 player, full width.
+        FrameLayout playerContainer = findViewById(R.id.player_container);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        ViewGroup.LayoutParams plp = playerContainer.getLayoutParams();
+        plp.height = screenW * 9 / 16;
+        playerContainer.setLayoutParams(plp);
+
+        // Record the watch (feeds Continue Watching + History, like the website).
+        if (Auth.isLoggedIn(this) && title.slug != null) {
+            Api.postProgress(title.slug, ep, 0, getIntent().getIntExtra("duration", 0));
+        }
         trackRow = findViewById(R.id.track_row);
         epLabel = findViewById(R.id.ep_label);
         btnPrev = findViewById(R.id.btn_prev);
@@ -147,6 +159,7 @@ public class WatchActivity extends AppCompatActivity {
             b.setAllCaps(false);
             b.setMinHeight(0);
             b.setMinimumHeight(0);
+            b.setBackgroundResource(R.drawable.btn_player);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,
                     ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.setMargins(3, 0, 3, 0);
@@ -204,8 +217,7 @@ public class WatchActivity extends AppCompatActivity {
         for (int i = 0; i < Players.ALL.length; i++) {
             Button b = playerBtns[i];
             boolean active = Players.ALL[i].equals(player);
-            b.setBackgroundColor(getResources().getColor(
-                    active ? R.color.lime : R.color.card, null));
+            b.setBackgroundResource(active ? R.drawable.btn_player_active : R.drawable.btn_player);
             b.setTextColor(getResources().getColor(
                     active ? R.color.bg : R.color.text, null));
         }
@@ -219,8 +231,7 @@ public class WatchActivity extends AppCompatActivity {
         for (int i = 0; i < ids.length; i++) {
             Button b = findViewById(ids[i]);
             boolean active = tracks[i].equals(zokoTrack);
-            b.setBackgroundColor(getResources().getColor(
-                    active ? R.color.lime : R.color.card, null));
+            b.setBackgroundResource(active ? R.drawable.btn_player_active : R.drawable.btn_player);
             b.setTextColor(getResources().getColor(
                     active ? R.color.bg : R.color.text, null));
         }

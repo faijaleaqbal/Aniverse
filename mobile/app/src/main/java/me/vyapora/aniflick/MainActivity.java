@@ -4,35 +4,31 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.text.Html;
 import android.view.View;
-import android.widget.Button;
-import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
-
-import com.bumptech.glide.Glide;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import java.util.ArrayList;
 import java.util.List;
 
-/** Home: spotlight + rails (Trending, Top Airing, Top Rated, Hindi Dubbed, Upcoming). */
+/** Home: one smooth vertical RecyclerView — spotlight, Continue Watching
+ *  (when logged in), then rails. Pull to refresh. */
 public class MainActivity extends AppCompatActivity {
-    private LinearLayout railsContainer;
-    private ProgressBar loading;
-    private TextView errorText;
-    private View spotlight;
-    private ImageView spotlightBanner;
-    private TextView spotlightTitle, spotlightMeta;
-    private Button spotlightWatch;
+    private SwipeRefreshLayout swipe;
+    private RecyclerView homeList;
+    private HomeAdapter adapter;
+    private final List<Object> sections = new ArrayList<>();
+    private TextView profileBtn;
+    private View errorView;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Api.init(this);
         setContentView(R.layout.activity_main);
 
         TextView logo = findViewById(R.id.logo);
@@ -42,43 +38,82 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.btn_browse).setOnClickListener(v ->
                 startActivity(new Intent(this, BrowseActivity.class)));
 
-        railsContainer = findViewById(R.id.rails_container);
-        loading = findViewById(R.id.loading);
-        errorText = findViewById(R.id.error_text);
-        spotlight = findViewById(R.id.spotlight);
-        spotlightBanner = findViewById(R.id.spotlight_banner);
-        spotlightTitle = findViewById(R.id.spotlight_title);
-        spotlightMeta = findViewById(R.id.spotlight_meta);
-        spotlightWatch = findViewById(R.id.spotlight_watch);
+        profileBtn = findViewById(R.id.btn_profile);
+        profileBtn.setOnClickListener(v -> {
+            if (Auth.isLoggedIn(this)) {
+                startActivity(new Intent(this, ProfileActivity.class));
+            } else {
+                startActivity(new Intent(this, LoginActivity.class));
+            }
+        });
+
+        swipe = findViewById(R.id.swipe);
+        swipe.setColorSchemeColors(getResources().getColor(R.color.lime, null));
+        swipe.setOnRefreshListener(this::loadHome);
+
+        homeList = findViewById(R.id.home_list);
+        homeList.setLayoutManager(new LinearLayoutManager(this));
+        homeList.setHasFixedSize(false);
+        adapter = new HomeAdapter(sections, new HomeAdapter.Listener() {
+            @Override public void onPick(Title t) { openDetail(t); }
+            @Override public void onContinuePick(Api.ContinueItem c) { resumeContinue(c); }
+            @Override public void onSpotlightWatch(Title t) { openDetail(t); }
+        });
+        homeList.setAdapter(adapter);
+
+        errorView = findViewById(R.id.error_text);
+        errorView.setOnClickListener(v -> loadHome());
 
         loadHome();
     }
 
-    private void loadHome() {
-        loading.setVisibility(View.VISIBLE);
-        errorText.setVisibility(View.GONE);
-        railsContainer.removeAllViews();
-        spotlight.setVisibility(View.GONE);
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshProfileButton();
+        // Refresh Continue Watching only (cheap) after returning from Watch/Profile.
+        refreshContinue();
+    }
 
-        // Trending first (also feeds the spotlight), then the rest in parallel.
+    private void refreshProfileButton() {
+        Auth.User u = Auth.getUser(this);
+        if (Auth.isLoggedIn(this) && u != null) {
+            profileBtn.setText(u.initial());
+            profileBtn.setBackgroundResource(R.drawable.circle_lime);
+            profileBtn.setTextColor(getResources().getColor(R.color.bg, null));
+        } else {
+            profileBtn.setText("Login");
+            profileBtn.setBackgroundResource(R.drawable.circle_outline);
+            profileBtn.setTextColor(getResources().getColor(R.color.text, null));
+        }
+    }
+
+    private void loadHome() {
+        swipe.setRefreshing(true);
+        errorView.setVisibility(View.GONE);
+        sections.clear();
+        adapter.notifyDataSetChanged();
+
         Api.browse("trending", null, 1, 10, new Api.Callback<List<Title>>() {
             @Override public void onResult(List<Title> items) {
                 runOnUiThread(() -> {
-                    if (!items.isEmpty()) showSpotlight(items.get(0));
+                    swipe.setRefreshing(false);
+                    if (!items.isEmpty()) {
+                        sections.add(0, new HomeAdapter.Spotlight(items.get(0)));
+                        adapter.notifyItemInserted(0);
+                    }
                     addRail("Trending Now", items);
                 });
                 loadRail("Top Airing", "popular", "&status=RELEASING");
                 loadRail("Top Rated", "top", null);
                 loadHindiRail();
                 loadRail("Upcoming", "popular", "&status=NOT_YET_RELEASED");
-                runOnUiThread(() -> loading.setVisibility(View.GONE));
+                refreshContinue();
             }
             @Override public void onError(Exception e) {
                 runOnUiThread(() -> {
-                    loading.setVisibility(View.GONE);
-                    errorText.setVisibility(View.VISIBLE);
-                    errorText.setText("Couldn't load home. Check your connection and tap to retry.");
-                    errorText.setOnClickListener(v -> loadHome());
+                    swipe.setRefreshing(false);
+                    errorView.setVisibility(View.VISIBLE);
                 });
             }
         });
@@ -108,25 +143,66 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void showSpotlight(Title t) {
-        spotlight.setVisibility(View.VISIBLE);
-        spotlightTitle.setText(t.displayTitle());
-        spotlightMeta.setText(t.metaLine());
-        String url = Api.absUrl(t.banner != null ? t.banner : t.cover);
-        if (url != null) {
-            Glide.with(this).load(url).centerCrop().into(spotlightBanner);
-        }
-        spotlightWatch.setOnClickListener(v -> openDetail(t));
-    }
-
     private void addRail(String title, List<Title> items) {
         if (items == null || items.isEmpty()) return;
-        View section = getLayoutInflater().inflate(R.layout.item_rail, railsContainer, false);
-        ((TextView) section.findViewById(R.id.rail_title)).setText(title);
-        RecyclerView rv = section.findViewById(R.id.rail_list);
-        rv.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
-        rv.setAdapter(new PosterAdapter(items, this::openDetail));
-        railsContainer.addView(section);
+        sections.add(new HomeAdapter.Rail(title, items));
+        adapter.notifyItemInserted(sections.size() - 1);
+    }
+
+    private void refreshContinue() {
+        if (!Auth.isLoggedIn(this)) {
+            removeContinueSection();
+            return;
+        }
+        Api.continueWatching(new Api.Callback<List<Api.ContinueItem>>() {
+            @Override public void onResult(List<Api.ContinueItem> items) {
+                runOnUiThread(() -> {
+                    removeContinueSection();
+                    if (items != null && !items.isEmpty()) {
+                        // Right after the spotlight (position 1) when present.
+                        int pos = !sections.isEmpty() && sections.get(0) instanceof HomeAdapter.Spotlight ? 1 : 0;
+                        sections.add(pos, new HomeAdapter.ContinueRail(items));
+                        adapter.notifyItemInserted(pos);
+                    }
+                });
+            }
+            @Override public void onError(Exception e) { }
+        });
+    }
+
+    private void removeContinueSection() {
+        for (int i = 0; i < sections.size(); i++) {
+            if (sections.get(i) instanceof HomeAdapter.ContinueRail) {
+                sections.remove(i);
+                adapter.notifyItemRemoved(i);
+                return;
+            }
+        }
+    }
+
+    private void resumeContinue(Api.ContinueItem c) {
+        if (c.slug == null) return;
+        Toast.makeText(this, "Resuming " + c.titleName + "…", Toast.LENGTH_SHORT).show();
+        Api.detailBySlug(c.slug, new Api.Callback<Api.DetailResult>() {
+            @Override public void onResult(Api.DetailResult r) {
+                runOnUiThread(() -> {
+                    if (r.title == null) return;
+                    Intent i = new Intent(MainActivity.this, WatchActivity.class);
+                    i.putExtra("title", r.title.toJsonString());
+                    i.putExtra("ep", c.episodeNum);
+                    startActivity(i);
+                });
+            }
+            @Override public void onError(Exception e) {
+                runOnUiThread(() -> openDetailBySlug(c.slug));
+            }
+        });
+    }
+
+    private void openDetailBySlug(String slug) {
+        Title t = new Title();
+        t.slug = slug;
+        openDetail(t);
     }
 
     public static void openDetail(android.content.Context ctx, Title t) {

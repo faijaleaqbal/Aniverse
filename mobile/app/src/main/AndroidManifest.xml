@@ -37,5 +37,21 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
             android:theme="@style/Theme.AniFlick" />
+        <activity
+            android:name=".LoginActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AniFlick" />
+        <activity
+            android:name=".ProfileActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AniFlick" />
+        <activity
+            android:name=".MyListActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AniFlick" />
+        <activity
+            android:name=".HistoryActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AniFlick" />
     </application>
 </manifest>

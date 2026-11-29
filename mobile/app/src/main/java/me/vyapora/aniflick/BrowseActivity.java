@@ -91,7 +91,7 @@ public class BrowseActivity extends AppCompatActivity {
             if (!(child instanceof Button)) continue;
             Button b = (Button) child;
             boolean active = sort.equals(b.getTag());
-            b.setBackgroundColor(getResources().getColor(active ? R.color.lime : R.color.card, null));
+            b.setBackgroundResource(active ? R.drawable.btn_player_active : R.drawable.btn_player);
             b.setTextColor(getResources().getColor(active ? R.color.bg : R.color.text, null));
         }
     }

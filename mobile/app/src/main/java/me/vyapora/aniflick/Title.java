@@ -30,6 +30,8 @@ public class Title {
     public boolean hindiAvailable;
     public boolean hindiNitro;
     public boolean is18plus;
+    /** AniList "More Like This" (from /api/live/:id only). */
+    public List<Title> recommendations = new ArrayList<>();
 
     public static Title fromJson(JSONObject o) {
         if (o == null) return null;
@@ -67,6 +69,13 @@ public class Title {
         t.hindiAvailable = o.optBoolean("hindiAvailable", false);
         t.hindiNitro = o.optBoolean("hindiNitro", false);
         t.is18plus = o.optBoolean("is18plus", false) || o.optBoolean("isAdult", false);
+        JSONArray recs = o.optJSONArray("recommendations");
+        if (recs != null) {
+            for (int i = 0; i < recs.length(); i++) {
+                Title r = Title.fromJson(recs.optJSONObject(i));
+                if (r != null) t.recommendations.add(r);
+            }
+        }
         return t;
     }
 
