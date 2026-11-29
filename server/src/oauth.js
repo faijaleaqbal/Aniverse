@@ -124,7 +124,7 @@ export function linkOrCreateAccount({ provider, providerUserId, email, name }) {
      no address or token. When mail is unconfigured, no token is created. */
   if (isNewAccount && cleanEmail && !isPlaceholderEmail(cleanEmail) && isMailConfigured()) {
     const rawToken = createResetToken(user.id, "setup");
-    sendPasswordEmail({ to: cleanEmail, link: resetLink(rawToken), purpose: "setup" }).catch(() => {
+    sendPasswordEmail({ to: cleanEmail, link: resetLink(rawToken), purpose: "setup", name: user.name }).catch(() => {
       /* Guard only — sendPasswordEmail already handles mail failures. */
     });
   }

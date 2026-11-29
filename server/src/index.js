@@ -534,7 +534,7 @@ app.post("/api/auth/forgot-password", async (req, res, next) => {
        have nowhere to send to. When mail is unconfigured, no token is
        created at all — there is nothing to send, so nothing is stored. */
     const user = email
-      ? db.prepare("SELECT id, email FROM users WHERE email = ?").get(email)
+      ? db.prepare("SELECT id, email, name FROM users WHERE email = ?").get(email)
       : null;
     if (user && !isPlaceholderEmail(user.email) && isMailConfigured()) {
       /* One live reset link at a time: a new request revokes the previous
@@ -544,7 +544,7 @@ app.post("/api/auth/forgot-password", async (req, res, next) => {
       /* Awaited (not fire-and-forget) so a transport failure is logged
          before the response — the response itself stays generic either
          way, and sendPasswordEmail never throws for mail failures. */
-      await sendPasswordEmail({ to: user.email, link: resetLink(rawToken), purpose: "reset" });
+      await sendPasswordEmail({ to: user.email, link: resetLink(rawToken), purpose: "reset", name: user.name });
     }
     res.json({ ok: true, message: FORGOT_PASSWORD_MESSAGE });
   } catch (err) {
