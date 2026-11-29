@@ -30,3 +30,10 @@ dependencies {
     implementation 'androidx.recyclerview:recyclerview:1.3.2'
     implementation 'com.github.bumptech.glide:glide:4.16.0'
 }
+
+// kotlin-stdlib 1.8+ already contains the jdk7/jdk8 classes; older
+// kotlin-stdlib-jdk7/jdk8 (1.6.21, pulled in transitively) duplicate them.
+configurations.all {
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk7'
+    exclude group: 'org.jetbrains.kotlin', module: 'kotlin-stdlib-jdk8'
+}
