@@ -334,6 +334,22 @@
   display: none;
 }
 
+/* Nxsha "open in new tab" link (option A): small lime link next to the
+   server pills, visible only while Nxsha is the active server. */
+.nxsha-newtab-link {
+  font-size: 13px;
+  color: #cae962;
+  text-decoration: none;
+  white-space: nowrap;
+  align-self: center;
+}
+.nxsha-newtab-link:hover {
+  text-decoration: underline;
+}
+.nxsha-newtab-link[hidden] {
+  display: none;
+}
+
 .watch-controls .zoko-setting-toggles {
   margin-left: 0;
   padding-left: 0;

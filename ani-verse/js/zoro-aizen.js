@@ -3569,22 +3569,28 @@
     let loadInFlight = false;
 
     /* __PLAYER_IFRAME_SANDBOX_START__ */
-    /* SECURITY (audit B1): NO allow-same-origin. With allow-scripts +
-       allow-same-origin a compromised/malicious player could self-navigate
-       to an AniFlick URL, regain our origin, remove its own sandbox and
-       reach the parent DOM. Without it the player runs in an opaque origin:
-       it can still play video (scripts, forms, presentation) but cannot
-       read cookies, storage or the parent page. Zoko stays unsandboxed by
-       design (it needs origin access for its fullscreen bridge). */
+    /* SECURITY (audit B1): NO allow-same-origin on the shared literal.
+       With allow-scripts + allow-same-origin a compromised/malicious
+       player could self-navigate to an AniFlick URL, regain our origin,
+       remove its own sandbox and reach the parent DOM. Without it the
+       player runs in an opaque origin: it can still play video (scripts,
+       forms, presentation) but cannot read cookies, storage or the parent
+       page. Zoko stays unsandboxed by design (it needs origin access for
+       its fullscreen bridge). EXCEPTION (user-approved 2026-11-29):
+       nxsha ONLY gets allow-same-origin — its Next.js app must call its
+       own API from JS and the API sends no Access-Control-Allow-Origin
+       header, so from an opaque origin the fetch is CORS-blocked and the
+       player never loads ("This page couldn't load", verified 4x in a
+       real browser). Every other server keeps the B1 literal. */
     const PLAYER_IFRAME_SANDBOX = "allow-scripts allow-forms allow-presentation";
-    
+
     const PLAYER_IFRAME_SANDBOX_BY_SERVER = {
       zoko: null,
       backup: PLAYER_IFRAME_SANDBOX,
       megaplay: PLAYER_IFRAME_SANDBOX,
       animegg: PLAYER_IFRAME_SANDBOX,
       vidstream3: PLAYER_IFRAME_SANDBOX,
-      nxsha: PLAYER_IFRAME_SANDBOX,
+      nxsha: "allow-scripts allow-same-origin allow-forms allow-presentation",
     };
     /* __PLAYER_IFRAME_SANDBOX_END__ */
     let iframe = document.getElementById("zoko-embed-frame");
@@ -4263,6 +4269,15 @@
               ? "animegg doesn't carry this episode"
               : "animegg — sub only, SD. Manual fallback; no track switch.";
           }        });
+      }
+      /* Nxsha new-tab link (option A): visible only while Nxsha is the
+         active server; href is the current episode's embed URL so it
+         stays fresh across episode changes. */
+      const nxshaNewTab = document.getElementById("nxsha-newtab-link");
+      if (nxshaNewTab) {
+        const nxshaUrl = onNxsha ? getNxshaEmbedUrl(titleData, currentEp) : null;
+        nxshaNewTab.hidden = !nxshaUrl;
+        if (nxshaUrl) nxshaNewTab.href = nxshaUrl;
       }
       if (iframe) {
         iframe.title = onMegaPlay ? "MegaPlay player"

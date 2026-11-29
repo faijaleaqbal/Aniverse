@@ -2755,7 +2755,9 @@ async function runTests() {
       assert.ok(tag.includes("allowfullscreen"), "the iframe keeps allowfullscreen");
       assert.ok(tag.includes('allow="fullscreen; autoplay"'), "the iframe keeps allow=fullscreen; autoplay");
 
-      /* The map: Zoko null, every other server the exact sandbox literal. */
+      /* The map: Zoko null, every other server the exact sandbox literal —
+         except nxsha, which carries the user-approved allow-same-origin
+         exception (2026-11-29) so its Next.js app can call its own API. */
       assert.equal(PLAYER_IFRAME_SANDBOX, expected, "the JS const is the exact sandbox literal");
       assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, null, "zoko (default) maps to null — no sandbox attribute");
       assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.backup, expected, "backup (TVplus) maps to the sandbox literal");
@@ -3834,11 +3836,28 @@ async function runTests() {
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-same-origin"));
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-popups"));
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-top-navigation"));
-      /* Nxsha (Hindi) uses the same sandbox as Vidstream-3 (audit B1). */
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha, PLAYER_IFRAME_SANDBOX, "nxsha is sandboxed");
-      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-same-origin"));
+      /* Nxsha (Hindi) is the ONE user-approved exception (2026-11-29):
+         allow-same-origin so its Next.js app can call its own API (the
+         API sends no CORS headers — from an opaque origin the player
+         never loads). Still no popups / top-navigation. */
+      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha, "allow-scripts allow-same-origin allow-forms allow-presentation", "nxsha is sandboxed with the user-approved allow-same-origin exception");
+      assert.ok(PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-same-origin"));
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-popups"));
       assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-top-navigation"));
+
+      // 2b. Nxsha "open in new tab" link (option A): hidden anchor next
+      // to the server pills, wired in applyServerUI to the current
+      // episode's embed URL while Nxsha is the active server.
+      assert.ok(html.includes('id="nxsha-newtab-link"'), "watch.html has the #nxsha-newtab-link anchor");
+      const newTabTag = html.match(/<a\b[^>]*id="nxsha-newtab-link"[^>]*>/s);
+      assert.ok(newTabTag, "watch.html must contain the nxsha new-tab anchor");
+      assert.ok(newTabTag[0].includes('target="_blank"'), "new-tab link opens in a new tab");
+      assert.ok(newTabTag[0].includes('rel="noopener"'), "new-tab link uses rel=noopener");
+      assert.ok(/\bhidden\b/.test(newTabTag[0]), "new-tab link is hidden by default");
+      const applyServerUISrc = js.match(/function applyServerUI\(\)\s*\{[\s\S]*?\n    \}/);
+      assert.ok(applyServerUISrc, "zoro-aizen.js must define applyServerUI()");
+      assert.ok(/nxsha-newtab-link/.test(applyServerUISrc[0]), "applyServerUI must wire the nxsha new-tab link");
+      assert.ok(/getNxshaEmbedUrl\(titleData, currentEp\)/.test(applyServerUISrc[0]), "new-tab link href must be the current episode's nxsha embed URL");
 
       // 3. Vidstream-3 API paths, URL builder, and Multi Audio badge visibility logic
       const hindi = evalZoroBlock("HINDI_PLAYER_LOGIC", [
