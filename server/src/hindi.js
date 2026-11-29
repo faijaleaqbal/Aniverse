@@ -1,6 +1,14 @@
 /**
  * Hindi player server-side helpers (Vidstream-3 / blakiteapi.xyz).
  *
+ * OFFICIAL DUBS ONLY (user order 2026-11-29): the unofficial players carry
+ * Hindi audio for hundreds of titles, but most of it is FAN dub. Only anime
+ * with an OFFICIAL Hindi dub in India may show Hindi players / the Multi
+ * Audio badge. The official set lives in official-hindi-dubs.json (131
+ * franchises from anilumi.in/hindi-dub, mapped to TMDB ids) and gates BOTH
+ * withHindiAvailability() and checkVidstream3Availability() — a fan-dub
+ * title never shows Hindi, even if the upstream embed would play.
+ *
  * - Vidstream-3 (blakiteapi.xyz) has no frame-ancestors restriction, but returns a
  *   "Content not available" / "Video Unavailable" page when a title/episode is missing.
  *   We check availability server-side (failing open on transient network errors) and
@@ -9,6 +17,19 @@
  */
 
 import fs from "node:fs";
+
+const OFFICIAL_DUBS_PATH = new URL("./official-hindi-dubs.json", import.meta.url);
+const OFFICIAL_HINDI_TMDB_IDS = new Set(
+  (JSON.parse(fs.readFileSync(OFFICIAL_DUBS_PATH, "utf8")).tmdbIds || [])
+    .map((id) => Math.trunc(Number(id)))
+    .filter((id) => Number.isFinite(id) && id > 0)
+);
+
+/** True only when the TMDB id has an OFFICIAL Hindi dub (see official-hindi-dubs.json). */
+export function isOfficialHindiDub(tmdbId) {
+  const id = Math.trunc(Number(tmdbId));
+  return Number.isFinite(id) && id > 0 && OFFICIAL_HINDI_TMDB_IDS.has(id);
+}
 
 const AVAILABILITY_MAP_PATH = new URL("./hindi-availability.json", import.meta.url);
 const RAW_AVAILABILITY_MAP = JSON.parse(fs.readFileSync(AVAILABILITY_MAP_PATH, "utf8"));
@@ -121,15 +142,21 @@ export function getKnownVidstream3Availability({ tmdbId, season = 1, episode = 1
 /**
  * Attach `hindiAvailable` (`true` | `false`) and `hindiNitro` (`true` | `false`)
  * to a resolved TMDB info object.
- * A live Vidstream-3 probe cache entry always wins for the Vidstream-3 half;
- * Nitro (nxsha.space) is a separate Hindi source, so a title stays
- * Hindi-available via Nitro even when Vidstream-3 has no copy (e.g. Frieren).
- * Otherwise the startup sweep map (`hindi-availability.json`, Vidstream-3 OR
- * Nitro) is the source of truth and unswept titles default to `false`.
+ * OFFICIAL DUBS ONLY: a title with no official Hindi dub returns false/false
+ * here, no matter what the sweep map or the live probe says (fan dubs are not
+ * shown). For official titles, a live Vidstream-3 probe cache entry always
+ * wins for the Vidstream-3 half; Nitro (nxsha.space) is a separate Hindi
+ * source, so a title stays Hindi-available via Nitro even when Vidstream-3
+ * has no copy (e.g. Frieren). Otherwise the startup sweep map
+ * (`hindi-availability.json`, Vidstream-3 OR Nitro) is the source of truth
+ * and unswept titles default to `false`.
  */
 export function withHindiAvailability(tmdbInfo = {}) {
   const tmdbId = tmdbInfo && tmdbInfo.tmdbId ? Number(tmdbInfo.tmdbId) : null;
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
+    return { ...tmdbInfo, hindiAvailable: false, hindiNitro: false };
+  }
+  if (!isOfficialHindiDub(tmdbId)) {
     return { ...tmdbInfo, hindiAvailable: false, hindiNitro: false };
   }
   const season = Number(tmdbInfo.tmdbSeason) > 0 ? Math.floor(Number(tmdbInfo.tmdbSeason)) : 1;
@@ -149,8 +176,11 @@ export function withHindiAvailability(tmdbInfo = {}) {
 
 /**
  * Check whether Vidstream-3 (blakiteapi.xyz) carries Hindi content for a TMDB episode.
- * Fails open (`available: true, checked: false`) on transient network/5xx errors so
- * a working title is not hidden by a temporary upstream blip.
+ * OFFICIAL DUBS ONLY: a title with no official Hindi dub returns
+ * `available: false, reason: "not_official_dub"` without touching upstream,
+ * so the watch page never offers a fan-dubbed copy. For official titles it
+ * fails open (`available: true, checked: false`) on transient network/5xx
+ * errors so a working title is not hidden by a temporary upstream blip.
  */
 export async function checkVidstream3Availability({ tmdbId, season = 1, episode = 1 } = {}) {
   const id = Math.trunc(Number(tmdbId));
@@ -158,6 +188,9 @@ export async function checkVidstream3Availability({ tmdbId, season = 1, episode 
   const ep = Math.trunc(Number(episode));
   if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(s) || s <= 0 || !Number.isFinite(ep) || ep <= 0) {
     return { ok: true, available: false, checked: true, reason: "invalid_params", embedUrl: null };
+  }
+  if (!isOfficialHindiDub(id)) {
+    return { ok: true, available: false, checked: true, reason: "not_official_dub", embedUrl: null };
   }
 
   const embedUrl = `${blakiteOrigin}/embed/${id}/${s}-${ep}`;

@@ -16,7 +16,7 @@ import {
 } from "../src/oauth-providers.js";
 import { buildDetailSeo, truncateDescription } from "../src/seo.js";
 import { extractTmdbFromExternalLinks, resolveTmdbInfo } from "../src/tmdb.js";
-import { isBlakiteUnavailableHtml, withHindiAvailability, clearHindiCaches } from "../src/hindi.js";
+import { isBlakiteUnavailableHtml, withHindiAvailability, clearHindiCaches, isOfficialHindiDub } from "../src/hindi.js";
 import { resolveProbeUrl } from "../src/dub-check.js";
 
 console.log("=== Running ZokoAnime Unit / Smoke Tests ===");
@@ -408,12 +408,18 @@ test("extractTmdbFromExternalLinks and resolveTmdbInfo resolve TV TMDB ids and r
   );
 });
 
-test("withHindiAvailability uses the swept map: true when Vidstream-3 or Nitro has it, false otherwise", () => {
+test("withHindiAvailability: OFFICIAL dubs only — fan-dub titles never show Hindi even when a player carries them", () => {
   clearHindiCaches();
   assert.deepEqual(
     withHindiAvailability({ tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0 }),
     { tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0, hindiAvailable: false, hindiNitro: false }
   );
+  /* Official set (anilumi.in/hindi-dub, 131 franchises). */
+  assert.equal(isOfficialHindiDub(46260), true, "Naruto has an official Hindi dub");
+  assert.equal(isOfficialHindiDub(209867), true, "Frieren has an official Hindi dub");
+  assert.equal(isOfficialHindiDub(280042), false, "Wild Last Boss has no official Hindi dub");
+  assert.equal(isOfficialHindiDub(30981), false, "Monster has no official Hindi dub");
+  assert.equal(isOfficialHindiDub(999999), false);
   /* Frieren (209867): no Vidstream-3, Nitro-only — still Hindi, badge allowed. */
   assert.deepEqual(
     withHindiAvailability({ tmdbId: 209867, tmdbSeason: 1, tmdbEpisodeOffset: 0 }),
@@ -429,11 +435,28 @@ test("withHindiAvailability uses the swept map: true when Vidstream-3 or Nitro h
     true,
     "Naruto is Nitro-carried too"
   );
-  /* Wild Last Boss (280042): Vidstream-3 only, no Nitro. */
+  /* Wild Last Boss (280042): Vidstream-3 carries it, but it has NO official
+     Hindi dub (fan dub) — Hindi must be hidden entirely. */
+  assert.equal(
+    withHindiAvailability({ tmdbId: 280042, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
+    false,
+    "Wild Last Boss is fan-dub only, no Hindi button"
+  );
   assert.equal(
     withHindiAvailability({ tmdbId: 280042, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
     false,
     "Wild Last Boss has no Nitro copy"
+  );
+  /* Monster (30981): Nitro carries it, but no official Hindi dub — hidden too. */
+  assert.equal(
+    withHindiAvailability({ tmdbId: 30981, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
+    false,
+    "Monster is fan-dub only on Nitro"
+  );
+  assert.equal(
+    withHindiAvailability({ tmdbId: 30981, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
+    false,
+    "Monster's Nitro copy is fan dub, not official"
   );
   /* Cowboy Bebop (30991): swept, neither player — badge must stay hidden. */
   assert.equal(

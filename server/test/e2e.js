@@ -3970,8 +3970,8 @@ async function runTests() {
       assert.equal(hindi.multiAudioDetailBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the detail badge");
       assert.equal(hindi.multiAudioDetailBadge({ tmdbId: null }), "");
       assert.equal(hindi.multiAudioDetailBadge({ tmdbId: 209867, hindiAvailable: false }), "");
-      assert.equal(hindi.isHindiConfirmedAvailable({ tmdbId: 280042, hindiAvailable: null }), false);
-      assert.equal(hindi.isHindiConfirmedAvailable({ tmdbId: 280042, hindiAvailable: true }), true);
+      assert.equal(hindi.isHindiConfirmedAvailable({ tmdbId: 46260, hindiAvailable: null }), false);
+      assert.equal(hindi.isHindiConfirmedAvailable({ tmdbId: 46260, hindiAvailable: true }), true);
       assert.equal(hindi.getVidstream3ApiPath({ tmdbId: 85937 }, 1), "/api/hindi/vidstream3?tmdbId=85937&season=1&episode=1");
       assert.equal(
         hindi.getVidstream3ApiPath({ tmdbId: 120089, tmdbSeason: 1, tmdbEpisodeOffset: 12 }, 1),
@@ -4134,12 +4134,23 @@ async function runTests() {
         assert.equal((await cachedRes.json()).available, false);
         assert.equal(calls, callsBefore, "availability check should be cached briefly");
 
-        // Working title (280042) returns available: true even though JS contains 'Video Unavailable'
-        const availRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=280042&season=1&episode=1`);
+        // Working title (207332 Sakamoto Days — official Hindi dub, Vidstream-3-only)
+        // returns available: true even though JS contains 'Video Unavailable'
+        const availRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=207332&season=1&episode=1`);
         assert.equal(availRes.status, 200);
         const availJson = await availRes.json();
         assert.equal(availJson.available, true);
-        assert.ok(availJson.embedUrl.endsWith("/embed/280042/1-1"));
+        assert.ok(availJson.embedUrl.endsWith("/embed/207332/1-1"));
+
+        // Fan dub removed (user order 2026-11-29): Wild Last Boss (280042) IS
+        // carried by Vidstream-3, but it has NO official Hindi dub — the probe
+        // must report unavailable without touching upstream.
+        const fanDubRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=280042&season=1&episode=1`);
+        assert.equal(fanDubRes.status, 200);
+        const fanDubJson = await fanDubRes.json();
+        assert.equal(fanDubJson.available, false);
+        assert.equal(fanDubJson.reason, "not_official_dub");
+        assert.equal(fanDubJson.embedUrl, null);
 
         // Live API responses reflect known Vidstream-3 availability from cache, but
         // Nitro is a separate Hindi source: Frieren's Vidstream-3 copy is missing
@@ -4154,6 +4165,11 @@ async function runTests() {
             987444: fakeMedia({
               id: 987444,
               idMal: 987444,
+              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/207332" }],
+            }),
+            987555: fakeMedia({
+              id: 987555,
+              idMal: 987555,
               externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/280042" }],
             }),
           },
@@ -4162,8 +4178,11 @@ async function runTests() {
         assert.equal(frierenLive.title.hindiAvailable, true, "Frieren stays Hindi-available via Nitro even when Vidstream-3 has no copy");
         assert.equal(frierenLive.title.hindiNitro, true, "Frieren is Nitro-carried");
         const bossLive = await (await fetch(`${baseUrl}/api/live/987444`)).json();
-        assert.equal(bossLive.title.hindiAvailable, true, "Wild Last Boss cached available must surface as hindiAvailable: true");
-        assert.equal(bossLive.title.hindiNitro, false, "Wild Last Boss has no Nitro copy");
+        assert.equal(bossLive.title.hindiAvailable, true, "Sakamoto Days cached available must surface as hindiAvailable: true");
+        assert.equal(bossLive.title.hindiNitro, false, "Sakamoto Days has no Nitro copy");
+        const fanDubLive = await (await fetch(`${baseUrl}/api/live/987555`)).json();
+        assert.equal(fanDubLive.title.hindiAvailable, false, "Wild Last Boss is fan-dub only — no Hindi even though Vidstream-3 carries it");
+        assert.equal(fanDubLive.title.hindiNitro, false, "Wild Last Boss has no official Nitro copy");
 
         // /api/search results also surface hindiAvailable for pure live results
         mockAniList({
@@ -4177,8 +4196,8 @@ async function runTests() {
             fakeMedia({
               id: 987444,
               idMal: 987444,
-              title: { english: "Wild Last Boss Test", romaji: "Wild Last Boss Test" },
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/280042" }],
+              title: { english: "Sakamoto Days Test", romaji: "Sakamoto Days Test" },
+              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/207332" }],
             }),
           ],
         });
@@ -4186,11 +4205,12 @@ async function runTests() {
         assert.equal(searchRes.results[0].hindiAvailable, true, "Frieren search result stays Hindi-available via Nitro");
         assert.equal(searchRes.results[0].hindiNitro, true);
         assert.equal(searchRes.results[1].hindiAvailable, true);
-        assert.equal(searchRes.results[1].hindiNitro, false, "Wild Last Boss search result has no Nitro copy");
+        assert.equal(searchRes.results[1].hindiNitro, false, "Sakamoto Days search result has no Nitro copy");
 
         // Transient upstream failure fails open (available: true, checked: false)
+        // — tested on an OFFICIAL title (Your Name., 372058) so the official gate passes.
         mode = "error";
-        const failOpenRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=555555&season=1&episode=1`);
+        const failOpenRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=372058&season=1&episode=1`);
         assert.equal(failOpenRes.status, 200);
         const failOpenJson = await failOpenRes.json();
         assert.equal(failOpenJson.available, true);
@@ -4268,7 +4288,7 @@ async function runTests() {
       );
     });
 
-    await test("Watch page live title (?live=180523&ep=1): first load succeeds, 12 episodes render, Vidstream-3 probes on load, Zoko URL & TVplus auto-fallback work", async () => {
+    await test("Watch page live title (?live=177709&ep=1): first load succeeds, 12 episodes render, Vidstream-3 probes on load, Zoko URL & TVplus auto-fallback work", async () => {
       const watchBootPath = fileURLToPath(new URL("../../ani-verse/js/watch-boot.js", import.meta.url));
       const watchBootSrc = readFileSync(watchBootPath, "utf8");
       const zoroJsSrc = readFileSync(ZORO_JS_PATH, "utf8");
@@ -4276,11 +4296,11 @@ async function runTests() {
       // Sanity check: no stray undeclared wlBtn reference remains in zoro-aizen.js
       assert.ok(!/\bwlBtn\b/.test(zoroJsSrc), "zoro-aizen.js must not reference removed wlBtn variable");
 
-      // Set up Vidstream-3 stub returning available=true for tmdbId 280042 (Wild Last Boss)
+      // Set up Vidstream-3 stub returning available=true for tmdbId 207332 (Sakamoto Days — official Hindi dub)
       const hindiStub = http.createServer((req, res) => {
         res.writeHead(200, { "Content-Type": "text/html" });
-        if (req.url === "/embed/280042/1-1") {
-          res.end(`<script>window.CFG={"err":"","dataId":"boss-ep-1"};</script>`);
+        if (req.url === "/embed/207332/1-1") {
+          res.end(`<script>window.CFG={"err":"","dataId":"sakamoto-ep-1"};</script>`);
           return;
         }
         res.end(`<script>window.CFG={"err":"Content not available","dataId":""};</script>`);
@@ -4515,7 +4535,7 @@ async function runTests() {
         const zokoProbeUrls = [];
 
         const windowObj = {
-          location: { search: "?live=180523&ep=1", href: "https://aniflick.duckdns.org/watch?live=180523&ep=1", origin: "https://aniflick.duckdns.org" },
+          location: { search: "?live=177709&ep=1", href: "https://aniflick.duckdns.org/watch?live=177709&ep=1", origin: "https://aniflick.duckdns.org" },
           history: { replaceState: () => {} },
           outerWidth: 1280, innerWidth: 1280, outerHeight: 800, innerHeight: 800,
           scrollY: 0,
@@ -4610,27 +4630,27 @@ async function runTests() {
       try {
         mockAniList({
           mediaById: {
-            180523: fakeMedia({
-              id: 180523,
-              idMal: 59644,
-              title: { english: "A Wild Last Boss Appeared!", romaji: "Yasei no Last Boss ga Arawareta!" },
+            177709: fakeMedia({
+              id: 177709,
+              idMal: 58939,
+              title: { english: "Sakamoto Days", romaji: "SAKAMOTO DAYS" },
               episodes: 12,
               duration: 23,
               format: "ONA",
               status: "FINISHED",
               nextAiringEpisode: null,
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/280042" }],
+              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/207332" }],
             }),
           },
         });
 
         // Case A: First load with transient 502 -> retries automatically, no first-load error,
-        // 12 episodes render, Vidstream-3 button visible on load, Zoko URL uses MAL 59644.
+        // 12 episodes render, Vidstream-3 button visible on load, Zoko URL uses MAL 58939.
         const healthyRun = runWatchHarness({ zokoHealthy: true, liveFailuresBeforeOk: 1 });
         try {
           await healthyRun.triggerDomContentLoaded();
           assert.equal(healthyRun.byId.get("watch-data-error").hidden, true, "first load must not show watch-data-error");
-          assert.equal(healthyRun.byId.get("watch-anime-title-h1").textContent, "A Wild Last Boss Appeared!");
+          assert.equal(healthyRun.byId.get("watch-anime-title-h1").textContent, "Sakamoto Days");
           assert.ok(healthyRun.getLiveCalls() >= 2, "transient 502 on /api/live/:id is retried automatically");
 
           const epGrid = healthyRun.byId.get("zoro-episodes-grid");
@@ -4646,8 +4666,8 @@ async function runTests() {
 
           const frame = healthyRun.byId.get("zoko-embed-frame");
           assert.ok(
-            frame.src.startsWith("https://zokoanime.video/stream/mal/59644/1/sub?"),
-            `Zoko URL for live title must use MAL id 59644, got: ${frame.src}`
+            frame.src.startsWith("https://zokoanime.video/stream/mal/58939/1/sub?"),
+            `Zoko URL for live title must use MAL id 58939, got: ${frame.src}`
           );
         } finally {
           healthyRun.cleanup();
@@ -4660,7 +4680,7 @@ async function runTests() {
           assert.equal(outageRun.byId.get("watch-data-error").hidden, true);
           const frame = outageRun.byId.get("zoko-embed-frame");
           assert.ok(
-            frame.src.startsWith("https://embed.animetvplus.site/home/embed/mal/59644/1?"),
+            frame.src.startsWith("https://embed.animetvplus.site/home/embed/mal/58939/1?"),
             `when Zoko fails, player must auto-switch to TVplus, got: ${frame.src}`
           );
           assert.equal(outageRun.backupPill.classList.contains("active"), true, "TVplus pill becomes active on fallback");
