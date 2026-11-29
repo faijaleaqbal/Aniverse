@@ -603,6 +603,13 @@
       </div>`;
   }
 
+  /* Card year: AniList has no year at all for some unreleased titles
+     (startDate.year and seasonYear both null) — show just the format
+     instead of a "—" placeholder. */
+  function cardYearPart(t) {
+    return t && t.year != null ? ` • <span>${escapeHtml(String(t.year))}</span>` : "";
+  }
+
   function fillRecommendations(items, limit = 6) {
     const wrap = document.getElementById("detail-recommendations");
     if (!wrap) return;
@@ -634,7 +641,6 @@
     const href = opts.href || (isCatalog ? detailHref(t.slug) : liveDetailHref(t));
     const cover = coverOf(t);
     const score = scoreLabel(t);
-    const year = t.year || "—";
     const typeLabel = isCatalog ? (t.kind || "Series") : liveFormatLabel(t);
     return `
       <div class="zoro-card" data-anilist-id="${escapeHtml(t.anilistId)}" data-title="${escapeHtml(t.name)}">
@@ -655,7 +661,7 @@
         <div class="zoro-card-info">
           <a class="zoro-card-title" href="${href}" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</a>
           <div class="zoro-card-submeta">
-            <span>${escapeHtml(typeLabel)}</span> • <span>${escapeHtml(String(year))}</span>${score ? ` • <span class="text-zoro-lime">★ ${score}</span>` : ""}
+            <span>${escapeHtml(typeLabel)}</span>${cardYearPart(t)}${score ? ` • <span class="text-zoro-lime">★ ${score}</span>` : ""}
           </div>
           ${opts.submeta ? `<div class="zoro-card-submeta live-ep-time">${opts.submeta}</div>` : ""}
         </div>
@@ -732,12 +738,15 @@
 
   function searchRowHtml(t, href, query = "") {
     const isLive = !!(t && t.live);
-    const yearLabel = t && t.year ? String(t.year) : "—";
     const formatLabel = isLive ? liveFormatLabel(t) : (t && t.kind) || "Series";
     const epLabel = isLive
       ? (t && t.episodes != null ? `EP ${t.episodes}` : "ONGOING")
       : (subCount(t) ? `EP ${subCount(t)}` : "ONGOING");
-    const meta = `<span>${escapeHtml(yearLabel)}</span> • <span>${escapeHtml(formatLabel)}</span> • <span class="text-zoro-sub">${escapeHtml(epLabel)}</span>${multiAudioInlineBadge(t)}`;
+    const metaBits = [];
+    if (t && t.year) metaBits.push(`<span>${escapeHtml(String(t.year))}</span>`);
+    metaBits.push(`<span>${escapeHtml(formatLabel)}</span>`);
+    metaBits.push(`<span class="text-zoro-sub">${escapeHtml(epLabel)}</span>${multiAudioInlineBadge(t)}`);
+    const meta = metaBits.join(" • ");
     return `
       <a class="search-result-item" href="${href}" role="option" aria-selected="false">
         <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" ${livePosterAttrs()}>
@@ -2689,7 +2698,7 @@
           </a>
           <div class="zoro-card-info">
             <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
-            <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span> • <span>${escapeHtml(String(t.year || "—"))}</span></div>
+            <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
           </div>
         </div>`).join("");
       attachTooltipListeners();
@@ -2832,7 +2841,7 @@
                 </a>
                 <div class="zoro-card-info">
                   <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
-                  <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span> • <span>${escapeHtml(String(t.year || "—"))}</span></div>
+                  <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
                 </div>
               </div>`).join("")}</div></div>`
             : "") +
@@ -3181,7 +3190,7 @@
           </a>
           <div class="zoro-card-info">
             <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
-            <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span> • <span>${escapeHtml(String(t.year || "—"))}</span></div>
+            <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
           </div>
         </div>`).join("");
       if (paginationWrap) {
@@ -4527,12 +4536,12 @@
       };
       setText("watch-detail-status", liveStatusLabel(titleData));
       setText("watch-detail-studios", (titleData.studios || []).join(", ") || "—");
-      setText("watch-detail-aired", liveAiredRange(titleData.startDate, titleData.endDate) || "—");
+      setText("watch-detail-aired", liveAiredRange(titleData.startDate, titleData.endDate) || (titleData.status === "NOT_YET_RELEASED" ? "TBA" : "—"));
       const liveSeason = liveSeasonLabel(titleData.season);
       setText("watch-detail-season", liveSeason || "—");
       const seasonRow = document.getElementById("watch-detail-season-row");
       if (seasonRow) seasonRow.hidden = !liveSeason;
-      setText("watch-detail-year", titleData.year || "—");
+      setText("watch-detail-year", titleData.year || (titleData.status === "NOT_YET_RELEASED" ? "TBA" : "—"));
       setText("watch-detail-score", scoreLabel(titleData) ? `★ ${scoreLabel(titleData)} / 10` : "—");
       setText("watch-detail-episodes", titleData.episodes != null ? titleData.episodes : "—");
       setText("watch-detail-duration", titleData.runtimeMin ? `${titleData.runtimeMin}m per ep` : "—");
@@ -4593,7 +4602,7 @@
       };
       setText("watch-detail-status", statusLabel(titleData.status));
       setText("watch-detail-studios", titleData.studios || titleData.studio || "—");
-      setText("watch-detail-year", titleData.year || "—");
+      setText("watch-detail-year", titleData.year || (titleData.status === "NOT_YET_RELEASED" ? "TBA" : "—"));
       setText("watch-detail-score", scoreLabel(titleData) ? `★ ${scoreLabel(titleData)} / 10` : "—");
       setText("watch-detail-episodes", titleData.episodes || episodesList.length || "—");
       
@@ -6241,7 +6250,7 @@
       const aired = liveAiredRange(t.startDate, t.endDate);
       const season = liveSeasonLabel(t.season);
       meta.innerHTML = `
-        <span><strong>Year:</strong> ${t.year || "—"}</span>
+        <span><strong>Year:</strong> ${t.year || (t.status === "NOT_YET_RELEASED" ? "TBA" : "—")}</span>
         <span><strong>Aired:</strong> ${escapeHtml(aired || "—")}</span>
         ${season ? `<span><strong>Season:</strong> ${escapeHtml(season)}</span>` : ""}
         <span><strong>Status:</strong> ${escapeHtml(liveStatusLabel(t))}</span>
@@ -6585,7 +6594,7 @@
     const meta = document.getElementById("detail-meta");
     if (meta) {
       meta.innerHTML = `
-        <span><strong>Year:</strong> ${t.year || "—"}</span>
+        <span><strong>Year:</strong> ${t.year || (t.status === "NOT_YET_RELEASED" ? "TBA" : "—")}</span>
         <span><strong>Status:</strong> ${statusLabel(t.status)}</span>
         <span><strong>Episodes:</strong> ${epCount}</span>
         <span><strong>Studios:</strong> ${escapeHtml(t.studios || t.studio || "—")}</span>
