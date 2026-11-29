@@ -478,6 +478,77 @@ async function buildSearchSnapshot(q) {
   return items;
 }
 
+/* Token fallback for empty searches: AniList's SEARCH_MATCH is phrase-ish —
+   "Trap in a dating" matches NOTHING even though "Trapped in a Dating Sim"
+   exists ("Trap" is not a word in the title). When the full-query snapshot
+   is empty and the query has 2+ significant words, search each word on its
+   own (1 page each), merge + de-duplicate, and rank by prefix-aware token
+   overlap with the full query. "Trap in a dating" -> tokens [trap, dating]:
+   "Trapped..." scores 2/2 (trap~trapped prefix + dating) and surfaces first.
+   Bounded: at most 4 tokens x 1 page, only on empty snapshots, cached like
+   any other snapshot under the original query key. */
+const SEARCH_STOPWORDS = new Set([
+  "a", "an", "the", "in", "on", "of", "to", "and", "or", "for", "with",
+  "is", "at", "by", "from", "no", "wa", "ga", "wo", "ni", "season",
+]);
+
+function searchTokens(q) {
+  const words = String(q || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const tokens = [];
+  for (const w of words) {
+    if (w.length < 3 || SEARCH_STOPWORDS.has(w)) continue;
+    if (!tokens.includes(w)) tokens.push(w);
+    if (tokens.length >= 4) break;
+  }
+  return tokens;
+}
+
+function titleTokens(item) {
+  const names = [item && item.name, item && item.englishTitle, item && item.romajiTitle]
+    .filter(Boolean).join(" ").toLowerCase();
+  return names.split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function tokenOverlapScore(item, tokens) {
+  const title = titleTokens(item);
+  let score = 0;
+  for (const tok of tokens) {
+    if (title.some((t) => t.startsWith(tok) || tok.startsWith(t))) score++;
+  }
+  return score;
+}
+
+async function buildTokenFallbackSnapshot(tokens) {
+  const query = `query ($search: String, $page: Int, $perPage: Int) {
+    Page(page: $page, perPage: $perPage) {
+      media(search: $search, type: ANIME, sort: SEARCH_MATCH, isAdult: false, format_not: MUSIC) { ${MEDIA_FIELDS} }
+    }
+  }`;
+  const pages = await Promise.all(
+    tokens.map((tok) =>
+      anilistQuery(query, { search: tok, page: 1, perPage: SEARCH_SNAPSHOT_PER_PAGE })
+        .then((data) => ({
+          ok: true,
+          media: data && data.Page && Array.isArray(data.Page.media) ? data.Page.media : [],
+        }))
+        .catch(() => ({ ok: false, media: [] }))
+    )
+  );
+  if (pages.every((p) => !p.ok)) {
+    throw new AniListBusyError("AniList token-fallback search failed on every token");
+  }
+  const seen = new Set();
+  const items = [];
+  for (const media of pages.flatMap((p) => p.media)) {
+    if (!media || media.id == null || seen.has(media.id)) continue;
+    if (isAdultMedia(media) || isMusicMedia(media)) continue;
+    seen.add(media.id);
+    items.push(mediaView(media));
+  }
+  items.sort((a, b) => tokenOverlapScore(b, tokens) - tokenOverlapScore(a, tokens));
+  return items.slice(0, SEARCH_SNAPSHOT_PER_PAGE);
+}
+
 /* One snapshot of a search: the raw media list, de-duplicated by id and
    adult-screened. Cached by the query, so all pages share one result set.
    A genuinely empty result (at least one page succeeded, zero matches) is
@@ -491,7 +562,13 @@ async function searchSnapshot(q) {
   if (running) return running;
 
   const build = buildSearchSnapshot(q)
-    .then((items) => {
+    .then(async (items) => {
+      if (items.length === 0) {
+        const tokens = searchTokens(q);
+        if (tokens.length >= 2) {
+          items = await buildTokenFallbackSnapshot(tokens);
+        }
+      }
       cacheSet(key, items, SEARCH_SNAPSHOT_TTL_MS);
       return items;
     })

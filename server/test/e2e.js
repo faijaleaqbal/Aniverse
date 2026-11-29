@@ -923,13 +923,67 @@ async function runTests() {
       const data = await res.json();
       assert.equal(data.pageInfo.total, 0);
       const afterFirst = anilistRequests.length;
-      assert.equal(afterFirst, 3, "one snapshot build = 3 page fetches");
+      /* 3 snapshot pages + 3 token-fallback fetches (the query has 3
+         significant tokens: definitely, match, xyz — all return empty). */
+      assert.equal(afterFirst, 6, "one snapshot build (3) + token fallback (3)");
       const res2 = await fetch(`${baseUrl}/api/search?q=definitely-no-match-xyz`);
       assert.equal(res2.status, 200);
       const data2 = await res2.json();
       assert.equal(data2.pageInfo.total, 0);
       assert.equal(anilistRequests.length, afterFirst, "the empty-but-real snapshot is served from cache");
       resetAniListMock();
+    });
+
+    // 23b. Token fallback: "trap in a dating" matches NOTHING on AniList's
+    //      phrase-ish SEARCH_MATCH, but the token fallback (trap + dating)
+    //      must surface "Trapped in a Dating Sim" ranked first (2/2 tokens).
+    await test("search token fallback finds 'Trapped in a Dating Sim' for 'trap in a dating'", async () => {
+      const mobseka = fakeMedia({
+        id: 142074, idMal: 50461,
+        title: { romaji: "Trapped in a Dating Sim: The World of Otome Games Is Tough for Mobs", english: "Trapped in a Dating Sim: The World of Otome Games Is Tough for Mobs", native: "乙女ゲー世界はモブに厳しい世界です" },
+      });
+      const trapTitle = fakeMedia({
+        id: 111, idMal: 111,
+        title: { romaji: "Netsuzou Trap -NTR-", english: "Netsuzou Trap -NTR-", native: null },
+      });
+      mockAniList({ routes: [
+        { test: (body) => String(body.variables?.search || "").toLowerCase() === "dating",
+          answer: () => jsonResponse({ data: { Page: { pageInfo: MOCK_PAGE_INFO, media: [mobseka] } } }) },
+        { test: (body) => String(body.variables?.search || "").toLowerCase() === "trap",
+          answer: () => jsonResponse({ data: { Page: { pageInfo: MOCK_PAGE_INFO, media: [trapTitle] } } }) },
+      ] });
+      const res = await fetch(`${baseUrl}/api/search?q=trap%20in%20a%20dating`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.ok(data.results.some((t) => t.anilistId === 142074), "token fallback must surface Trapped in a Dating Sim");
+      assert.equal(data.results[0].anilistId, 142074, "the 2/2 token match ranks first");
+      resetAniListMock();
+    });
+
+    // 23c. A failed SEARCH must never show library titles as "results"
+    //      (the 'Trap in a dating' screenshot: Solo Leveling + Frieren
+    //      under a 'Library mode' banner when AniList was busy). The
+    //      browse load() routes search failures to renderSearchError()
+    //      (honest error + Retry), never to the library fallback.
+    await test("failed search shows an error + retry, never library titles", async () => {
+      const js = readFileSync(ZORO_JS_PATH, "utf8");
+      /* The call site: renderSearchError() must sit inside a !res.ok branch
+         that first checks isSearch(), and before renderLibraryFallback(). */
+      const callIdx = js.indexOf("renderSearchError();");
+      assert.ok(callIdx > 0, "load() must call renderSearchError() on a failed search");
+      const window_ = js.slice(Math.max(0, callIdx - 600), callIdx + 200);
+      assert.ok(/if \(!res\.ok\)/.test(window_), "renderSearchError() must sit inside a !res.ok branch");
+      assert.ok(/if \(isSearch\(\)\)/.test(window_), "the branch must distinguish searches");
+      assert.ok(
+        window_.indexOf("renderSearchError();") < window_.indexOf("renderLibraryFallback()"),
+        "renderSearchError() must come before the library fallback in the !res.ok branch"
+      );
+      const errFn = js.match(/function renderSearchError\(\)\s*\{[\s\S]*?\n    \}/);
+      assert.ok(errFn, "zoro-aizen.js must define renderSearchError()");
+      assert.ok(/search-retry-btn/.test(errFn[0]), "the error state must have a retry button");
+      assert.ok(/load\(\)/.test(errFn[0]), "the retry button must re-run load()");
+      assert.ok(!/renderLibraryFallback/.test(errFn[0]), "renderSearchError must not call the library fallback");
+      assert.ok(!/\/api\/titles/.test(errFn[0]), "renderSearchError must not fetch library titles");
     });
 
     /* ======================================================================
@@ -967,13 +1021,14 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 25. The dropdown/chip year range covers 1960 (anime's TV era, AniList's
-    //     earliest titles) through current year + 1, contiguously.
+    // 25. The Year-dropdown range covers 1960 (anime's TV era, AniList's
+    //     earliest titles) through current year + 1, contiguously. (The
+    //     Browse-by-Year decade section was removed 2026-11-29; the range
+    //     still drives the Year filter dropdown.)
     await test("browse year range covers 1960 through current year + 1", () => {
-      const { BROWSE_YEAR_MIN, browseYearRange, browseDecadeOf } = evalZoroBlock("BROWSE_YEAR_LOGIC", [
+      const { BROWSE_YEAR_MIN, browseYearRange } = evalZoroBlock("BROWSE_YEAR_LOGIC", [
         "BROWSE_YEAR_MIN",
         "browseYearRange",
-        "browseDecadeOf",
       ]);
       assert.equal(BROWSE_YEAR_MIN, 1960);
       const now = new Date();
@@ -985,8 +1040,6 @@ async function runTests() {
         assert.equal(years[i], years[i - 1] - 1, "years must be contiguous and descending");
       }
       assert.equal(new Set(years).size, years.length, "no duplicate years");
-      assert.equal(browseDecadeOf(1998), 1990, "decade grouping drives the chip rows");
-      assert.equal(browseDecadeOf(2027), 2020);
     });
 
     // 26. A year view is always under the 5,000 cap, so its heading shows the

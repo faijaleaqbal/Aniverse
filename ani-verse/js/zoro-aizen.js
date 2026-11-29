@@ -337,10 +337,6 @@
     for (let y = current + 1; y >= BROWSE_YEAR_MIN; y--) years.push(y);
     return years;
   }
-
-  function browseDecadeOf(year) {
-    return Math.floor(Number(year) / 10) * 10;
-  }
   /* __BROWSE_YEAR_LOGIC_END__ */
 
   const GENRE_ALIASES = {
@@ -2526,67 +2522,9 @@
       load();
     }
 
-    const yearSection = document.getElementById("browse-year-section");
-    const yearDecadesWrap = document.getElementById("browse-year-decades");
-
-    function renderYearSection() {
-      if (!yearDecadesWrap) return;
-      const currentDecade = browseDecadeOf(new Date().getFullYear());
-      const activeDecade = state.year ? browseDecadeOf(Number(state.year)) : null;
-      const decades = new Map();
-      for (const y of browseYearRange()) {
-        const decade = browseDecadeOf(y);
-        if (!decades.has(decade)) decades.set(decade, []);
-        decades.get(decade).push(y);
-      }
-      yearDecadesWrap.innerHTML = Array.from(decades.keys())
-        .sort((a, b) => b - a)
-        .map((decade) => {
-          const isOpen = decade === currentDecade || (activeDecade != null && decade === activeDecade);
-          const chips = decades
-            .get(decade)
-            .map(
-              (y) =>
-                `<button class="browse-year-chip${String(state.year) === String(y) ? " active" : ""}" type="button" data-year="${y}">${y}</button>`
-            )
-            .join("");
-          return `
-            <div class="browse-year-decade${isOpen ? " is-open" : ""}" data-decade="${decade}">
-              <button class="browse-year-decade-toggle" type="button" aria-expanded="${isOpen ? "true" : "false"}" aria-controls="browse-decade-chips-${decade}">
-                <span class="browse-year-decade-label">${decade}s</span>
-                <span class="browse-year-decade-chevron" aria-hidden="true">▾</span>
-              </button>
-              <div class="browse-year-decade-chips" id="browse-decade-chips-${decade}"${isOpen ? "" : " hidden"}>${chips}</div>
-            </div>`;
-        })
-        .join("");
-      const startEl = document.querySelector(".js-year-range-start");
-      if (startEl) startEl.textContent = String(BROWSE_YEAR_MIN);
-      const endEl = document.querySelector(".js-year-range-end");
-      if (endEl) endEl.textContent = String(browseYearRange()[0]);
-    }
-
-    function setDecadeExpanded(decadeEl, open) {
-      if (!decadeEl) return;
-      decadeEl.classList.toggle("is-open", open);
-      const btn = decadeEl.querySelector(".browse-year-decade-toggle");
-      const chipsWrap = decadeEl.querySelector(".browse-year-decade-chips");
-      if (btn) btn.setAttribute("aria-expanded", open ? "true" : "false");
-      if (chipsWrap) chipsWrap.hidden = !open;
-    }
 
     function syncYearUI() {
       if (yearSelect) yearSelect.value = state.year || "";
-      if (yearDecadesWrap) {
-        const activeDecade = state.year ? String(browseDecadeOf(Number(state.year))) : "";
-        yearDecadesWrap.querySelectorAll(".browse-year-chip").forEach((chip) => {
-          chip.classList.toggle("active", String(chip.dataset.year) === String(state.year || ""));
-        });
-        if (activeDecade) {
-          const decEl = yearDecadesWrap.querySelector(`.browse-year-decade[data-decade="${activeDecade}"]`);
-          if (decEl) setDecadeExpanded(decEl, true);
-        }
-      }
     }
 
     function updateUrl() {
@@ -2762,6 +2700,25 @@
       markContentReady();
     }
 
+    /* Search error state: the live catalog didn't answer, so the search
+       never ran — show that honestly with a Retry, never library titles. */
+    function renderSearchError() {
+      renderLiveNotice("Search couldn't reach the live catalog — try again.", "busy");
+      grid.innerHTML = `
+        <div class="zoro-empty-state">
+          <h3 class="zoro-empty-state-title">Search is unavailable right now</h3>
+          <p class="zoro-empty-state-msg">The live catalog didn't answer for "<span class="accent-query">${escapeHtml(state.q)}</span>". Your search wasn't run — try again in a moment.</p>
+          <button class="btn-zoro-primary" id="search-retry-btn" type="button">Try search again</button>
+        </div>`;
+      const retryBtn = document.getElementById("search-retry-btn");
+      if (retryBtn) retryBtn.addEventListener("click", () => load());
+      if (paginationWrap) {
+        paginationWrap.hidden = true;
+        paginationWrap.innerHTML = "";
+      }
+      markContentReady();
+    }
+
     function renderEmptyState() {
       grid.innerHTML = `
         <div class="zoro-empty-state" id="zoro-empty-state">
@@ -2817,7 +2774,15 @@
       if (token !== loadToken) return;
 
       if (!res.ok) {
-        
+        if (isSearch()) {
+          /* A failed SEARCH must never show library titles as "results"
+             (a search for 'Trap in a dating' showed Solo Leveling +
+             Frieren under a 'Library mode' banner when AniList was busy).
+             The library fallback is for browse only. */
+          renderSearchError();
+          updateHeading(null, null);
+          return;
+        }
         await renderLibraryFallback();
         updateHeading(null, null);
         return;
@@ -2940,24 +2905,6 @@
       });
     }
     
-    if (yearDecadesWrap) {
-      yearDecadesWrap.addEventListener("click", (e) => {
-        const toggle = e.target.closest(".browse-year-decade-toggle");
-        if (toggle) {
-          const decadeEl = toggle.closest(".browse-year-decade");
-          if (decadeEl) setDecadeExpanded(decadeEl, !decadeEl.classList.contains("is-open"));
-          return;
-        }
-        const chip = e.target.closest(".browse-year-chip");
-        if (!chip) return;
-        state.year = chip.dataset.year || "";
-        state.page = 1;
-        syncYearUI();
-        updateUrl();
-        load();
-      });
-    }
-
     if (paginationWrap) {
       paginationWrap.addEventListener("click", (e) => {
         const btn = e.target.closest(".page-btn");
@@ -2999,7 +2946,6 @@
       if (searchInput) searchInput.value = state.q;
       
       if (filterRow) filterRow.hidden = isSearch();
-      if (yearSection) yearSection.hidden = isSearch();
       if (filtersPanel) filtersPanel.hidden = isSearch();
       updateUrl();
       load();
@@ -3007,12 +2953,10 @@
 
     renderChips();
     renderYears();
-    renderYearSection();
     syncFilterUI();
     setFiltersOpen(hasPhase2Filters());
     syncYearUI();
     if (filterRow) filterRow.hidden = isSearch();
-    if (yearSection) yearSection.hidden = isSearch();
     if (filtersPanel) filtersPanel.hidden = isSearch();
     updateHeading(null, null);
     await load();
