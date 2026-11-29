@@ -852,8 +852,8 @@
     window.addEventListener("zoro:contentReady", onContentReady);
     document.addEventListener("keydown", onKeySkip);
 
-    // Hard cap so the intro never delays interactivity past ~1.5s
-    maxCapTimer = setTimeout(finish, 1500);
+    // Hard cap so the intro never delays interactivity past ~0.9s
+    maxCapTimer = setTimeout(finish, 900);
 
     timer = setInterval(() => {
       progress += Math.floor(Math.random() * 14) + 12;
@@ -3275,11 +3275,43 @@
       { id: "live-latest-episodes-grid", path: "/api/airing?page=1", mode: "airing" },
     ];
 
+    async function loadRail(rail) {
+      const el = document.getElementById(rail.id);
+      if (!el) return;
+      const section = el.closest("section");
+      const res = await api(rail.path);
+      if (!res.ok || !res.data || !Array.isArray(res.data.results)) {
+        if (section) section.hidden = true;
+        el.innerHTML = "";
+        return;
+      }
+      const results = res.data.results;
+      if (!results.length) {
+        if (section) section.hidden = true;
+        el.innerHTML = "";
+        return;
+      }
+
+      if (rail.mode === "airing") {
+        el.innerHTML = results.map((row) => {
+          const media = row.media || {};
+          const aired = timeSinceLabel(row.airingAt);
+          return renderLiveCard(media, {
+            href: liveWatchHref(media, row.episode),
+            submeta: `Ep ${row.episode}${aired ? ` · ${aired}` : ""}`,
+          });
+        }).join("");
+      } else {
+        el.innerHTML = results.map((t) => renderLiveCard(t)).join("");
+      }
+    }
+
+    /* Skeletons first, then ALL rails fetch in parallel (user order
+       2026-11-29: fast load). The old sequential loop made a cold
+       homepage pay ~6 x one AniList round-trip, one after another. */
     for (const rail of rails) {
       const el = document.getElementById(rail.id);
       if (!el) continue;
-      const section = el.closest("section");
-
       el.innerHTML = Array.from({ length: 12 }, () => `
         <div class="zoro-card zoro-card-skeleton" aria-hidden="true">
           <div class="zoro-card-poster skeleton-shimmer"></div>
@@ -3288,35 +3320,8 @@
             <div class="skeleton-line skeleton-shimmer skeleton-w-55"></div>
           </div>
         </div>`).join("");
-
-      const res = await api(rail.path);
-      if (!res.ok || !res.data || !Array.isArray(res.data.results)) {
-        if (section) section.hidden = true;
-        el.innerHTML = "";
-        continue;
-      }
-      const results = res.data.results;
-      if (!results.length) {
-        if (section) section.hidden = true;
-        el.innerHTML = "";
-        continue;
-      }
-
-      if (rail.mode === "airing") {
-        
-        el.innerHTML = results.map((row) => {
-          const media = row.media || {};
-          const aired = timeSinceLabel(row.airingAt);
-          return renderLiveCard(media, {
-            href: liveWatchHref(media, row.episode),
-            
-            submeta: `Ep ${row.episode}${aired ? ` · ${aired}` : ""}`,
-          });
-        }).join("");
-      } else {
-        el.innerHTML = results.map((t) => renderLiveCard(t)).join("");
-      }
     }
+    await Promise.all(rails.map(loadRail));
   }
 
   function attachTooltipListeners() {

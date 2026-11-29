@@ -23,6 +23,10 @@ import { resolveTmdbInfo } from "./tmdb.js";
 const ANILIST_URL = (process.env.ANILIST_URL || "https://graphql.anilist.co").replace(/\/+$/, "");
 const TIMEOUT_MS = 8000;
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
+/* Browse lists (trending / popular / top / newest) change slowly — a
+   30-min cache keeps most visits warm instead of re-hitting AniList
+   every 10 minutes (user order 2026-11-29: fast load). */
+const BROWSE_TTL_MS = 30 * 60 * 1000;
 export const LIVE_TITLE_TTL_MS = 60 * 60 * 1000;
 const CACHE_MAX = 500;
 
@@ -1287,7 +1291,7 @@ export async function browseAniList(opts = {}) {
       media(${args.join(", ")}) { ${MEDIA_FIELDS} }
     }
   }`;
-  const data = await anilistQuery(query, vars);
+  const data = await anilistQuery(query, vars, BROWSE_TTL_MS);
   return pageResult(data && data.Page);
 }
 

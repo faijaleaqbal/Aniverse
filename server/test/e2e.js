@@ -3858,7 +3858,7 @@ async function runTests() {
       const css = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoro-aizen.css", import.meta.url)), "utf8");
       assert.ok(js.includes('localStorage.getItem("aizen_intro_seen")'), "intro checks localStorage for repeat visits");
       assert.ok(js.includes('overlay.addEventListener("pointerdown", finish'), "intro skips immediately on tap/pointerdown");
-      assert.ok(js.includes("maxCapTimer = setTimeout(finish, 1500)"), "intro duration is hard-capped at 1.5s");
+      assert.ok(js.includes("maxCapTimer = setTimeout(finish, 900)"), "intro duration is hard-capped at 0.9s");
       assert.ok(css.includes(".aizen-intro-overlay.is-exiting {\n  pointer-events: none;"), "exiting overlay stops blocking clicks immediately");
     });
 
