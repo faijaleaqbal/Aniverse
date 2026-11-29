@@ -1911,9 +1911,12 @@ app.use((req, res, next) => {
    (/browse, /watch, /login, ...) and all internal links use it, so the
    address bar never shows .html. Old .html URLs 301-redirect to the clean
    path (query string preserved); /index.html -> /. 404.html is excluded —
-   it is served directly by the 404 handler. */
+   it is served directly by the 404 handler. Google Search Console
+   verification files (/google<16 hex>.html) are excluded too — Google
+   requires the file served at that exact URL, and a redirect to the
+   extensionless path would fail verification. */
 app.use((req, res, next) => {
-  if ((req.method === "GET" || req.method === "HEAD") && req.path.endsWith(".html") && req.path !== "/404.html") {
+  if ((req.method === "GET" || req.method === "HEAD") && req.path.endsWith(".html") && req.path !== "/404.html" && !/^\/google[0-9a-f]{16}\.html$/.test(req.path)) {
     const clean = req.path === "/index.html" ? "/" : req.path.slice(0, -".html".length);
     const qIndex = req.originalUrl.indexOf("?");
     const query = qIndex >= 0 ? req.originalUrl.slice(qIndex) : "";
