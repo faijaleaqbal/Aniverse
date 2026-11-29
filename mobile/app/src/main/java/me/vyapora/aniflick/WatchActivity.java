@@ -33,6 +33,7 @@ public class WatchActivity extends AppCompatActivity {
     private LinearLayout trackRow;
     private TextView epLabel;
     private Button btnPrev, btnNext;
+    private EpStripAdapter stripAdapter;
     private Button[] playerBtns;
 
     @Override
@@ -199,6 +200,109 @@ public class WatchActivity extends AppCompatActivity {
         });
 
         selectPlayer(Players.ZOKO);
+        setupEpisodeStrip();
+        loadUpNext();
+    }
+
+    /** Native episode strip below the player (chips 1..N, current highlighted). */
+    private void setupEpisodeStrip() {
+        RecyclerView strip = findViewById(R.id.ep_strip);
+        TextView stripLabel = findViewById(R.id.ep_strip_label);
+        int total = title.episodes > 0 ? title.episodes : 1;
+        strip.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(
+                this, androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false));
+        stripAdapter = new EpStripAdapter(total, ep, num -> {
+            ep = num;
+            loadCurrent();
+        });
+        strip.setAdapter(stripAdapter);
+        stripLabel.setVisibility(View.VISIBLE);
+        strip.setVisibility(View.VISIBLE);
+    }
+
+    /** Native "Up Next" suggestions below the player. */
+    private void loadUpNext() {
+        if (title.anilistId == null) return;
+        Api.recommendations(title.anilistId, new Api.Callback<java.util.List<Title>>() {
+            @Override public void onResult(java.util.List<Title> recs) {
+                runOnUiThread(() -> {
+                    if (recs == null || recs.isEmpty()) return;
+                    android.widget.LinearLayout container = findViewById(R.id.upnext_container);
+                    if (container.getChildCount() > 0) return;
+                    View section = getLayoutInflater().inflate(R.layout.item_rail, container, false);
+                    ((TextView) section.findViewById(R.id.rail_title)).setText("Up Next");
+                    RecyclerView rv = section.findViewById(R.id.rail_list);
+                    rv.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(
+                            WatchActivity.this,
+                            androidx.recyclerview.widget.LinearLayoutManager.HORIZONTAL, false));
+                    rv.setAdapter(new PosterAdapter(recs, picked -> {
+                        Intent i = new Intent(WatchActivity.this, DetailActivity.class);
+                        i.putExtra("title", picked.toJsonString());
+                        startActivity(i);
+                    }));
+                    container.addView(section);
+                });
+            }
+            @Override public void onError(Exception e) { }
+        });
+    }
+
+    private static class EpStripAdapter extends androidx.recyclerview.widget.RecyclerView.Adapter<EpStripAdapter.Holder> {
+        private final int total;
+        private int current;
+        private final OnPick onPick;
+
+        interface OnPick {
+            void onPick(int ep);
+        }
+
+        EpStripAdapter(int total, int current, OnPick onPick) {
+            this.total = total;
+            this.current = current;
+            this.onPick = onPick;
+        }
+
+        void setCurrent(int ep) {
+            int old = current;
+            current = ep;
+            notifyItemChanged(old - 1);
+            notifyItemChanged(current - 1);
+        }
+
+        @androidx.annotation.NonNull
+        @Override
+        public Holder onCreateViewHolder(@androidx.annotation.NonNull android.view.ViewGroup parent, int viewType) {
+            View v = android.view.LayoutInflater.from(parent.getContext())
+                    .inflate(R.layout.item_ep_chip, parent, false);
+            return new Holder(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@androidx.annotation.NonNull Holder h, int position) {
+            int num = position + 1;
+            h.label.setText(String.valueOf(num));
+            boolean active = num == current;
+            h.label.setBackgroundResource(active ? R.drawable.btn_player_active : R.drawable.btn_player);
+            h.label.setTextColor(h.itemView.getResources().getColor(
+                    active ? R.color.bg : R.color.text, null));
+            h.itemView.setOnClickListener(v -> {
+                if (onPick != null) onPick.onPick(num);
+            });
+        }
+
+        @Override
+        public int getItemCount() {
+            return total;
+        }
+
+        static class Holder extends androidx.recyclerview.widget.RecyclerView.ViewHolder {
+            TextView label;
+
+            Holder(View v) {
+                super(v);
+                label = (TextView) v;
+            }
+        }
     }
 
     private void selectPlayer(String id) {
@@ -241,6 +345,7 @@ public class WatchActivity extends AppCompatActivity {
         epLabel.setText("Episode " + ep + (title.episodes > 0 ? " / " + title.episodes : ""));
         btnPrev.setEnabled(ep > 1);
         btnNext.setEnabled(title.episodes <= 0 || ep < title.episodes);
+        if (stripAdapter != null) stripAdapter.setCurrent(ep);
         String url = Players.urlFor(player, title, ep, zokoTrack);
         if (url == null) {
             Toast.makeText(this, "This player isn't available for this title.", Toast.LENGTH_SHORT).show();

@@ -25,6 +25,7 @@ public class MyListActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_mylist);
+        BottomNav.setup(this, BottomNav.TAB_MYLIST);
 
         grid = findViewById(R.id.mylist_grid);
         loading = findViewById(R.id.loading);

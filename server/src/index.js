@@ -2010,6 +2010,10 @@ const NAMED_PAGES = {
   about: "about.html",
   contact: "contact.html",
   login: "login.html",
+  /* Turnstile-only page for the Android app's native login screen: the app
+     renders its own email/password fields and embeds this page in a small
+     WebView just for the bot check. */
+  "turnstile-widget": "turnstile-widget.html",
   /* Password-reset landing page (magic-link target). The token is NOT
      validated on GET — the page is static; the POST endpoint validates. */
   "reset-password": "reset-password.html",

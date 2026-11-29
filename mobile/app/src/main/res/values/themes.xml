@@ -11,4 +11,10 @@
         <item name="android:textColorPrimary">#FFFFFF</item>
         <item name="android:textColorSecondary">#9AA0AE</item>
     </style>
+
+    <!-- Launch splash: logo on dark, shown until MainActivity switches
+         back to Theme.AniFlick in onCreate. -->
+    <style name="Theme.AniFlick.Splash" parent="Theme.AniFlick">
+        <item name="android:windowBackground">@drawable/splash</item>
+    </style>
 </resources>

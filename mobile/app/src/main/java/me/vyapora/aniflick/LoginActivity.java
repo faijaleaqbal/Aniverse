@@ -4,13 +4,15 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
-import android.webkit.CookieManager;
-import android.webkit.WebResourceRequest;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -19,19 +21,25 @@ import androidx.browser.customtabs.CustomTabsIntent;
 import org.json.JSONObject;
 
 /**
- * Sign in exactly like the website: the site's own login page in a WebView,
- * so email + password, Turnstile and Discord / MAL / AniList all work.
+ * Native sign-in screen: real Android email/password fields and a native
+ * button. The only web piece is the tiny Turnstile bot-check box — the app
+ * embeds the site's minimal /turnstile-widget page in a small WebView and
+ * gets the token back through a JS interface, then posts the credentials
+ * straight to /api/auth/login (or /api/auth/register) itself.
  *
- * Google uses a Chrome Custom Tab instead: Google blocks sign-in inside
- * WebViews, but allows it in a real browser tab. The app opens
- * /auth/google?app=1; the server's OAuth callback redirects to
- * aniflick://oauth?code=<one-time code> and the app exchanges the code
- * for a session at POST /api/auth/app-exchange.
+ * Google still uses a Chrome Custom Tab (Google blocks sign-in inside
+ * WebViews): /auth/google?app=1 → aniflick://oauth?code=… → exchanged
+ * at POST /api/auth/app-exchange.
  */
 public class LoginActivity extends AppCompatActivity {
-    private WebView webView;
+    private EditText nameField, emailField, passwordField;
+    private Button actionBtn;
+    private TextView errorText, toggleText, titleText;
     private ProgressBar progress;
+    private WebView widgetView;
+    private boolean isRegister = false;
     private boolean done = false;
+    private String turnstileToken = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,10 +47,17 @@ public class LoginActivity extends AppCompatActivity {
         setContentView(R.layout.activity_login);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
+        titleText = findViewById(R.id.login_title);
+        nameField = findViewById(R.id.field_name);
+        emailField = findViewById(R.id.field_email);
+        passwordField = findViewById(R.id.field_password);
+        actionBtn = findViewById(R.id.btn_action);
+        errorText = findViewById(R.id.login_error);
+        toggleText = findViewById(R.id.login_toggle);
         progress = findViewById(R.id.progress);
-        webView = findViewById(R.id.webview);
+        widgetView = findViewById(R.id.turnstile_widget);
 
-        // Google via Custom Tab (WebView sign-in is blocked by Google).
+        // Google via Custom Tab.
         findViewById(R.id.btn_google).setOnClickListener(v -> {
             CustomTabsIntent tabs = new CustomTabsIntent.Builder().build();
             try {
@@ -53,54 +68,118 @@ public class LoginActivity extends AppCompatActivity {
             }
         });
 
-        // Deep link from the OAuth callback (aniflick://oauth?code=...).
-        handleAppLink(getIntent());
-
-        WebSettings s = webView.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        CookieManager.getInstance().setAcceptCookie(true);
-        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
-
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
-                progress.setVisibility(View.VISIBLE);
-            }
-
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                progress.setVisibility(View.GONE);
-                checkSession();
-            }
-
-            @Override
-            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                // Keep site navigation in the WebView; anything else goes to the browser.
-                if (url.startsWith(Api.BASE) || url.contains("aniflick.duckdns.org")
-                        || url.contains("vyapora.me")) {
-                    return false;
-                }
-                // OAuth providers + Turnstile challenges stay in the WebView too.
-                if (url.contains("discord.com") || url.contains("myanimelist.net")
-                        || url.contains("anilist.co") || url.contains("challenges.cloudflare.com")
-                        || url.contains("accounts.google.com")) {
-                    return false;
-                }
-                try {
-                    startActivity(new android.content.Intent(
-                            android.content.Intent.ACTION_VIEW, request.getUrl()));
-                } catch (Exception ignored) {}
-                return true;
-            }
+        // Escape hatch: the full website login in a browser tab.
+        findViewById(R.id.login_web_link).setOnClickListener(v -> {
+            CustomTabsIntent tabs = new CustomTabsIntent.Builder().build();
+            try {
+                tabs.launchUrl(this, Uri.parse(Api.BASE + "/login"));
+            } catch (Exception ignored) {}
         });
 
-        Button openSite = findViewById(R.id.btn_open_site);
-        openSite.setOnClickListener(v -> webView.loadUrl(Api.BASE + "/login"));
+        toggleText.setOnClickListener(v -> {
+            isRegister = !isRegister;
+            refreshMode();
+        });
+        actionBtn.setOnClickListener(v -> submit());
 
-        webView.loadUrl(Api.BASE + "/login");
+        setupWidget();
+        refreshMode();
+        handleAppLink(getIntent());
+    }
+
+    private void refreshMode() {
+        titleText.setText(isRegister ? "Create your account" : "Sign in to AniFlick");
+        nameField.setVisibility(isRegister ? View.VISIBLE : View.GONE);
+        actionBtn.setText(isRegister ? "Create Account" : "Sign In");
+        toggleText.setText(isRegister
+                ? "Already have an account? Sign in"
+                : "New here? Create account");
+        errorText.setVisibility(View.GONE);
+    }
+
+    private void setupWidget() {
+        WebSettings s = widgetView.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        widgetView.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+        widgetView.addJavascriptInterface(new TurnstileBridge(), "AniFlickApp");
+        widgetView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onReceivedTitle(WebView view, String title) {
+                // Fallback if the JS interface didn't fire.
+                if (title != null && title.startsWith("TURNSTILE:")) {
+                    onToken(title.substring("TURNSTILE:".length()));
+                }
+            }
+        });
+        widgetView.setWebViewClient(new WebViewClient());
+        widgetView.loadUrl(Api.BASE + "/turnstile-widget");
+    }
+
+    private class TurnstileBridge {
+        @JavascriptInterface
+        public void onTurnstileToken(final String token) {
+            runOnUiThread(() -> onToken(token));
+        }
+    }
+
+    private void onToken(String token) {
+        if (token == null || token.isEmpty() || turnstileToken != null) return;
+        turnstileToken = token;
+    }
+
+    private void submit() {
+        if (done) return;
+        String email = emailField.getText().toString().trim();
+        String password = passwordField.getText().toString();
+        String name = nameField.getText().toString().trim();
+        if (email.isEmpty() || password.isEmpty() || (isRegister && name.isEmpty())) {
+            showError("Please fill in all fields.");
+            return;
+        }
+        if (turnstileToken == null) {
+            showError("Please complete the bot check above first.");
+            return;
+        }
+        done = true;
+        progress.setVisibility(View.VISIBLE);
+        actionBtn.setEnabled(false);
+        errorText.setVisibility(View.GONE);
+
+        Api.Callback<Api.AuthResult> cb = new Api.Callback<Api.AuthResult>() {
+            @Override public void onResult(Api.AuthResult r) {
+                runOnUiThread(() -> {
+                    Auth.saveToken(LoginActivity.this, r.token);
+                    Auth.saveUser(LoginActivity.this, r.user);
+                    Toast.makeText(LoginActivity.this,
+                            "Welcome" + (isRegister ? "" : " back") + ", " + r.user.name,
+                            Toast.LENGTH_SHORT).show();
+                    setResult(RESULT_OK);
+                    finish();
+                });
+            }
+            @Override public void onError(Exception e) {
+                runOnUiThread(() -> {
+                    done = false;
+                    progress.setVisibility(View.GONE);
+                    actionBtn.setEnabled(true);
+                    showError(e.getMessage() != null ? e.getMessage() : "Sign-in failed.");
+                    // The token is single-use — reload the widget for a retry.
+                    turnstileToken = null;
+                    widgetView.loadUrl(Api.BASE + "/turnstile-widget");
+                });
+            }
+        };
+        if (isRegister) {
+            Api.registerNative(name, email, password, turnstileToken, cb);
+        } else {
+            Api.loginNative(email, password, turnstileToken, cb);
+        }
+    }
+
+    private void showError(String msg) {
+        errorText.setText(msg);
+        errorText.setVisibility(View.VISIBLE);
     }
 
     @Override
@@ -110,7 +189,7 @@ public class LoginActivity extends AppCompatActivity {
         handleAppLink(intent);
     }
 
-    /** Exchange the one-time OAuth code for a session. */
+    /** Exchange the one-time Google OAuth code for a session. */
     private void handleAppLink(Intent intent) {
         if (done || intent == null) return;
         Uri data = intent.getData();
@@ -141,9 +220,7 @@ public class LoginActivity extends AppCompatActivity {
                         } catch (Exception e) {
                             done = false;
                             progress.setVisibility(View.GONE);
-                            Toast.makeText(LoginActivity.this,
-                                    "Google login didn't finish. Please try again.",
-                                    Toast.LENGTH_SHORT).show();
+                            showError("Google login didn't finish. Please try again.");
                         }
                     });
                 }
@@ -151,9 +228,7 @@ public class LoginActivity extends AppCompatActivity {
                     runOnUiThread(() -> {
                         done = false;
                         progress.setVisibility(View.GONE);
-                        Toast.makeText(LoginActivity.this,
-                                "Google login didn't finish. Please try again.",
-                                Toast.LENGTH_SHORT).show();
+                        showError("Google login didn't finish. Please try again.");
                     });
                 }
             });
@@ -163,48 +238,8 @@ public class LoginActivity extends AppCompatActivity {
         }
     }
 
-    private void checkSession() {
-        if (done) return;
-        String cookies = CookieManager.getInstance().getCookie(Api.BASE);
-        String token = Auth.parseTokenFromCookies(cookies);
-        if (token == null) return;
-        done = true;
-        Auth.saveToken(this, token);
-        // Verify the session and fetch the user.
-        Api.me(new Api.Callback<Api.MeResult>() {
-            @Override public void onResult(Api.MeResult r) {
-                runOnUiThread(() -> {
-                    if (r.user != null) {
-                        Auth.saveUser(LoginActivity.this, r.user);
-                        Toast.makeText(LoginActivity.this,
-                                "Welcome back, " + r.user.name, Toast.LENGTH_SHORT).show();
-                        setResult(RESULT_OK);
-                        finish();
-                    } else {
-                        done = false;
-                        Toast.makeText(LoginActivity.this,
-                                "Signed in, but couldn't load your profile. Try again.",
-                                Toast.LENGTH_SHORT).show();
-                    }
-                });
-            }
-            @Override public void onError(Exception e) {
-                runOnUiThread(() -> {
-                    done = false;
-                    Toast.makeText(LoginActivity.this,
-                            "Signed in, but couldn't verify yet. Try again.",
-                            Toast.LENGTH_SHORT).show();
-                });
-            }
-        });
-    }
-
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) {
-            webView.goBack();
-            return;
-        }
         super.onBackPressed();
     }
 }

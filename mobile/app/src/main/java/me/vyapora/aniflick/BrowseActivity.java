@@ -37,6 +37,7 @@ public class BrowseActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_browse);
+        BottomNav.setup(this, BottomNav.TAB_BROWSE);
 
         grid = findViewById(R.id.browse_grid);
         loading = findViewById(R.id.loading);

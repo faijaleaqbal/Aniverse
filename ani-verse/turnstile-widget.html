@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AniFlick bot check</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0A0D13; }
+  body { display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+  #note { color: #9AA0AE; font: 13px system-ui, sans-serif; text-align: center; margin: 0; }
+  .wrap { text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="slot"></div>
+  <p id="note">Loading bot check…</p>
+</div>
+<script>
+  /* Minimal Turnstile-only page for the Android app's native login screen.
+     The app shows its own email/password fields and embeds this page in a
+     small WebView just for the bot check. On success the token goes to the
+     app through the AniFlickApp JS interface (and into document.title as
+     a fallback). The token is single-use and verified server-side. */
+  function sendToken(t) {
+    try { if (window.AniFlickApp) window.AniFlickApp.onTurnstileToken(t); } catch (e) {}
+    document.title = "TURNSTILE:" + t;
+    var n = document.getElementById("note");
+    if (n) n.textContent = "Verified ✓";
+  }
+  function fail(msg) {
+    document.title = "TURNSTILE_ERROR:" + msg;
+    var n = document.getElementById("note");
+    if (n) n.textContent = msg;
+  }
+  fetch("/api/auth/turnstile-key")
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (!d || !d.enabled || !d.siteKey) { fail("Bot check is not configured"); return; }
+      var s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      s.async = true;
+      s.defer = true;
+      s.onload = function () {
+        try {
+          turnstile.render("#slot", {
+            sitekey: d.siteKey,
+            theme: "dark",
+            callback: sendToken,
+            "error-callback": function (c) { fail("Bot check error " + c); },
+          });
+          var n = document.getElementById("note");
+          if (n) n.textContent = "";
+        } catch (e) { fail("Could not load bot check"); }
+      };
+      s.onerror = function () { fail("Could not load bot check"); };
+      document.head.appendChild(s);
+    })
+    .catch(function () { fail("Could not load bot check"); });
+</script>
+</body>
+</html>

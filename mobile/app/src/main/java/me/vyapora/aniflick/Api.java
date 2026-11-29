@@ -223,6 +223,99 @@ public class Api {
         return BASE + "/" + u;
     }
 
+    public static class AuthResult {
+        public final Auth.User user;
+        public final String token;
+        public AuthResult(Auth.User user, String token) {
+            this.user = user;
+            this.token = token;
+        }
+    }
+
+    /**
+     * Native email/password sign-in (and register): posts the Turnstile token
+     * as cf-turnstile-response — the same field the website form sends — and
+     * reads the av_session cookie back from the Set-Cookie header, since the
+     * app has no cookie jar for API calls.
+     */
+    public static void loginNative(String email, String password, String turnstileToken,
+                                   Callback<AuthResult> cb) {
+        authNative("/api/auth/login", null, email, password, turnstileToken, cb);
+    }
+
+    public static void registerNative(String name, String email, String password,
+                                      String turnstileToken, Callback<AuthResult> cb) {
+        authNative("/api/auth/register", name, email, password, turnstileToken, cb);
+    }
+
+    private static void authNative(String path, String name, String email, String password,
+                                   String turnstileToken, Callback<AuthResult> cb) {
+        IO.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                if (name != null) body.put("name", name);
+                body.put("email", email);
+                body.put("password", password);
+                body.put("cf-turnstile-response", turnstileToken == null ? "" : turnstileToken);
+
+                URL url = new URL(BASE + path);
+                HttpURLConnection c = (HttpURLConnection) url.openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(15000);
+                c.setReadTimeout(20000);
+                c.setRequestProperty("Accept", "application/json");
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("User-Agent", "AniFlick-Android/2.3");
+                byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(bytes.length);
+                OutputStream out = c.getOutputStream();
+                out.write(bytes);
+                out.flush();
+                out.close();
+
+                int code = c.getResponseCode();
+                InputStream in = code >= 200 && code < 300 ? c.getInputStream() : c.getErrorStream();
+                BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+                StringBuilder sb = new StringBuilder();
+                String line;
+                while ((line = r.readLine()) != null) sb.append(line);
+                r.close();
+                String text = sb.toString();
+
+                if (code < 200 || code >= 300) {
+                    String msg = "Sign-in failed.";
+                    try {
+                        JSONObject err = new JSONObject(text);
+                        JSONObject e = err.optJSONObject("error");
+                        if (e != null && !e.optString("message", "").isEmpty()) {
+                            msg = e.optString("message");
+                        }
+                    } catch (Exception ignored) {}
+                    throw new Exception(msg);
+                }
+
+                String token = null;
+                java.util.List<String> setCookies = c.getHeaderFields().get("Set-Cookie");
+                if (setCookies != null) {
+                    for (String h : setCookies) {
+                        String t = Auth.parseTokenFromCookies(h);
+                        if (t != null) {
+                            token = t;
+                            break;
+                        }
+                    }
+                }
+                JSONObject o = new JSONObject(text);
+                Auth.User user = Auth.User.fromJson(o.optJSONObject("user"));
+                if (token == null || user == null) throw new Exception("Sign-in failed.");
+                cb.onResult(new AuthResult(user, token));
+            } catch (Exception e) {
+                cb.onError(e);
+            }
+        });
+    }
+
     // ---- Auth / user data (same as the website) ----
 
     public static class MeResult {

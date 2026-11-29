@@ -27,16 +27,14 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        setTheme(R.style.Theme_AniFlick);
         super.onCreate(savedInstanceState);
         Api.init(this);
         setContentView(R.layout.activity_main);
+        BottomNav.setup(this, BottomNav.TAB_HOME);
 
         TextView logo = findViewById(R.id.logo);
         logo.setText(Html.fromHtml("ani<font color=\"#CADF51\">!</font>flick", Html.FROM_HTML_MODE_LEGACY));
-        findViewById(R.id.btn_search).setOnClickListener(v ->
-                startActivity(new Intent(this, SearchActivity.class)));
-        findViewById(R.id.btn_browse).setOnClickListener(v ->
-                startActivity(new Intent(this, BrowseActivity.class)));
 
         profileBtn = findViewById(R.id.btn_profile);
         profileBtn.setOnClickListener(v -> {
