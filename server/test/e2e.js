@@ -3845,9 +3845,9 @@ async function runTests() {
       assert.equal(res.status, 200);
       const xml = await res.text();
       assert.ok(xml.includes("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
-      assert.ok(xml.includes("<loc>https://vyapora.me/</loc>"));
-      assert.ok(xml.includes("<loc>https://vyapora.me/anime/kagerou-protocol</loc>"));
-      assert.ok(xml.includes("<loc>https://vyapora.me/anime/paper-cranes-at-dawn</loc>"));
+      assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/</loc>"));
+      assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/kagerou-protocol</loc>"));
+      assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/paper-cranes-at-dawn</loc>"));
       assert.ok(!xml.includes("detail.html?slug="), "sitemap must not use detail.html?slug=");
       const locCount = (xml.match(/<loc>/g) || []).length;
       assert.equal(locCount, 28, "sitemap has all 28 URLs (10 static + 18 catalog)");
