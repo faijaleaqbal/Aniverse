@@ -52,6 +52,7 @@
   }
 
   let currentUser = null;
+  let authReadyPromise = null;
 
   function escapeHtml(str) {
     if (str == null) return "";
@@ -8329,6 +8330,174 @@
     }
   }
 
+  function initRequestAnimeModal() {
+    const triggers = document.querySelectorAll("[data-request-anime]");
+    if (!triggers.length) return;
+
+    let modalEl = null;
+
+    function ensureRequestModal() {
+      if (modalEl) return modalEl;
+      modalEl = document.getElementById("request-anime-modal");
+      if (!modalEl) {
+        modalEl = document.createElement("div");
+        modalEl.id = "request-anime-modal";
+        modalEl.className = "aizen-modal-backdrop";
+        modalEl.setAttribute("aria-hidden", "true");
+        modalEl.innerHTML = `
+          <div class="aizen-modal-card request-modal-card" role="dialog" aria-modal="true" aria-labelledby="request-modal-title">
+            <button class="modal-close-cross" id="request-modal-close" type="button" aria-label="Close">&times;</button>
+            <h2 class="request-modal-title" id="request-modal-title">Request Anime</h2>
+            <p class="request-modal-subtitle">Ask for a missing anime title to be added to AniFlick.</p>
+            <div id="request-modal-msg" class="request-modal-msg" role="status" aria-live="polite"></div>
+            <form id="request-anime-form" novalidate>
+              <div class="input-field-group">
+                <label for="request-anime-name">ANIME NAME <span class="request-required">*</span></label>
+                <input id="request-anime-name" name="name" type="text" maxlength="200" placeholder="Enter the anime title" required>
+              </div>
+              <div class="input-field-group">
+                <label for="request-anime-ref">REFERENCE URL</label>
+                <input id="request-anime-ref" name="referenceUrl" type="url" maxlength="500" placeholder="Link to MAL / AniList if possible">
+              </div>
+              <div class="input-field-group">
+                <label for="request-anime-details">DETAILS</label>
+                <textarea id="request-anime-details" name="details" rows="3" maxlength="2000" placeholder="More details if possible"></textarea>
+              </div>
+              <button class="btn-zoro-primary btn-modal-submit" id="request-anime-submit" type="submit">Submit Request</button>
+            </form>
+          </div>
+        `;
+        document.body.appendChild(modalEl);
+      }
+
+      const closeBtn = modalEl.querySelector("#request-modal-close");
+      const form = modalEl.querySelector("#request-anime-form");
+      const nameInput = modalEl.querySelector("#request-anime-name");
+      const refInput = modalEl.querySelector("#request-anime-ref");
+      const detailsInput = modalEl.querySelector("#request-anime-details");
+      const msgBox = modalEl.querySelector("#request-modal-msg");
+      const submitBtn = modalEl.querySelector("#request-anime-submit");
+
+      function setMsg(text, isError) {
+        if (!msgBox) return;
+        if (!text) {
+          msgBox.textContent = "";
+          msgBox.className = "request-modal-msg";
+          return;
+        }
+        msgBox.textContent = text;
+        msgBox.className = isError ? "request-modal-msg is-error" : "request-modal-msg is-success";
+      }
+
+      function closeModal() {
+        modalEl.classList.remove("is-active");
+        modalEl.setAttribute("aria-hidden", "true");
+      }
+
+      if (closeBtn) closeBtn.addEventListener("click", closeModal);
+      modalEl.addEventListener("click", (e) => {
+        if (e.target === modalEl) closeModal();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && modalEl.classList.contains("is-active")) {
+          closeModal();
+        }
+      });
+
+      if (form) {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          setMsg("", false);
+
+          const name = (nameInput ? nameInput.value : "").trim();
+          const referenceUrl = (refInput ? refInput.value : "").trim();
+          const details = (detailsInput ? detailsInput.value : "").trim();
+
+          if (!name) {
+            setMsg("Anime name is required.", true);
+            if (nameInput) nameInput.focus();
+            return;
+          }
+          if (name.length > 200) {
+            setMsg("Anime name must be 200 characters or fewer.", true);
+            if (nameInput) nameInput.focus();
+            return;
+          }
+          if (referenceUrl) {
+            let validRef = false;
+            try {
+              const parsed = new URL(referenceUrl);
+              validRef = parsed.protocol === "http:" || parsed.protocol === "https:";
+            } catch {
+              validRef = false;
+            }
+            if (!validRef) {
+              setMsg("Reference URL must be a valid http(s) URL.", true);
+              if (refInput) refInput.focus();
+              return;
+            }
+          }
+          if (details.length > 2000) {
+            setMsg("Details must be 2000 characters or fewer.", true);
+            if (detailsInput) detailsInput.focus();
+            return;
+          }
+
+          if (submitBtn) submitBtn.disabled = true;
+          const res = await api("/api/requests", {
+            method: "POST",
+            body: { name, referenceUrl, details },
+          });
+          if (submitBtn) submitBtn.disabled = false;
+
+          if (res.status === 401) {
+            closeModal();
+            openAuthModal("login");
+            return;
+          }
+
+          if (res.ok && res.data && res.data.ok) {
+            form.reset();
+            setMsg("Your anime request has been submitted.", false);
+          } else {
+            const errMsg =
+              (res.data && res.data.error && res.data.error.message) ||
+              "Could not submit your request. Please try again.";
+            setMsg(errMsg, true);
+          }
+        });
+      }
+
+      modalEl._resetMessage = () => setMsg("", false);
+      return modalEl;
+    }
+
+    function openRequestModal() {
+      const modal = ensureRequestModal();
+      if (typeof modal._resetMessage === "function") modal._resetMessage();
+      modal.classList.add("is-active");
+      modal.setAttribute("aria-hidden", "false");
+      const nameInput = modal.querySelector("#request-anime-name");
+      if (nameInput) nameInput.focus();
+    }
+
+    triggers.forEach((trigger) => {
+      trigger.addEventListener("click", async (e) => {
+        e.preventDefault();
+        if (authReadyPromise) {
+          try {
+            await authReadyPromise;
+          } catch {}
+        }
+        if (!currentUser) {
+          openAuthModal("login");
+          return;
+        }
+        openRequestModal();
+      });
+    });
+  }
+
   if (document.body) initAizenIntro();
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -8341,6 +8510,8 @@
     initSchedulePage();
 
     const authReady = checkAuthSession();
+    authReadyPromise = authReady;
+    initRequestAnimeModal();
     initSpotlightSlider();
     initHomeCatalogColumns();
     initTopTenTabs();

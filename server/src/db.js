@@ -242,6 +242,20 @@ export function initSchema() {
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    /* User anime requests (Phase 1 Batch E). */
+    CREATE TABLE IF NOT EXISTS anime_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      reference_url TEXT,
+      details TEXT,
+      status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','added','declined')),
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_anime_requests_user ON anime_requests(user_id, created_at DESC);
   `);
 
   try {

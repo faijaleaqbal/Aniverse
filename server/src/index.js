@@ -151,6 +151,7 @@ const loginIpLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: LO
 const loginAccountLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: LOGIN_WINDOW_MS });
 const registerLimiter = createRateLimiter({ max: REGISTER_MAX_ATTEMPTS, windowMs: REGISTER_WINDOW_MS });
 const commentLimiter = createRateLimiter({ max: 1, windowMs: COMMENT_RATE_LIMIT_MS });
+const requestLimiter = createRateLimiter({ max: 1, windowMs: COMMENT_RATE_LIMIT_MS });
 const voteLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
 const usernameLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
 /* Forgot-password is limited per IP AND per email address (whichever trips
@@ -2188,6 +2189,75 @@ app.post("/api/settings", requireAuth, (req, res) => {
 });
 
 /* ==========================================================================
+   ANIME REQUEST ROUTES (Phase 1 Batch E)
+   ========================================================================== */
+
+app.post("/api/requests", requireAuth, (req, res) => {
+  const name = cleanText(req.body.name);
+  if (!name) {
+    throw badRequest("Anime name is required.");
+  }
+  if (name.length > 200) {
+    throw badRequest("Anime name must be 200 characters or fewer.");
+  }
+
+  let referenceUrl = null;
+  if (req.body.referenceUrl !== undefined && req.body.referenceUrl !== null) {
+    if (typeof req.body.referenceUrl !== "string") {
+      throw badRequest("Reference URL must be a valid http(s) URL.");
+    }
+    const trimmedRef = req.body.referenceUrl.trim();
+    if (trimmedRef) {
+      let parsed;
+      try {
+        parsed = new URL(trimmedRef);
+      } catch {
+        throw badRequest("Reference URL must be a valid http(s) URL.");
+      }
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        throw badRequest("Reference URL must start with http:// or https://.");
+      }
+      if (trimmedRef.length > 500) {
+        throw badRequest("Reference URL is too long.");
+      }
+      referenceUrl = trimmedRef;
+    }
+  }
+
+  let details = null;
+  if (req.body.details !== undefined && req.body.details !== null) {
+    if (typeof req.body.details !== "string") {
+      throw badRequest("Details must be text.");
+    }
+    const trimmedDetails = req.body.details.trim();
+    if (trimmedDetails.length > 2000) {
+      throw badRequest("Details must be 2000 characters or fewer.");
+    }
+    if (trimmedDetails) {
+      details = trimmedDetails;
+    }
+  }
+
+  const rl = requestLimiter.check(`user:${req.user.id}`);
+  if (!rl.allowed) {
+    throw tooManyRequests(
+      "You're submitting requests too quickly. Please wait a moment before requesting again.",
+      Math.ceil(rl.retryAfterMs / 1000)
+    );
+  }
+
+  const now = nowIso();
+  const result = db
+    .prepare(`
+      INSERT INTO anime_requests (user_id, name, reference_url, details, status, created_at)
+      VALUES (?, ?, ?, ?, 'open', ?)
+    `)
+    .run(req.user.id, name, referenceUrl, details, now);
+
+  res.status(201).json({ ok: true, id: Number(result.lastInsertRowid) });
+});
+
+/* ==========================================================================
    HEALTH ROUTE
    ========================================================================== */
 
@@ -2312,6 +2382,8 @@ const NAMED_PAGES = {
   dmca: "dmca.html",
   about: "about.html",
   contact: "contact.html",
+  news: "news.html",
+  guides: "guides.html",
   login: "login.html",
   /* Turnstile-only page for the Android app's native login screen: the app
      renders its own email/password fields and embeds this page in a small

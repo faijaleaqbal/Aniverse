@@ -6129,3 +6129,149 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
     gap: 0.7rem;
   }
 }
+
+/* ==========================================================================
+   NEWS PAGE & REQUEST ANIME MODAL (Phase 1 Batch E)
+   ========================================================================== */
+.news-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.news-card {
+  background: #171A23;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 1.25rem 1.4rem;
+}
+
+.news-card-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.news-card h2 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--text-main);
+  margin: 0;
+}
+
+.news-date {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #CADF51;
+  white-space: nowrap;
+}
+
+.news-card p {
+  color: var(--text-sub);
+  line-height: 1.7;
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.news-card a {
+  color: #CADF51;
+}
+
+.request-modal-card {
+  max-width: 480px;
+  background: #171A23;
+  border-color: rgba(202, 223, 81, 0.35);
+}
+
+.request-modal-title {
+  margin: 0 0 0.3rem;
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.request-modal-subtitle {
+  margin: 0 0 1.25rem;
+  font-size: 0.875rem;
+  color: var(--text-sub);
+}
+
+.request-required {
+  color: #CADF51;
+}
+
+.request-modal-card .input-field-group input,
+.request-modal-card .input-field-group textarea {
+  background: #0A0D13;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  color: #ffffff;
+  font-size: 0.9rem;
+}
+
+.request-modal-card .input-field-group textarea {
+  resize: vertical;
+  min-height: 88px;
+  line-height: 1.5;
+}
+
+.request-modal-card .input-field-group input:focus,
+.request-modal-card .input-field-group textarea:focus {
+  border-color: #CADF51;
+  box-shadow: 0 0 12px rgba(202, 223, 81, 0.25);
+}
+
+.request-modal-msg {
+  display: none;
+  padding: 10px 12px;
+  margin-bottom: 1rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.request-modal-msg.is-error {
+  display: block;
+  background: rgba(255, 80, 80, 0.14);
+  border: 1px solid #ff5050;
+  color: #ff8a8a;
+}
+
+.request-modal-msg.is-success {
+  display: block;
+  background: rgba(202, 223, 81, 0.12);
+  border: 1px solid #CADF51;
+  color: #CADF51;
+}
+
+[data-theme="light"] .news-card,
+[data-theme="light"] .request-modal-card {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+[data-theme="light"] .news-date,
+[data-theme="light"] .news-card a,
+[data-theme="light"] .request-required {
+  color: #4d7c0f;
+}
+
+[data-theme="light"] .request-modal-card .input-field-group input,
+[data-theme="light"] .request-modal-card .input-field-group textarea {
+  background: var(--bg-card);
+  color: var(--text-main);
+}
+
+[data-theme="light"] .request-modal-msg.is-error {
+  color: #b91c1c;
+}
+
+[data-theme="light"] .request-modal-msg.is-success {
+  background: rgba(202, 223, 81, 0.22);
+  border-color: #4d7c0f;
+  color: #3f6212;
+}

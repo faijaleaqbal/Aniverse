@@ -443,6 +443,8 @@ async function runTests() {
       ["/dmca", "DMCA & Copyright | AniFlick"],
       ["/about", "About AniFlick | AniFlick"],
       ["/contact", "Contact | AniFlick"],
+      ["/news", "News &amp; Announcements | AniFlick"],
+      ["/guides", "Guides | AniFlick"],
     ];
     for (const [route, title] of NAMED_PAGE_CHECKS) {
       await test(`GET ${route} serves its page (200, correct <title>)`, async () => {
@@ -453,13 +455,14 @@ async function runTests() {
       });
     }
 
-    await test("GET /home footer links to all six info pages + Discord", async () => {
+    await test("GET /home footer links to all info pages + Discord + Request", async () => {
       const res = await fetch(`${baseUrl}/home`);
       assert.equal(res.status, 200);
       const body = await res.text();
-      for (const href of ["/faq", "/about", "/privacy", "/terms", "/dmca", "/contact", "https://discord.com/invite/48yKxyar5g"]) {
+      for (const href of ["/news", "/guides", "/faq", "/about", "/privacy", "/terms", "/dmca", "/contact", "https://discord.com/invite/48yKxyar5g"]) {
         assert.ok(body.includes(`href="${href}"`), `/home footer missing link ${href}`);
       }
+      assert.ok(body.includes("data-request-anime"), "/home footer missing Request link");
     });
 
     await test("GET / serves minimal landing gateway and /profile has watchlist + password form", async () => {
@@ -3893,11 +3896,14 @@ async function runTests() {
       assert.ok(xml.includes("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/</loc>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/home</loc>"));
+      assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/news</loc>"));
+      assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/guides</loc>"));
+      assert.ok(!xml.includes("<loc>https://aniflick.duckdns.org/profile</loc>"), "/profile stays excluded from sitemap");
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/kagerou-protocol</loc>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/paper-cranes-at-dawn</loc>"));
       assert.ok(!xml.includes("detail.html?slug="), "sitemap must not use detail.html?slug=");
       const locCount = (xml.match(/<loc>/g) || []).length;
-      assert.equal(locCount, 29, "sitemap has all 29 URLs (11 static + 18 catalog)");
+      assert.equal(locCount, 31, "sitemap has all 31 URLs (13 static + 18 catalog)");
     });
 
     await test("Speed: homepage intro is skippable, capped, and persisted in localStorage", async () => {
@@ -5286,8 +5292,8 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(/zoro-aizen\.css\?v=(?:39|40)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41)\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5578,8 +5584,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(profileHtml.includes("zoro-aizen.css?v=40") && /zoro-aizen\.js\?v=(?:54|55)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(settingsHtml.includes("zoro-aizen.css?v=40") && /zoro-aizen\.js\?v=(?:54|55)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5663,17 +5669,203 @@ async function runTests() {
       assert.ok(!js.includes("<strong>Producers:</strong>"), "detail meta does not fabricate Producers");
       assert.ok(!js.includes("<strong>MAL Score:</strong>"), "detail meta does not fabricate MAL score");
 
-      // Every HTML page referencing zoro-aizen.js is bumped to v=55
+      // Every HTML page referencing zoro-aizen.js is bumped
       for (const file of [
         "home.html", "detail.html", "browse.html", "watch.html", "schedule.html",
         "genres.html", "az-list.html", "profile.html", "settings.html",
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=55"), `${file} bumped zoro-aizen.js to v=55`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
+    });
+
+    // Batch E: News page, Guides page, and Request Anime modal + backend
+    await test("Batch E Item 5a & 5b: /news and /guides pages, redirects, content, footer links, no emojis", async () => {
+      const newsRes = await fetch(`${baseUrl}/news`);
+      assert.equal(newsRes.status, 200);
+      const newsHtml = await newsRes.text();
+      const newsRedir = await fetch(`${baseUrl}/news.html`, { redirect: "manual" });
+      assert.equal(newsRedir.status, 301);
+      assert.equal(newsRedir.headers.get("location"), "/news");
+
+      const guidesRes = await fetch(`${baseUrl}/guides`);
+      assert.equal(guidesRes.status, 200);
+      const guidesHtml = await guidesRes.text();
+      const guidesRedir = await fetch(`${baseUrl}/guides.html`, { redirect: "manual" });
+      assert.equal(guidesRedir.status, 301);
+      assert.equal(guidesRedir.headers.get("location"), "/guides");
+
+      for (const expected of [
+        "30 Nov 2026",
+        "29 Nov 2026",
+        "24 Nov 2026",
+        "Vidstream-3",
+        "Nxsha",
+        "850+",
+        "v2.3",
+        "Aniverse",
+        "AniFlick",
+      ]) {
+        assert.ok(newsHtml.includes(expected), `news.html includes ${expected}`);
+      }
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(newsHtml), "news.html has no emojis");
+
+      for (const expected of [
+        "How to watch",
+        "Hindi dubbed anime",
+        "Creating an account and signing in",
+        "My List and Continue Watching",
+        "Troubleshooting",
+        "Zoko",
+        "TVplus",
+        "Vidstream-3 (Hindi)",
+        "Nxsha (Hindi)",
+      ]) {
+        assert.ok(guidesHtml.includes(expected), `guides.html includes ${expected}`);
+      }
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(guidesHtml), "guides.html has no emojis");
+
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      for (const file of [
+        "home.html", "detail.html", "browse.html", "watch.html", "schedule.html",
+        "genres.html", "az-list.html", "profile.html", "settings.html",
+        "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html",
+        "terms.html", "news.html", "guides.html",
+      ]) {
+        const html = readFileSync(`${pagesDir}/${file}`, "utf8");
+        assert.ok(html.includes('href="/news"'), `${file} footer links to /news`);
+        assert.ok(html.includes('href="/guides"'), `${file} footer links to /guides`);
+        assert.ok(html.includes("data-request-anime"), `${file} footer has Request link`);
+      }
+    });
+
+    await test("Batch E Item 5c: POST /api/requests (auth, validation, DB insert, rate limit)", async () => {
+      const unauth = await fetch(`${baseUrl}/api/requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Test Anime" }),
+      });
+      assert.equal(unauth.status, 401, "POST /api/requests requires auth");
+
+      const stamp = Date.now();
+      const email1 = `req1-${stamp}@example.com`;
+      const email2 = `req2-${stamp}@example.com`;
+      const reg1 = await postJson("/api/auth/register", {
+        email: email1,
+        password: "password123",
+        name: "ReqUserOne",
+      }, "198.51.100.141");
+      const reg2 = await postJson("/api/auth/register", {
+        email: email2,
+        password: "password123",
+        name: "ReqUserTwo",
+      }, "198.51.100.142");
+      assert.equal(reg1.status, 201);
+      assert.equal(reg2.status, 201);
+      const cookie1 = (reg1.headers.get("set-cookie") || "").split(";")[0];
+      const cookie2 = (reg2.headers.get("set-cookie") || "").split(";")[0];
+
+      try {
+        // Validation failures
+        const badPayloads = [
+          { name: "" },
+          { name: "   " },
+          { name: "a".repeat(201) },
+          { name: "Valid Title", referenceUrl: "not-a-url" },
+          { name: "Valid Title", referenceUrl: "javascript:alert(1)" },
+          { name: "Valid Title", referenceUrl: "ftp://example.com/anime" },
+          { name: "Valid Title", details: "d".repeat(2001) },
+        ];
+        for (const payload of badPayloads) {
+          const badRes = await fetch(`${baseUrl}/api/requests`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookie1 },
+            body: JSON.stringify(payload),
+          });
+          assert.equal(badRes.status, 400, `invalid payload ${JSON.stringify(payload).slice(0, 60)} must return 400`);
+        }
+
+        // Happy path with all fields
+        const okRes = await fetch(`${baseUrl}/api/requests`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie1 },
+          body: JSON.stringify({
+            name: "Frieren: Beyond Journey's End",
+            referenceUrl: "https://anilist.co/anime/154587",
+            details: "Looking forward to season 2.",
+          }),
+        });
+        assert.equal(okRes.status, 201);
+        const okData = await okRes.json();
+        assert.equal(okData.ok, true);
+        assert.ok(Number.isInteger(okData.id) && okData.id > 0, "returns inserted request id");
+
+        const row1 = db.prepare("SELECT * FROM anime_requests WHERE id = ?").get(okData.id);
+        assert.ok(row1, "request row persisted in anime_requests");
+        assert.equal(row1.name, "Frieren: Beyond Journey's End");
+        assert.equal(row1.reference_url, "https://anilist.co/anime/154587");
+        assert.equal(row1.details, "Looking forward to season 2.");
+        assert.equal(row1.status, "open");
+
+        // Rate limit on immediate repeat from same user
+        const rlRes = await fetch(`${baseUrl}/api/requests`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie1 },
+          body: JSON.stringify({ name: "Another Anime" }),
+        });
+        assert.equal(rlRes.status, 429, "rapid second request from same user is rate limited");
+        assert.ok(rlRes.headers.get("retry-after"), "429 sets Retry-After header");
+
+        // Happy path from second user with optional fields omitted
+        const okRes2 = await fetch(`${baseUrl}/api/requests`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie2 },
+          body: JSON.stringify({ name: "Monster" }),
+        });
+        assert.equal(okRes2.status, 201);
+        const okData2 = await okRes2.json();
+        assert.equal(okData2.ok, true);
+        const row2 = db.prepare("SELECT * FROM anime_requests WHERE id = ?").get(okData2.id);
+        assert.equal(row2.reference_url, null);
+        assert.equal(row2.details, null);
+        assert.equal(row2.status, "open");
+      } finally {
+        db.prepare("DELETE FROM users WHERE email IN (?, ?)").run(email1, email2);
+      }
+    });
+
+    await test("Batch E UI: Request Anime modal, theme tokens, no emojis, and version bumps", async () => {
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+      const css = readFileSync(`${pagesDir}/css/zoro-aizen.css`, "utf8");
+
+      assert.ok(js.includes("initRequestAnimeModal"), "zoro-aizen.js defines initRequestAnimeModal");
+      assert.ok(js.includes('api("/api/requests"'), "zoro-aizen.js posts to /api/requests");
+      assert.ok(js.includes("ANIME NAME") && js.includes("REFERENCE URL") && js.includes("DETAILS"), "Request Anime modal includes required field labels");
+      assert.ok(js.includes("Link to MAL / AniList if possible") && js.includes("More details if possible"), "Request Anime modal includes helper placeholders");
+      assert.ok(css.includes(".news-card") && css.includes(".request-modal-card"), "zoro-aizen.css defines news and request modal styles");
+      assert.ok(css.includes("#171A23") && css.includes("#CADF51"), "zoro-aizen.css uses AniFlick card and lime tokens");
+
+      for (const file of [
+        "home.html", "detail.html", "browse.html", "watch.html", "schedule.html",
+        "genres.html", "az-list.html", "profile.html", "settings.html",
+        "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html",
+        "terms.html", "news.html", "guides.html",
+      ]) {
+        const html = readFileSync(`${pagesDir}/${file}`, "utf8");
+        assert.ok(html.includes("zoro-aizen.js?v=56"), `${file} bumped zoro-aizen.js to v=56`);
+        assert.ok(!html.includes("zoro-aizen.js?v=55"), `${file} has no stale zoro-aizen.js?v=55`);
+        assert.ok(html.includes("zoro-aizen.css?v=41"), `${file} bumped zoro-aizen.css to v=41`);
+        assert.ok(!html.includes("zoro-aizen.css?v=40"), `${file} has no stale zoro-aizen.css?v=40`);
+      }
+      for (const cssOnlyFile of ["404.html", "reset-password.html"]) {
+        const html = readFileSync(`${pagesDir}/${cssOnlyFile}`, "utf8");
+        assert.ok(html.includes("zoro-aizen.css?v=41"), `${cssOnlyFile} bumped zoro-aizen.css to v=41`);
+        assert.ok(!html.includes("zoro-aizen.css?v=40"), `${cssOnlyFile} has no stale zoro-aizen.css?v=40`);
+      }
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

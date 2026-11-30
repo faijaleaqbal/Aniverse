@@ -9,6 +9,8 @@
   <url><loc>https://aniflick.duckdns.org/contact</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
   <url><loc>https://aniflick.duckdns.org/dmca</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
   <url><loc>https://aniflick.duckdns.org/faq</loc><changefreq>monthly</changefreq><priority>0.5</priority></url>
+  <url><loc>https://aniflick.duckdns.org/guides</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://aniflick.duckdns.org/news</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>
   <url><loc>https://aniflick.duckdns.org/privacy</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
   <url><loc>https://aniflick.duckdns.org/terms</loc><changefreq>monthly</changefreq><priority>0.3</priority></url>
   <url><loc>https://aniflick.duckdns.org/anime/cobalt-season</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>
