@@ -1996,13 +1996,14 @@ const NO_CACHE_FILE_OPTS = {
    query string (?live=…&ep=…), same as /watch.html does today. These sit
    after all /api/* routes and the static handler, so neither is affected. */
 const NAMED_PAGES = {
-  home: "index.html",
+  home: "home.html",
   browse: "browse.html",
   watch: "watch.html",
   detail: "detail.html",
   schedule: "schedule.html",
   genres: "genres.html",
   "az-list": "az-list.html",
+  profile: "profile.html",
   faq: "faq.html",
   privacy: "privacy.html",
   terms: "terms.html",

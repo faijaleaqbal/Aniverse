@@ -425,8 +425,9 @@ async function runTests() {
     });
 
     // 4c2. Named page routes (23 Nov): every clean URL serves its own page.
-    // Distinctive string per page is its <title> (home = index.html's).
+    // Distinctive string per page is its <title> (/ = landing, /home = home.html).
     const NAMED_PAGE_CHECKS = [
+      ["/", "AniFlick - Watch Anime Online Free"],
       ["/home", "AniFlick - Watch Anime Online Free with Zoro UI & Aizen Motion"],
       ["/browse", "Browse Anime - AniFlick (Zoro UI × Aizen Motion)"],
       ["/watch", "Watch Anime - AniFlick (Zoro UI × Aizen Engine)"],
@@ -434,6 +435,7 @@ async function runTests() {
       ["/schedule", "Broadcast Schedule - AniFlick (Zoro UI × Aizen Motion)"],
       ["/genres", "Anime Genres - AniFlick (Zoro UI × Aizen Motion)"],
       ["/az-list", "A-Z Anime List - AniFlick (Zoro UI × Aizen Motion)"],
+      ["/profile", "My Profile | AniFlick"],
       ["/faq", "Frequently Asked Questions | AniFlick"],
       ["/privacy", "Privacy Policy | AniFlick"],
       ["/terms", "Terms of Service | AniFlick"],
@@ -457,6 +459,49 @@ async function runTests() {
       for (const href of ["/faq", "/about", "/privacy", "/terms", "/dmca", "/contact", "https://discord.com/invite/48yKxyar5g"]) {
         assert.ok(body.includes(`href="${href}"`), `/home footer missing link ${href}`);
       }
+    });
+
+    await test("GET / serves minimal landing gateway and /profile has watchlist + password form", async () => {
+      const landingRes = await fetch(`${baseUrl}/`);
+      assert.equal(landingRes.status, 200);
+      const landingHtml = await landingRes.text();
+      assert.ok(landingHtml.includes('action="/browse"'), "landing form submits to /browse");
+      assert.ok(landingHtml.includes('name="q"'), "landing search input named q");
+      assert.ok(landingHtml.includes('href="/home"'), "landing links to /home");
+      assert.ok(landingHtml.includes("WATCH ANIME ONLINE"), "landing includes WATCH ANIME ONLINE section");
+
+      const profileRes = await fetch(`${baseUrl}/profile`);
+      assert.equal(profileRes.status, 200);
+      const profileHtml = await profileRes.text();
+      assert.ok(profileHtml.includes('role="tablist"'), "/profile has horizontal tab bar");
+      for (const tabId of [
+        "profile-tab-profile",
+        "profile-tab-continue",
+        "profile-tab-watchlist",
+        "profile-tab-history",
+      ]) {
+        assert.ok(profileHtml.includes(`id="${tabId}"`), `/profile has tab ${tabId}`);
+      }
+      for (const mountId of [
+        "profile-continue-grid",
+        "profile-watchlist-grid",
+        "profile-history-list",
+      ]) {
+        assert.ok(profileHtml.includes(`id="${mountId}"`), `/profile has mount point ${mountId}`);
+      }
+      assert.ok(profileHtml.includes('id="watchlist"'), "/profile has #watchlist section");
+      assert.ok(profileHtml.includes('id="profile-password-form"'), "/profile has change password form");
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "/profile has no emoji characters");
+
+      const zoroSrc = readFileSync(ZORO_JS_PATH, "utf8");
+      assert.ok(zoroSrc.includes('href="/profile"'), "dropdown links to /profile");
+      assert.ok(zoroSrc.includes('href="/profile#watchlist"'), "dropdown My List links to /profile#watchlist");
+      assert.ok(!zoroSrc.includes('showToast(`Logged in as'), "dropdown toast-only profile handler removed");
+      const dropdownStart = zoroSrc.indexOf("function updateHeaderUser()");
+      const dropdownEnd = zoroSrc.indexOf("function initSearch()");
+      assert.ok(dropdownStart >= 0 && dropdownEnd > dropdownStart, "updateHeaderUser block located");
+      const dropdownSrc = zoroSrc.slice(dropdownStart, dropdownEnd);
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(dropdownSrc), "dropdown markup has no emoji characters");
     });
 
     // Clean URLs (2026-11-29): old .html URLs 301-redirect to the
@@ -1886,7 +1931,7 @@ async function runTests() {
       /* Every page's header nav links Top Upcoming, and the home page carries
          the rail element itself. */
       const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
-      const pages = ["index.html", "browse.html", "detail.html", "genres.html", "schedule.html", "watch.html", "az-list.html"];
+      const pages = ["home.html", "browse.html", "detail.html", "genres.html", "schedule.html", "watch.html", "az-list.html"];
       for (const page of pages) {
         const html = readFileSync(`${pagesDir}/${page}`, "utf8");
         assert.ok(
@@ -1898,8 +1943,8 @@ async function runTests() {
           `${page} must link the A-Z List in the header nav`
         );
       }
-      const indexHtml = readFileSync(`${pagesDir}/index.html`, "utf8");
-      assert.ok(indexHtml.includes('id="live-top-upcoming-grid"'), "index.html must carry the Top Upcoming rail");
+      const homeHtml = readFileSync(`${pagesDir}/home.html`, "utf8");
+      assert.ok(homeHtml.includes('id="live-top-upcoming-grid"'), "home.html must carry the Top Upcoming rail");
 
       /* The rail's own request reaches the server as the status filter. */
       mockAniList({ mediaList: [fakeMedia({ id: 950001, idMal: 950001, status: "NOT_YET_RELEASED" })] });
@@ -3671,7 +3716,7 @@ async function runTests() {
       assert.equal(res.headers.get("cache-control"), "no-cache, no-store, must-revalidate");
 
       const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
-      const pages = ["index.html", "browse.html", "detail.html", "genres.html", "schedule.html", "watch.html", "az-list.html"];
+      const pages = ["home.html", "browse.html", "detail.html", "genres.html", "schedule.html", "watch.html", "az-list.html"];
       for (const page of pages) {
         const pageHtml = readFileSync(`${pagesDir}/${page}`, "utf8");
         assert.ok(pageHtml.includes('href="/login">Sign In</a>'), `${page} links /login in header nav`);
@@ -3846,11 +3891,12 @@ async function runTests() {
       const xml = await res.text();
       assert.ok(xml.includes("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/</loc>"));
+      assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/home</loc>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/kagerou-protocol</loc>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/paper-cranes-at-dawn</loc>"));
       assert.ok(!xml.includes("detail.html?slug="), "sitemap must not use detail.html?slug=");
       const locCount = (xml.match(/<loc>/g) || []).length;
-      assert.equal(locCount, 28, "sitemap has all 28 URLs (10 static + 18 catalog)");
+      assert.equal(locCount, 29, "sitemap has all 29 URLs (11 static + 18 catalog)");
     });
 
     await test("Speed: homepage intro is skippable, capped, and persisted in localStorage", async () => {

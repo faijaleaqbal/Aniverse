@@ -961,13 +961,13 @@
       backdrop.innerHTML = `
         <div class="mobile-nav-drawer">
           <div class="mobile-drawer-header">
-            <a class="zoro-brand" href="/">
+            <a class="zoro-brand" href="/home">
               <img class="aniflick-logo-img" src="/images/aniflick-logo.png" alt="AniFlick">
             </a>
             <button class="mobile-drawer-close" type="button" aria-label="Close Menu">&times;</button>
           </div>
           <nav class="mobile-drawer-links">
-            <a class="mobile-drawer-link" href="/">Home</a>
+            <a class="mobile-drawer-link" href="/home">Home</a>
             <a class="mobile-drawer-link" href="browse">Browse Catalog</a>
             <a class="mobile-drawer-link" href="genres">All Genres</a>
             <a class="mobile-drawer-link" href="schedule">Broadcast Schedule</a>
@@ -1297,17 +1297,23 @@
             <div class="user-dropdown-email">${safeEmail}</div>
           </div>
           <div class="user-dropdown-divider"></div>
-          <a href="#profile" class="user-dropdown-item" id="menu-item-profile" role="menuitem">
-            <span class="user-dropdown-icon">👤</span>
+          <a href="/profile" class="user-dropdown-item" id="menu-item-profile" role="menuitem">
+            <span class="user-dropdown-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </span>
             <span>Profile</span>
           </a>
-          <a href="browse" class="user-dropdown-item" id="menu-item-mylist" role="menuitem">
-            <span class="user-dropdown-icon">📑</span>
+          <a href="/profile#watchlist" class="user-dropdown-item" id="menu-item-mylist" role="menuitem">
+            <span class="user-dropdown-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+            </span>
             <span>My List</span>
           </a>
           <div class="user-dropdown-divider"></div>
           <button type="button" class="user-dropdown-item user-dropdown-logout" id="menu-item-logout" role="menuitem">
-            <span class="user-dropdown-icon">🚪</span>
+            <span class="user-dropdown-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            </span>
             <span>Log Out</span>
           </button>
         </div>
@@ -1341,10 +1347,8 @@
 
       const profileItem = slot.querySelector("#menu-item-profile");
       if (profileItem) {
-        profileItem.addEventListener("click", (e) => {
-          e.preventDefault();
+        profileItem.addEventListener("click", () => {
           closeMenu();
-          showToast(`Logged in as ${currentUser.name} (${currentUser.email || "active"})`);
         });
       }
 
@@ -1408,6 +1412,7 @@
       currentUser = null;
     }
     updateHeaderUser();
+    return res;
   }
 
   function initSearch() {
@@ -6983,6 +6988,336 @@
     markContentReady();
   }
 
+  function formatProfileDate(value) {
+    if (!value) return "";
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  }
+
+  function formatProfileSec(s) {
+    const sec = Math.floor(Math.max(0, Number(s) || 0));
+    const m = Math.floor(sec / 60);
+    const rem = sec % 60;
+    return `${m}:${rem < 10 ? "0" : ""}${rem}`;
+  }
+
+  async function initProfilePage(authRes) {
+    const root = document.getElementById("profile-page-root");
+    if (!root) return;
+
+    const loadingEl = document.getElementById("profile-loading");
+    const shellEl = document.getElementById("profile-shell");
+
+    if (!authRes || authRes.status === 401 || !authRes.ok || !authRes.data || !authRes.data.user) {
+      window.location.replace("/login?next=/profile");
+      return;
+    }
+
+    const user = authRes.data.user;
+    const stats = authRes.data.stats || {};
+
+    const greetingNameEl = document.getElementById("profile-greeting-name");
+    const avatarEl = document.getElementById("profile-avatar");
+    const emailInput = document.getElementById("profile-field-email");
+    const usernameInput = document.getElementById("profile-field-username");
+    const nameInput = document.getElementById("profile-field-name");
+    const joinedInput = document.getElementById("profile-field-joined");
+
+    if (greetingNameEl) greetingNameEl.textContent = user.name || "Member";
+    if (avatarEl) avatarEl.textContent = (user.name || "U").charAt(0).toUpperCase();
+    if (emailInput) emailInput.value = user.email || "";
+    if (usernameInput) usernameInput.value = user.name || "";
+    if (nameInput) nameInput.value = user.name || "";
+    if (joinedInput) joinedInput.value = formatProfileDate(user.createdAt) || "-";
+
+    function setTabCount(tabKey, count) {
+      const el = document.getElementById(`profile-tab-count-${tabKey}`);
+      if (!el) return;
+      const n = Number(count);
+      el.textContent = Number.isFinite(n) && n >= 0 ? `(${n})` : "";
+    }
+
+    if (stats.continueCount != null) setTabCount("continue", stats.continueCount);
+    if (stats.watchlistCount != null) setTabCount("watchlist", stats.watchlistCount);
+
+    const panelsByTab = {
+      profile: document.getElementById("profile-panel-profile"),
+      continue: document.getElementById("profile-panel-continue"),
+      watchlist: document.getElementById("watchlist"),
+      history: document.getElementById("profile-panel-history"),
+    };
+    const tabButtons = Array.from(root.querySelectorAll(".profile-tab-btn[data-tab]"));
+
+    function tabFromHash(hash) {
+      const clean = String(hash || "").replace(/^#/, "").toLowerCase();
+      if (clean === "continue" || clean === "watchlist" || clean === "history") return clean;
+      return "profile";
+    }
+
+    function activateTab(tabKey, { updateHash = false } = {}) {
+      const activeKey = panelsByTab[tabKey] ? tabKey : "profile";
+      tabButtons.forEach((btn) => {
+        const isMatch = btn.dataset.tab === activeKey;
+        btn.classList.toggle("is-active", isMatch);
+        btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+      });
+      Object.entries(panelsByTab).forEach(([key, panel]) => {
+        if (!panel) return;
+        panel.hidden = key !== activeKey;
+      });
+      if (updateHash && window.history && typeof window.history.replaceState === "function") {
+        const nextHash = activeKey === "profile" ? "#profile" : `#${activeKey}`;
+        if (window.location.hash !== nextHash) {
+          window.history.replaceState(null, "", nextHash);
+        }
+      }
+    }
+
+    tabButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activateTab(btn.dataset.tab, { updateHash: true });
+      });
+    });
+
+    window.addEventListener("hashchange", () => {
+      activateTab(tabFromHash(window.location.hash));
+    });
+
+    activateTab(tabFromHash(window.location.hash));
+
+    if (loadingEl) loadingEl.hidden = true;
+    if (shellEl) shellEl.hidden = false;
+    markContentReady();
+
+    window.addEventListener("zoro:auth", (e) => {
+      if (!e.detail) {
+        window.location.href = "/home";
+      }
+    });
+
+    const logoutBtn = document.getElementById("profile-logout-btn");
+    if (logoutBtn) {
+      logoutBtn.addEventListener("click", async () => {
+        logoutBtn.disabled = true;
+        await api("/api/auth/logout", { method: "POST" });
+        currentUser = null;
+        window.location.href = "/home";
+      });
+    }
+
+    const cpToggle = document.getElementById("profile-cp-toggle");
+    const cpBlock = document.getElementById("profile-password-block");
+    const cpForm = document.getElementById("profile-password-form");
+    const cpMsg = document.getElementById("profile-password-msg");
+    const cpCurrent = document.getElementById("cp-current");
+    const cpNew = document.getElementById("cp-new");
+    const cpConfirm = document.getElementById("cp-confirm");
+    const cpSubmit = document.getElementById("cp-submit-btn");
+
+    if (cpToggle && cpBlock) {
+      cpToggle.addEventListener("click", () => {
+        const willOpen = cpBlock.hidden;
+        cpBlock.hidden = !willOpen;
+        cpToggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        if (willOpen && cpCurrent) {
+          cpCurrent.focus();
+        }
+      });
+    }
+
+    function showPasswordMsg(text, isError) {
+      if (!cpMsg) return;
+      cpMsg.textContent = text;
+      cpMsg.className = `profile-form-msg ${isError ? "is-error" : "is-success"}`;
+      cpMsg.hidden = false;
+    }
+
+    if (cpForm) {
+      cpForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const curVal = cpCurrent ? cpCurrent.value : "";
+        const newVal = cpNew ? cpNew.value : "";
+        const confirmVal = cpConfirm ? cpConfirm.value : "";
+
+        if (!curVal) {
+          showPasswordMsg("Please enter your current password.", true);
+          return;
+        }
+        if (newVal.length < 8) {
+          showPasswordMsg("Password must be at least 8 characters.", true);
+          return;
+        }
+        if (newVal.length > 200) {
+          showPasswordMsg("Password must be at most 200 characters.", true);
+          return;
+        }
+        if (newVal !== confirmVal) {
+          showPasswordMsg("New passwords do not match.", true);
+          return;
+        }
+
+        if (cpSubmit) cpSubmit.disabled = true;
+        const res = await api("/api/auth/change-password", {
+          method: "POST",
+          body: { currentPassword: curVal, newPassword: newVal },
+        });
+        if (cpSubmit) cpSubmit.disabled = false;
+
+        if (res.ok && res.data && res.data.ok) {
+          cpForm.reset();
+          showPasswordMsg(res.data.message || "Your password has been changed.", false);
+        } else {
+          const errMsg =
+            (res.data && res.data.error && res.data.error.message) ||
+            "Could not change password. Please try again.";
+          showPasswordMsg(errMsg, true);
+        }
+      });
+    }
+
+    const [continueRes, watchlistRes, historyRes] = await Promise.all([
+      api("/api/progress/continue"),
+      api("/api/watchlist"),
+      api("/api/history"),
+    ]);
+
+    const continueGrid = document.getElementById("profile-continue-grid");
+    const continueEmpty = document.getElementById("profile-continue-empty");
+    const continueItems =
+      continueRes.ok && continueRes.data && Array.isArray(continueRes.data.items)
+        ? continueRes.data.items
+        : [];
+    setTabCount("continue", continueItems.length);
+    if (continueGrid) {
+      if (continueItems.length === 0) {
+        continueGrid.innerHTML = "";
+        if (continueEmpty) continueEmpty.hidden = false;
+      } else {
+        if (continueEmpty) continueEmpty.hidden = true;
+        continueGrid.innerHTML = continueItems
+          .map((item) => {
+            const epNum = item.episodeNum || 1;
+            const href = `/${watchHref(item.slug, epNum)}`;
+            const safeName = escapeHtml(item.titleName || item.slug);
+            const poster = escapeHtml(item.cover || COVER_FALLBACK);
+            const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
+            const timeLabel = item.durationSec > 0
+              ? `${formatProfileSec(item.positionSec)} / ${formatProfileSec(item.durationSec)}`
+              : formatProfileSec(item.positionSec);
+            const subHtml = subBadge(item);
+            const dubHtml = dubBadge(item);
+            const badgesBlock = (subHtml || dubHtml)
+              ? `<div class="zoro-poster-badges"><div class="badges-left">${subHtml}${dubHtml}</div></div>`
+              : "";
+            return `
+              <div class="zoro-card" data-slug="${escapeHtml(item.slug)}">
+                <a class="zoro-card-poster" href="${href}">
+                  <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async">
+                  <div class="zoro-play-overlay">
+                    <div class="zoro-play-circle">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+                    </div>
+                  </div>
+                  ${badgesBlock}
+                </a>
+                <div class="zoro-card-info">
+                  <a class="zoro-card-title" href="${href}" title="${safeName}">${safeName}</a>
+                  <div class="zoro-card-submeta continue-card-submeta">
+                    <span>EP ${escapeHtml(String(epNum))}</span>
+                    <span class="continue-time-label">${escapeHtml(timeLabel)}</span>
+                  </div>
+                  <div class="continue-progress-row">
+                    <div class="progress-track-zoro continue-progress-track" title="${escapeHtml(timeLabel)} (${pct}%)">
+                      <div class="progress-fill-zoro" data-progress="${pct}"></div>
+                    </div>
+                    <span class="continue-percent-label">${pct}%</span>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join("");
+        continueGrid.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
+          el.style.width = `${el.dataset.progress}%`;
+        });
+      }
+    }
+
+    const watchlistGrid = document.getElementById("profile-watchlist-grid");
+    const watchlistEmpty = document.getElementById("profile-watchlist-empty");
+    const watchlistItems =
+      watchlistRes.ok && watchlistRes.data && Array.isArray(watchlistRes.data.items)
+        ? watchlistRes.data.items
+        : [];
+    setTabCount("watchlist", watchlistItems.length);
+    if (watchlistGrid) {
+      if (watchlistItems.length === 0) {
+        watchlistGrid.innerHTML = "";
+        if (watchlistEmpty) watchlistEmpty.hidden = false;
+      } else {
+        if (watchlistEmpty) watchlistEmpty.hidden = true;
+        watchlistGrid.innerHTML = watchlistItems
+          .map((t) => `
+            <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(t.name)}">
+              <a class="zoro-card-poster" href="${detailHref(t.slug)}">
+                <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async">
+                <div class="zoro-play-overlay">
+                  <div class="zoro-play-circle">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+                  </div>
+                </div>
+                ${multiAudioBadge(t)}
+                <div class="zoro-poster-badges">
+                  <div class="badges-left">${subBadge(t)}${dubBadge(t)}</div>
+                </div>
+              </a>
+              <div class="zoro-card-info">
+                <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
+                <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
+              </div>
+            </div>`)
+          .join("");
+      }
+    }
+
+    const historyList = document.getElementById("profile-history-list");
+    const historyEmpty = document.getElementById("profile-history-empty");
+    const historyItems =
+      historyRes.ok && historyRes.data && Array.isArray(historyRes.data.history)
+        ? historyRes.data.history
+        : [];
+    setTabCount("history", historyItems.length);
+    if (historyList) {
+      if (historyItems.length === 0) {
+        historyList.innerHTML = "";
+        if (historyEmpty) historyEmpty.hidden = false;
+      } else {
+        if (historyEmpty) historyEmpty.hidden = true;
+        historyList.innerHTML = historyItems
+          .map((item) => {
+            const epNum = item.episode_num || 1;
+            const href = `/${watchHref(item.title_slug, epNum)}`;
+            const safeTitle = escapeHtml(item.title_name || item.title_slug);
+            const watchedLabel = formatProfileDate(item.watched_at);
+            return `
+              <a class="profile-history-item" href="${href}">
+                <div class="profile-history-main">
+                  <div class="profile-history-title">${safeTitle}</div>
+                  <div class="profile-history-ep">Episode ${escapeHtml(String(epNum))}</div>
+                </div>
+                <div class="profile-history-meta">
+                  ${item.completed ? '<span class="profile-history-done">Completed</span>' : ""}
+                  ${watchedLabel ? `<span>${escapeHtml(watchedLabel)}</span>` : ""}
+                </div>
+              </a>
+            `;
+          })
+          .join("");
+      }
+    }
+  }
+
   if (document.body) initAizenIntro();
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -7003,7 +7338,10 @@
     initDetailPage();
     initAzList();
 
-    authReady.then(() => initContinueWatchingRail());
+    authReady.then((authRes) => {
+      initContinueWatchingRail();
+      initProfilePage(authRes);
+    });
 
     const hasDynamicContent = !!(
       document.getElementById("zoro-main-grid") ||
@@ -7011,7 +7349,8 @@
       document.getElementById("schedule-timeline-container") ||
       document.getElementById("zoro-video-stage") ||
       document.getElementById("detail-stage") ||
-      document.getElementById("az-grid")
+      document.getElementById("az-grid") ||
+      document.getElementById("profile-page-root")
     );
     if (!hasDynamicContent) markContentReady();
 

@@ -4,286 +4,137 @@
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AniFlick - Watch Anime Online Free with Zoro UI & Aizen Motion</title>
-  <meta name="description" content="AniFlick anime streaming platform featuring Zoro.to layout and Aizen cinematic motion design.">
+  <title>AniFlick - Watch Anime Online Free</title>
+  <meta name="description" content="Watch anime online free on AniFlick — 14,000+ anime catalog with 850+ Hindi dubbed, Sub, and Dub titles. No sign-up required.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="AniFlick - Watch Anime Online Free">
-  <meta property="og:description" content="AniFlick anime streaming platform featuring Zoro.to layout and Aizen cinematic motion design.">
+  <meta property="og:description" content="Watch anime online free on AniFlick — 14,000+ anime catalog with 850+ Hindi dubbed, Sub, and Dub titles. No sign-up required.">
+  <meta property="og:url" content="https://aniflick.duckdns.org/">
   <meta property="og:image" content="/images/aniflick-logo.png">
-  <link rel="preload" href="css/zoro-aizen.css?v=36" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=49" as="script">
-  <script src="/js/boot.js?v=1"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="css/zoro-aizen.css?v=36">
+  <link rel="stylesheet" href="/css/landing.css?v=1">
 </head>
 <body>
-
-  <!-- Ambient Light Backdrop -->
-  <div class="ambient-glow"></div>
-
-  <!-- Zoro Top Navigation with Aizen Glass -->
-  <header class="zoro-header">
-    <div class="header-inner">
-      <div class="header-left">
-        <button class="menu-toggle-btn" type="button" aria-label="Toggle Menu">☰</button>
-        <a class="zoro-brand" href="/">
-          <img class="aniflick-logo-img" src="/images/aniflick-logo.png" alt="AniFlick">
-        </a>
-      </div>
-
-      <nav class="header-nav" aria-label="Main Navigation">
-        <a class="nav-link active" href="/">Home</a>
-        <a class="nav-link" href="browse">Browse</a>
-        <a class="nav-link" href="genres">Genres</a>
-        <a class="nav-link" href="schedule">Schedule</a>
-        <a class="nav-link" href="browse?view=subbed">Subbed</a>
-        <a class="nav-link" href="browse?view=dubbed">Dubbed</a>
-        <a class="nav-link" href="browse?view=movie">Movies</a>
-        <a class="nav-link" href="browse?view=ona">ONAs</a>
-        <a class="nav-link" href="browse?view=special">Specials</a>
-        <a class="nav-link" href="browse?view=top-airing">Top Airing</a>
-        <a class="nav-link" href="browse?view=top-upcoming">Top Upcoming</a>
-        <a class="nav-link" href="az-list">A-Z List</a>
-        <a class="nav-link" href="/login">Sign In</a>
-      </nav>
-
-      <div class="search-wrapper">
-        <div class="search-box">
-          <input id="zoro-search-input" type="text" placeholder="Search anime, movie, series..." autocomplete="off">
-          <button class="search-btn" type="button" aria-label="Search">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          </button>
-        </div>
-        <div class="search-dropdown" id="zoro-search-dropdown"></div>
-      </div>
-
-      <div class="header-actions">
-        <button class="icon-action-btn" id="btn-random-anime" type="button" title="Shuffle / Random Anime">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20l7-7m9-10-7 7M4 4l16 16M16 21h5v-5"/></svg>
-        </button>
-        <button class="icon-action-btn" id="btn-replay-intro" type="button" title="Replay Aizen Shutter Intro">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 12 7-7v4c7 0 11 4 11 11-2-5-6-7-11-7v4l-7-5z"/></svg>
-        </button>
-        <button class="icon-action-btn" id="btn-theme-toggle" type="button" title="Toggle light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">
-          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-        </button>
-        <div id="header-user-slot" aria-busy="true">
-          <button class="btn-zoro-primary btn-auth-loading" type="button" disabled>···</button>
-        </div>
-      </div>
+  <main class="landing-shell">
+    <div class="landing-brand">
+      <img class="landing-logo" src="/images/aniflick-logo.png" alt="AniFlick">
     </div>
-  </header>
 
-  <main id="main-content">
-    <!-- Zoro Spotlight Hero Slider with Aizen Kinetic Transitions -->
-    <section class="spotlight-hero" aria-label="Spotlight Carousel">
-      <div id="spotlight-slider-container">
-        <!-- Dynamic content -->
-        <div class="spotlight-slide is-active" id="spotlight-static-slide">
-          <div class="spotlight-backdrop spotlight-backdrop-default"></div>
-          <div class="spotlight-overlay"></div>
-          <div class="spotlight-content">
-            <span class="spotlight-rank">🔥 #1 Spotlight</span>
-            <h1 class="spotlight-title">JUJUTSU KAISEN</h1>
-            <div class="spotlight-badges">
-              <span class="badge badge-sub">SUB 12</span>
-              <span class="badge badge-type">Series</span>
-              <span class="badge badge-hd">HD</span>
-              <span id="spotlight-static-runtime" class="spotlight-runtime-meta">2020 • 24m</span>
-            </div>
-            <p class="spotlight-desc">A boy swallows a cursed talisman and becomes host to a powerful curse, enrolling in a secret school of jujutsu sorcerers.</p>
-            <div class="spotlight-actions">
-              <a class="btn-watch-now" href="watch?slug=kagerou-protocol&ep=1">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
-                Watch Now
-              </a>
-              <a class="btn-detail" href="/anime/kagerou-protocol">+ Detail</a>
-            </div>
-          </div>
-        </div>
+    <p class="landing-tagline">Watch anime online free in HD — Hindi dubbed, Sub &amp; Dub, with no sign-up required.</p>
+
+    <form class="landing-search" method="get" action="/browse" role="search">
+      <input
+        class="landing-search-input"
+        type="search"
+        name="q"
+        placeholder="Search anime, movies, or series..."
+        aria-label="Search anime"
+        autocomplete="off"
+      >
+      <button class="landing-search-btn" type="submit" aria-label="Search">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/>
+          <path d="m21 21-4.35-4.35"/>
+        </svg>
+      </button>
+    </form>
+
+    <div class="landing-share-wrap">
+      <span class="landing-share-label">Share AniFlick</span>
+      <div class="landing-share-row">
+        <a
+          class="share-btn share-btn--telegram"
+          href="https://t.me/share/url?url=https%3A%2F%2Faniflick.duckdns.org&amp;text=Watch%20anime%20online%20free%20on%20AniFlick"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Share on Telegram"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M21.9 4.6 18.7 19.7c-.2 1-.9 1.3-1.8.8l-5-3.7-2.4 2.3c-.3.3-.5.5-1.1.5l.4-5.1 9.3-8.4c.4-.4-.1-.6-.6-.2L6 13.1l-4.9-1.5c-1.1-.3-1.1-1.1.2-1.6l19.1-7.4c.9-.3 1.7.2 1.5 2z"/>
+          </svg>
+          <span>Telegram</span>
+        </a>
+
+        <a
+          class="share-btn share-btn--x"
+          href="https://twitter.com/intent/tweet?url=https%3A%2F%2Faniflick.duckdns.org&amp;text=Watch%20anime%20online%20free%20on%20AniFlick"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Share on X"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+          </svg>
+          <span>X</span>
+        </a>
+
+        <a
+          class="share-btn share-btn--facebook"
+          href="https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Faniflick.duckdns.org"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Share on Facebook"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4z"/>
+          </svg>
+          <span>Facebook</span>
+        </a>
+
+        <a
+          class="share-btn share-btn--discord"
+          href="https://discord.com/invite/48yKxyar5g"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Join Discord"
+        >
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M20.317 4.37a19.8 19.8 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.3 18.3 0 0 0-5.487 0 12.6 12.6 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.7 19.7 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 0 0-.041-.106 13.1 13.1 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.3 12.3 0 0 1-1.873.892.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.8 19.8 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
+          </svg>
+          <span>Discord</span>
+        </a>
+
+        <button class="share-btn share-btn--native" id="landing-native-share" type="button" aria-label="Share link">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="18" cy="5" r="3"/>
+            <circle cx="6" cy="12" r="3"/>
+            <circle cx="18" cy="19" r="3"/>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
+          </svg>
+          <span>Share</span>
+        </button>
       </div>
+      <div class="share-feedback" id="share-feedback" role="status" aria-live="polite"></div>
+    </div>
 
-      <script src="js/index-spotlight.js?v=4"></script>
+    <a class="landing-home-btn" href="/home">
+      <span>Go to Homepage</span>
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M5 12h14"/>
+        <path d="m12 5 7 7-7 7"/>
+      </svg>
+    </a>
 
-      <div class="spotlight-nav-anchor">
-        <div class="spotlight-nav">
-          <button class="spotlight-arrow" id="spotlight-prev" type="button" aria-label="Previous Slide">‹</button>
-          <button class="spotlight-arrow" id="spotlight-next" type="button" aria-label="Next Slide">›</button>
+    <section class="landing-about" aria-labelledby="watch-online-heading">
+      <h1 class="landing-about-title" id="watch-online-heading">WATCH ANIME ONLINE</h1>
+      <p>AniFlick lets you stream anime free with no account or subscription required. Browse series, movies, OVAs, and ONAs in Hindi dubbed, Japanese with English subtitles (Sub), and English Dub.</p>
+      <p>Start watching immediately without signing up, or create a free account anytime to save your watchlist, track watch history, and pick up where you left off across episodes.</p>
+      <div class="landing-facts">
+        <div class="landing-fact">
+          <span class="landing-fact-num">14,000+</span>
+          <span class="landing-fact-label">Anime catalog titles</span>
+        </div>
+        <div class="landing-fact">
+          <span class="landing-fact-num">850+</span>
+          <span class="landing-fact-label">Hindi dubbed titles</span>
         </div>
       </div>
     </section>
 
-    <!-- Continue Watching (local watch progress) -->
-    <section class="container-main zoko-continue-section" id="continue-watching-section" hidden>
-      <div class="section-header-zoro">
-        <h2 class="section-title">Continue <span class="accent">Watching</span></h2>
-        <span class="section-subtitle-mono">RESUME WHERE YOU LEFT OFF</span>
-      </div>
-      <div class="cards-grid-zoro" id="continue-watching-row"></div>
-    </section>
-
-    <!-- Top 10 tabs -->
-    <section class="section-trending container-main">
-      <div class="section-header-zoro">
-        <div class="top10-header-left">
-          <h2 class="section-title">Top <span class="accent">10</span></h2>
-          <span class="top10-tabs" id="top10-tabs" role="tablist" aria-label="Top 10 category">
-            <!-- Dynamic content -->
-          </span>
-        </div>
-      </div>
-      <div class="trending-rail-wrap">
-        <div class="trending-nav">
-          <button class="trending-arrow" id="top10-prev" type="button" aria-label="Previous Top 10">‹</button>
-          <button class="trending-arrow" id="top10-next" type="button" aria-label="Next Top 10">›</button>
-        </div>
-        <div class="trending-rail" id="top10-rail">
-          <!-- Rendered dynamically -->
-        </div>
-      </div>
-    </section>
-
-    <!-- Zoro 4-Column Section (Most Popular, Most Favorite, Latest Completed).
-         "Top Airing" is no longer a column: it is its own live section below
-         (currently-airing anime by popularity). -->
-    <section class="container-main">
-      <div class="four-col-grid cols-3">
-        <div class="col-block">
-          <div class="col-title">Most Popular</div>
-          <div class="col-list" id="col-popular-list"></div>
-        </div>
-        <div class="col-block">
-          <div class="col-title">Most Favorite</div>
-          <div class="col-list" id="col-favorite-list"></div>
-        </div>
-        <div class="col-block">
-          <div class="col-title">Latest Completed</div>
-          <div class="col-list" id="col-completed-list"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Catalog grid -->
-    <section class="container-main home-section-mb">
-      <div class="section-header-zoro">
-        <h2 class="section-title">From <span class="accent">Your Library</span></h2>
-        <a href="browse" class="section-view-all">View All →</a>
-      </div>
-
-      <div class="filter-bar-zoro">
-        <div class="genre-chips-wrap" id="genre-chips-container">
-          <!-- Genre chips -->
-          <button class="genre-chip-zoro active" data-genre="all" type="button">All</button>
-        </div>
-      </div>
-
-      <div class="cards-grid-zoro" id="zoro-main-grid">
-        <!-- Rendered dynamically with hover card tooltips -->
-      </div>
-    </section>
-
-    <!-- Catalog rails -->
-    <section class="container-main live-rail-section" id="live-top-airing-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Top <span class="accent">Airing</span></h2>
-          <span class="section-subtitle-mono">CURRENTLY AIRING</span>
-        </div>
-        <a href="browse?view=top-airing" class="section-view-all">View All →</a>
-      </div>
-      <div class="cards-grid-zoro" id="live-top-airing-grid"></div>
-    </section>
-
-    <section class="container-main live-rail-section" id="live-top-upcoming-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Top <span class="accent">Upcoming</span></h2>
-          <span class="section-subtitle-mono">NOT YET RELEASED</span>
-        </div>
-        <a href="browse?view=top-upcoming" class="section-view-all">View All →</a>
-      </div>
-      <div class="cards-grid-zoro" id="live-top-upcoming-grid"></div>
-    </section>
-
-    <section class="container-main live-rail-section" id="live-trending-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Trending <span class="accent">Now</span></h2>
-          <span class="section-subtitle-mono">LIVE FROM ANILIST</span>
-        </div>
-        <a href="browse?sort=trending" class="section-view-all">View All →</a>
-      </div>
-      <div class="cards-grid-zoro" id="live-trending-grid"></div>
-    </section>
-
-    <section class="container-main live-rail-section" id="live-top-rated-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Top <span class="accent">Rated</span></h2>
-          <span class="section-subtitle-mono">HIGHEST SCORED</span>
-        </div>
-        <a href="browse?sort=top" class="section-view-all">View All →</a>
-      </div>
-      <div class="cards-grid-zoro" id="live-top-rated-grid"></div>
-    </section>
-
-    <section class="container-main live-rail-section" id="live-new-on-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">New On <span class="accent">AniFlick</span></h2>
-          <span class="section-subtitle-mono">MOST RECENTLY STARTED</span>
-        </div>
-        <a href="browse?sort=newest" class="section-view-all">View All →</a>
-      </div>
-      <div class="cards-grid-zoro" id="live-new-on-grid"></div>
-    </section>
-
-    <section class="container-main live-rail-section live-rail-mb" id="live-latest-episodes-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Latest <span class="accent">Episodes</span></h2>
-          <span class="section-subtitle-mono">AIRED IN THE LAST 7 DAYS</span>
-        </div>
-      </div>
-      <div class="cards-grid-zoro" id="live-latest-episodes-grid"></div>
-    </section>
+    <footer class="landing-footer">AniFlick — Free Anime Streaming</footer>
   </main>
 
-  <!-- Zoro Footer with Aizen Cyber Accents -->
-  <footer class="zoro-footer">
-    <div class="container-main">
-      <div class="zoro-footer-top">
-        <a class="zoro-brand" href="/">
-          <img class="aniflick-logo-img" src="/images/aniflick-logo.png" alt="AniFlick">
-        </a>
-        <div>
-          <div class="zoro-footer-links">
-            <a href="/home">Home</a>
-            <a href="/browse">Catalog</a>
-            <a href="/schedule">Schedule</a>
-            <a href="/genres">Genres</a>
-            <a href="/browse">Watch</a>
-          </div>
-          <div class="zoro-footer-links zoro-footer-links-secondary">
-            <a href="/faq">FAQ</a>
-            <a href="/about">About</a>
-            <a href="/privacy">Privacy</a>
-            <a href="/terms">Terms</a>
-            <a href="/dmca">DMCA</a>
-            <a href="/contact">Contact</a>
-            <a href="https://discord.com/invite/48yKxyar5g" target="_blank" rel="noopener">Discord</a>
-          </div>
-        </div>
-      </div>
-      <div class="zoro-footer-bottom">
-        <p>AniFlick does not store any files on its server. Combining Zoro.to UI components with Aizen-Verse cinematic animation engine.</p>
-        <p class="footer-engine">ZORO × AIZEN HYBRID ENGINE 2026</p>
-      </div>
-      <p class="zoro-footer-copy">© <span class="js-footer-year">2026</span> AniFlick. All rights reserved.</p>
-    </div>
-  </footer>
-
-  <script src="js/zoro-aizen.js?v=49"></script>
+  <script src="/js/landing.js?v=1"></script>
 </body>
 </html>

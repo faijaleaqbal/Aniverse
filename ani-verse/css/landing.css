@@ -1,0 +1,346 @@
+/* ==========================================================================
+   ANIFLICK LANDING PAGE (9anime-style minimal gateway at "/")
+   Mobile-first, self-hosted Outfit font, strict CSP (external stylesheet)
+   ========================================================================== */
+
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/outfit-QGYvz_MVcBeNP4NJuktqQ4E.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(../fonts/outfit-QGYvz_MVcBeNP4NJtEtq.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(../fonts/outfit-QGYvz_MVcBeNP4NJuktqQ4E.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(../fonts/outfit-QGYvz_MVcBeNP4NJtEtq.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(../fonts/outfit-QGYvz_MVcBeNP4NJuktqQ4E.woff2) format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(../fonts/outfit-QGYvz_MVcBeNP4NJtEtq.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: #0A0D13;
+  color: #EAECEF;
+  font-family: 'Outfit', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+body {
+  background-image:
+    radial-gradient(ellipse 80% 45% at 50% -10%, rgba(202, 223, 81, 0.12), transparent 70%),
+    radial-gradient(ellipse 60% 40% at 85% 95%, rgba(120, 145, 255, 0.06), transparent 70%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 16px 36px;
+}
+
+.landing-shell {
+  width: 100%;
+  max-width: 680px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.landing-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.landing-logo {
+  display: block;
+  height: 54px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.landing-tagline {
+  margin: 0;
+  font-size: 0.98rem;
+  line-height: 1.5;
+  color: #A7B0C0;
+  text-align: center;
+  max-width: 520px;
+}
+
+/* Search bar */
+.landing-search {
+  width: 100%;
+  display: flex;
+  align-items: stretch;
+  background: #171A23;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 5px;
+  gap: 6px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.landing-search:focus-within {
+  border-color: rgba(202, 223, 81, 0.7);
+  box-shadow: 0 0 0 3px rgba(202, 223, 81, 0.14);
+}
+
+.landing-search-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  color: #FFFFFF;
+  font-family: inherit;
+  font-size: 1rem;
+  padding: 11px 14px;
+  outline: none;
+}
+
+.landing-search-input::placeholder {
+  color: #7D8699;
+}
+
+.landing-search-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #CADF51;
+  color: #0A0D13;
+  cursor: pointer;
+  transition: background-color 0.18s ease, transform 0.15s ease;
+}
+
+.landing-search-btn:hover {
+  background: #d7ea6c;
+}
+
+.landing-search-btn:active {
+  transform: scale(0.97);
+}
+
+/* Share row */
+.landing-share-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.landing-share-label {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8A93A6;
+  font-weight: 600;
+}
+
+.landing-share-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.share-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #171A23;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: #E2E6EE;
+  font-family: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease, transform 0.15s ease;
+}
+
+.share-btn:hover {
+  border-color: rgba(202, 223, 81, 0.55);
+  background: #1F2430;
+  color: #FFFFFF;
+  transform: translateY(-1px);
+}
+
+.share-btn svg {
+  flex-shrink: 0;
+}
+
+.share-btn--telegram:hover { border-color: #2AABEE; color: #2AABEE; }
+.share-btn--x:hover { border-color: #FFFFFF; color: #FFFFFF; }
+.share-btn--facebook:hover { border-color: #1877F2; color: #4A99FF; }
+.share-btn--discord:hover { border-color: #5865F2; color: #8A94FF; }
+.share-btn--native:hover { border-color: #CADF51; color: #CADF51; }
+
+.share-feedback {
+  min-height: 18px;
+  font-size: 0.8rem;
+  color: #CADF51;
+}
+
+/* Go to Homepage CTA */
+.landing-home-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  max-width: 320px;
+  padding: 14px 24px;
+  border-radius: 999px;
+  background: #CADF51;
+  color: #0A0D13;
+  font-size: 1.02rem;
+  font-weight: 700;
+  text-decoration: none;
+  letter-spacing: 0.01em;
+  box-shadow: 0 8px 26px rgba(202, 223, 81, 0.22);
+  transition: background-color 0.18s ease, transform 0.15s ease, box-shadow 0.18s ease;
+}
+
+.landing-home-btn:hover {
+  background: #d7ea6c;
+  transform: translateY(-1px);
+  box-shadow: 0 12px 30px rgba(202, 223, 81, 0.3);
+}
+
+.landing-home-btn:active {
+  transform: translateY(0);
+}
+
+/* WATCH ANIME ONLINE info card */
+.landing-about {
+  width: 100%;
+  background: #171A23;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  padding: 20px 18px;
+  margin-top: 4px;
+}
+
+.landing-about-title {
+  margin: 0 0 10px;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #CADF51;
+}
+
+.landing-about p {
+  margin: 0 0 12px;
+  font-size: 0.93rem;
+  line-height: 1.6;
+  color: #C4CBD8;
+}
+
+.landing-about p:last-child {
+  margin-bottom: 0;
+}
+
+.landing-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.landing-fact {
+  background: rgba(10, 13, 19, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 12px;
+  padding: 12px;
+}
+
+.landing-fact-num {
+  display: block;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #FFFFFF;
+}
+
+.landing-fact-label {
+  display: block;
+  font-size: 0.8rem;
+  color: #939CAD;
+  margin-top: 2px;
+}
+
+.landing-footer {
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: #70788A;
+  text-align: center;
+}
+
+@media (min-width: 600px) {
+  body {
+    padding: 48px 24px;
+  }
+
+  .landing-logo {
+    height: 68px;
+  }
+
+  .landing-about {
+    padding: 26px 26px;
+  }
+}
