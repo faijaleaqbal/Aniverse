@@ -7,11 +7,11 @@
   <base href="/">
   <title>Anime Details - AniFlick (Zoro UI × Aizen Motion)</title>
   <meta name="description" content="Anime details, episodes, and recommendations on AniFlick.">
-  <link rel="preload" href="css/zoro-aizen.css?v=38" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=51" as="script">
+  <link rel="preload" href="css/zoro-aizen.css?v=39" as="style">
+  <link rel="preload" href="js/zoro-aizen.js?v=52" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="css/zoro-aizen.css?v=38">
+  <link rel="stylesheet" href="css/zoro-aizen.css?v=39">
 </head>
 <body>
 
@@ -108,7 +108,26 @@
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
                 Watch Now
               </a>
-              <button class="btn-zoro-primary btn-detail-add-list" id="detail-add-list" type="button" data-active="false">+ Add to My List</button>
+              <div class="detail-watchlist-wrap" id="detail-watchlist-wrap">
+                <button class="btn-zoro-primary btn-detail-add-list" id="detail-add-list" type="button" data-active="false" aria-expanded="false" aria-controls="detail-watchlist-popup">+ Add to My List</button>
+                <div class="detail-watchlist-popup" id="detail-watchlist-popup" role="dialog" aria-label="Watch list options" hidden>
+                  <div class="detail-wl-popup-header">
+                    <span class="detail-wl-popup-title">Add to Watch List</span>
+                    <label class="detail-wl-public-toggle" for="detail-wl-public">
+                      <input type="checkbox" id="detail-wl-public" checked>
+                      <span>Public</span>
+                    </label>
+                  </div>
+                  <div class="detail-wl-status-list" role="group" aria-label="Watch list status">
+                    <button type="button" class="detail-wl-status-btn" data-status="watching" aria-pressed="false">Watching</button>
+                    <button type="button" class="detail-wl-status-btn" data-status="on_hold" aria-pressed="false">On-Hold</button>
+                    <button type="button" class="detail-wl-status-btn" data-status="plan_to_watch" aria-pressed="false">Plan to Watch</button>
+                    <button type="button" class="detail-wl-status-btn" data-status="dropped" aria-pressed="false">Dropped</button>
+                    <button type="button" class="detail-wl-status-btn" data-status="completed" aria-pressed="false">Completed</button>
+                  </div>
+                  <button type="button" class="detail-wl-remove-btn" id="detail-wl-remove" hidden>Remove from List</button>
+                </div>
+              </div>
               <!-- Remind Me -->
               <button class="btn-remind-slot" id="detail-remind" type="button" hidden>Remind Me</button>
             </div>
@@ -193,6 +212,6 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=51"></script>
+  <script src="js/zoro-aizen.js?v=52"></script>
 </body>
 </html>

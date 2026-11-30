@@ -151,6 +151,7 @@ const loginIpLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: LO
 const loginAccountLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: LOGIN_WINDOW_MS });
 const registerLimiter = createRateLimiter({ max: REGISTER_MAX_ATTEMPTS, windowMs: REGISTER_WINDOW_MS });
 const commentLimiter = createRateLimiter({ max: 1, windowMs: COMMENT_RATE_LIMIT_MS });
+const voteLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
 /* Forgot-password is limited per IP AND per email address (whichever trips
    first); the reset endpoint is limited per IP. */
 const forgotPasswordIpLimiter = createRateLimiter({ max: FORGOT_PASSWORD_MAX_ATTEMPTS, windowMs: FORGOT_PASSWORD_WINDOW_MS });
@@ -777,8 +778,8 @@ app.get("/api/titles/:slug", (req, res) => {
 
   let userState = null;
   if (req.user) {
-    const inWatchlist = !!db
-      .prepare("SELECT 1 FROM watchlist WHERE user_id = ? AND title_slug = ?")
+    const watchlistRow = db
+      .prepare("SELECT status, is_public FROM watchlist WHERE user_id = ? AND title_slug = ?")
       .get(req.user.id, slug);
 
     const progress = db
@@ -791,7 +792,9 @@ app.get("/api/titles/:slug", (req, res) => {
       .get(req.user.id, slug);
 
     userState = {
-      inWatchlist,
+      inWatchlist: !!watchlistRow,
+      watchlistStatus: watchlistRow ? watchlistRow.status : null,
+      watchlistPublic: watchlistRow ? Boolean(watchlistRow.is_public) : true,
       lastProgress: progress || null,
     };
   }
@@ -1597,22 +1600,60 @@ app.get("/api/player/config", (req, res) => {
    WATCHLIST / MY LIST ROUTES
    ========================================================================== */
 
+const WATCHLIST_STATUSES = ["watching", "on_hold", "plan_to_watch", "dropped", "completed"];
+const WATCHLIST_STATUS_SET = new Set(WATCHLIST_STATUSES);
+
+function parseWatchlistStatus(value, fallback = null) {
+  if (value === undefined) return fallback;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return WATCHLIST_STATUS_SET.has(trimmed) ? trimmed : null;
+}
+
+function parseIsPublic(value) {
+  if (value === undefined) return 1;
+  if (typeof value === "boolean") return value ? 1 : 0;
+  if (value === 0 || value === 1) return value;
+  return null;
+}
+
 app.get("/api/watchlist", requireAuth, (req, res) => {
-  const rows = db
-    .prepare(`
-      SELECT t.*, w.added_at
-      FROM watchlist w
-      JOIN titles t ON w.title_slug = t.slug
-      WHERE w.user_id = ?
-      ORDER BY w.added_at DESC
-    `)
-    .all(req.user.id);
+  const rawStatus = req.query.status;
+  let statusFilter = null;
+  if (rawStatus !== undefined && String(rawStatus).trim() !== "") {
+    statusFilter = parseWatchlistStatus(rawStatus);
+    if (!statusFilter) {
+      throw badRequest("Invalid watchlist status.");
+    }
+  }
+
+  const rows = statusFilter
+    ? db
+        .prepare(`
+          SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public
+          FROM watchlist w
+          JOIN titles t ON w.title_slug = t.slug
+          WHERE w.user_id = ? AND w.status = ?
+          ORDER BY w.added_at DESC
+        `)
+        .all(req.user.id, statusFilter)
+    : db
+        .prepare(`
+          SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public
+          FROM watchlist w
+          JOIN titles t ON w.title_slug = t.slug
+          WHERE w.user_id = ?
+          ORDER BY w.added_at DESC
+        `)
+        .all(req.user.id);
 
   res.json({
     ok: true,
     items: rows.map((r) => withDubCount({
       ...titleView(r),
       addedAt: r.added_at,
+      status: r.wl_status || "watching",
+      isPublic: Boolean(r.wl_is_public ?? 1),
     })),
   });
 });
@@ -1622,13 +1663,33 @@ app.post("/api/watchlist/:slug", requireAuth, (req, res) => {
   const title = db.prepare("SELECT slug FROM titles WHERE slug = ?").get(slug);
   if (!title) throw notFound("Title not found.");
 
+  const status = parseWatchlistStatus(req.body.status, "watching");
+  if (!status) {
+    throw badRequest("Invalid watchlist status.");
+  }
+  const isPublicInt = parseIsPublic(req.body.isPublic);
+  if (isPublicInt === null) {
+    throw badRequest("isPublic must be a boolean.");
+  }
+
   const now = nowIso();
   db.prepare(`
-    INSERT OR IGNORE INTO watchlist (user_id, title_slug, added_at)
-    VALUES (?, ?, ?)
-  `).run(req.user.id, slug, now);
+    INSERT INTO watchlist (user_id, title_slug, added_at, status, is_public)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, title_slug) DO UPDATE SET
+      status = excluded.status,
+      is_public = excluded.is_public
+  `).run(req.user.id, slug, now, status, isPublicInt);
 
-  res.json({ ok: true, inWatchlist: true });
+  res.json({
+    ok: true,
+    inWatchlist: true,
+    entry: {
+      slug,
+      status,
+      isPublic: Boolean(isPublicInt),
+    },
+  });
 });
 
 app.delete("/api/watchlist/:slug", requireAuth, (req, res) => {
@@ -1884,6 +1945,81 @@ app.post("/api/comments/:slug/:ep", (req, res) => {
       is_guest: userId == null,
     },
   });
+});
+
+/* ==========================================================================
+   COMMUNITY VOTES ROUTES
+   ========================================================================== */
+
+const VOTE_VALUES = new Set(["boring", "great", "amazing"]);
+
+function normalizeVoteSlug(rawSlug) {
+  const resolved = resolveSlug(cleanText(rawSlug));
+  if (!resolved || resolved.length > 200) {
+    throw badRequest("Invalid title slug.");
+  }
+  return resolved;
+}
+
+function getVotesSummary(slug, userId) {
+  const rows = db
+    .prepare("SELECT vote, COUNT(*) AS c FROM votes WHERE title_slug = ? GROUP BY vote")
+    .all(slug);
+
+  const counts = { boring: 0, great: 0, amazing: 0 };
+  for (const r of rows) {
+    if (VOTE_VALUES.has(r.vote)) {
+      counts[r.vote] = Number(r.c) || 0;
+    }
+  }
+  const total = counts.boring + counts.great + counts.amazing;
+  const score = total > 0
+    ? Math.round(((counts.great * 5 + counts.amazing * 10) / total) * 10) / 10
+    : null;
+
+  let userVote = null;
+  if (userId != null) {
+    const mine = db
+      .prepare("SELECT vote FROM votes WHERE user_id = ? AND title_slug = ?")
+      .get(userId, slug);
+    if (mine && VOTE_VALUES.has(mine.vote)) {
+      userVote = mine.vote;
+    }
+  }
+
+  return { ok: true, counts, total, score, userVote };
+}
+
+app.get("/api/votes/:slug", (req, res) => {
+  const slug = normalizeVoteSlug(req.params.slug);
+  res.json(getVotesSummary(slug, req.user ? req.user.id : null));
+});
+
+app.post("/api/votes/:slug", requireAuth, (req, res) => {
+  const rl = voteLimiter.check(`user:${req.user.id}`);
+  if (!rl.allowed) {
+    throw tooManyRequests(
+      "You're voting too quickly. Please wait a moment before voting again.",
+      Math.ceil(rl.retryAfterMs / 1000)
+    );
+  }
+
+  const slug = normalizeVoteSlug(req.params.slug);
+  const vote = typeof req.body.vote === "string" ? req.body.vote.trim() : "";
+  if (!VOTE_VALUES.has(vote)) {
+    throw badRequest("Vote must be 'boring', 'great', or 'amazing'.");
+  }
+
+  const now = nowIso();
+  db.prepare(`
+    INSERT INTO votes (user_id, title_slug, vote, voted_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(user_id, title_slug) DO UPDATE SET
+      vote = excluded.vote,
+      voted_at = excluded.voted_at
+  `).run(req.user.id, slug, vote, now);
+
+  res.json(getVotesSummary(slug, req.user.id));
 });
 
 /* ==========================================================================

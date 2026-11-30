@@ -147,6 +147,8 @@ export function initSchema() {
       user_id INTEGER NOT NULL,
       title_slug TEXT NOT NULL,
       added_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'watching' CHECK (status IN ('watching','on_hold','plan_to_watch','dropped','completed')),
+      is_public INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY (user_id, title_slug),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
       FOREIGN KEY (title_slug) REFERENCES titles(slug) ON DELETE CASCADE
@@ -210,6 +212,20 @@ export function initSchema() {
       PRIMARY KEY (title_slug, ep_num),
       FOREIGN KEY (title_slug) REFERENCES titles(slug) ON DELETE CASCADE
     );
+
+    /* Community episode/title votes (Phase 1 Batch B). Intentionally keeps
+       the user_id FK and drops the title_slug FK so live-only titles (keyed
+       by live-<anilistId>) can be voted on without inserting fake titles rows. */
+    CREATE TABLE IF NOT EXISTS votes (
+      user_id INTEGER NOT NULL,
+      title_slug TEXT NOT NULL,
+      vote TEXT NOT NULL CHECK (vote IN ('boring','great','amazing')),
+      voted_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, title_slug),
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_votes_slug ON votes(title_slug);
   `);
 
   try {
@@ -244,6 +260,22 @@ export function initSchema() {
 
   migrateCommentsForGuests();
   migrateUsersForSocial();
+  migrateWatchlistForStatuses();
+}
+
+/* Phase 1 Batch B — watchlist statuses + public flag. Safe idempotent
+   ALTER TABLE migration for live DBs that already have watchlist rows. */
+function migrateWatchlistForStatuses() {
+  const cols = db.prepare("PRAGMA table_info(watchlist)").all();
+  if (!cols.length) return;
+  if (!cols.some((c) => c.name === "status")) {
+    db.exec(
+      "ALTER TABLE watchlist ADD COLUMN status TEXT NOT NULL DEFAULT 'watching' CHECK (status IN ('watching','on_hold','plan_to_watch','dropped','completed'));"
+    );
+  }
+  if (!cols.some((c) => c.name === "is_public")) {
+    db.exec("ALTER TABLE watchlist ADD COLUMN is_public INTEGER NOT NULL DEFAULT 1;");
+  }
 }
 
 /* Social logins (Nov 2026) — older databases created `users` with

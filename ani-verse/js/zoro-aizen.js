@@ -292,6 +292,20 @@
     });
   }
 
+  const WATCHLIST_STATUS_LABELS = {
+    watching: "Watching",
+    on_hold: "On-Hold",
+    plan_to_watch: "Plan to Watch",
+    dropped: "Dropped",
+    completed: "Completed",
+  };
+  const WATCHLIST_CHECK_ICON =
+    '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+
+  function watchlistStatusLabel(status) {
+    return WATCHLIST_STATUS_LABELS[status] || "Watching";
+  }
+
   /* __COMMENT_TEXT_LOGIC_START__ */
   
   function decodeHtml(value) {
@@ -4814,12 +4828,102 @@
       const discussion = document.getElementById("watch-discussion");
       if (discussion) discussion.hidden = true;
 
+      initWatchVoteWidget(t.catalogSlug || progressKey);
       renderEpisodesGrid();
       updateEpisodeNavState();
       ensureVidstream3Probed(currentEp);
       loadWatchRecommendations();
       markContentReady();
       return true;
+    }
+
+    function initWatchVoteWidget(voteSlug) {
+      const widget = document.getElementById("watch-vote-widget");
+      if (!widget || !voteSlug) return;
+      const scoreEl = document.getElementById("watch-vote-score");
+      const totalEl = document.getElementById("watch-vote-total");
+      const loginPrompt = document.getElementById("watch-vote-login-prompt");
+      const buttons = Array.from(widget.querySelectorAll(".watch-vote-btn[data-vote]"));
+      let submitting = false;
+
+      function applyVoteData(data) {
+        const counts = (data && data.counts) || { boring: 0, great: 0, amazing: 0 };
+        const total = Number(data && data.total) || 0;
+        const score = data && typeof data.score === "number" ? data.score : null;
+        const userVote = (data && data.userVote) || null;
+
+        if (scoreEl) {
+          scoreEl.textContent = total > 0 && score != null ? `${score.toFixed(1)} / 10` : "No votes yet";
+          scoreEl.classList.toggle("has-score", total > 0 && score != null);
+        }
+        if (totalEl) {
+          totalEl.textContent = total > 0
+            ? `${total} ${total === 1 ? "vote" : "votes"}`
+            : "Be the first to vote on this anime.";
+        }
+        buttons.forEach((btn) => {
+          const v = btn.dataset.vote;
+          const countSpan = btn.querySelector(`[data-vote-count="${v}"]`);
+          if (countSpan) countSpan.textContent = String(Number(counts[v]) || 0);
+          const active = userVote === v;
+          btn.classList.toggle("is-voted", active);
+          btn.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+        if (currentUser && loginPrompt) loginPrompt.hidden = true;
+        widget.hidden = false;
+      }
+
+      async function refreshVotes() {
+        const res = await api(`/api/votes/${encodeURIComponent(voteSlug)}`);
+        if (res.ok && res.data && res.data.ok) {
+          applyVoteData(res.data);
+        } else {
+          widget.hidden = false;
+        }
+      }
+
+      if (widget.dataset.voteBound !== "true") {
+        widget.dataset.voteBound = "true";
+        buttons.forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const vote = btn.dataset.vote;
+            if (!vote || submitting) return;
+            if (!currentUser) {
+              if (loginPrompt) loginPrompt.hidden = false;
+              showToast("Please log in to vote.", "!", 3000);
+              return;
+            }
+            submitting = true;
+            buttons.forEach((b) => { b.disabled = true; });
+            try {
+              const res = await api(`/api/votes/${encodeURIComponent(voteSlug)}`, {
+                method: "POST",
+                body: { vote },
+              });
+              if (res.ok && res.data && res.data.ok) {
+                if (loginPrompt) loginPrompt.hidden = true;
+                applyVoteData(res.data);
+                showToast("Vote saved!");
+              } else if (res.status === 401) {
+                if (loginPrompt) loginPrompt.hidden = false;
+                showToast("Please log in to vote.", "!", 3000);
+              } else {
+                const msg = res.data && res.data.error && res.data.error.message;
+                showToast(msg || "Could not save your vote.", "!", 3500);
+              }
+            } finally {
+              submitting = false;
+              buttons.forEach((b) => { b.disabled = false; });
+            }
+          });
+        });
+        window.addEventListener("zoro:auth", () => {
+          if (currentUser && loginPrompt) loginPrompt.hidden = true;
+          refreshVotes();
+        });
+      }
+
+      refreshVotes();
     }
 
     /* Load Title Details (retryable) */
@@ -4876,6 +4980,7 @@
       if (detailLink) detailLink.href = detailHref(currentSlug);
       if (coverOverlay) coverOverlay.style.backgroundImage = `url('${bannerOf(titleData)}')`;
 
+      initWatchVoteWidget(titleData.slug || currentSlug);
       renderEpisodesGrid();
       updateEpisodeNavState();
       ensureVidstream3Probed(currentEp);
@@ -6729,6 +6834,8 @@
       canonicalPath,
     });
 
+    const listWrap = document.getElementById("detail-watchlist-wrap");
+    if (listWrap) listWrap.hidden = true;
     const listBtn = document.getElementById("detail-add-list");
     if (listBtn) listBtn.hidden = true;
 
@@ -7046,35 +7153,163 @@
       canonicalPath,
     });
 
+    const listWrap = document.getElementById("detail-watchlist-wrap");
     const listBtn = document.getElementById("detail-add-list");
-    function setListBtn(inList) {
-      if (!listBtn) return;
-      listBtn.dataset.active = inList ? "true" : "false";
-      listBtn.textContent = inList ? "✓ In My List" : "+ Add to My List";
-      listBtn.style.color = inList ? "var(--zoro-lime)" : "";
+    const popup = document.getElementById("detail-watchlist-popup");
+    const publicCb = document.getElementById("detail-wl-public");
+    const removeBtn = document.getElementById("detail-wl-remove");
+    const statusBtns = popup ? Array.from(popup.querySelectorAll(".detail-wl-status-btn[data-status]")) : [];
+
+    let wlInList = Boolean(userState && userState.inWatchlist);
+    let wlStatus = userState && userState.watchlistStatus ? userState.watchlistStatus : null;
+    let wlPublic = userState && userState.watchlistPublic !== undefined ? Boolean(userState.watchlistPublic) : true;
+    let wlBusy = false;
+
+    function setPopupOpen(open) {
+      if (!popup || !listBtn) return;
+      popup.hidden = !open;
+      listBtn.setAttribute("aria-expanded", open ? "true" : "false");
     }
-    setListBtn(userState ? userState.inWatchlist : false);
+
+    function renderWatchlistControl() {
+      if (listBtn) {
+        listBtn.dataset.active = wlInList ? "true" : "false";
+        listBtn.classList.toggle("is-in-list", wlInList);
+        if (wlInList) {
+          const label = watchlistStatusLabel(wlStatus || "watching");
+          listBtn.innerHTML = `${WATCHLIST_CHECK_ICON}<span>${escapeHtml(label)}</span>`;
+        } else {
+          listBtn.textContent = "+ Add to My List";
+        }
+      }
+      if (publicCb) publicCb.checked = wlPublic;
+      statusBtns.forEach((btn) => {
+        const active = wlInList && btn.dataset.status === (wlStatus || "watching");
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      if (removeBtn) removeBtn.hidden = !wlInList;
+    }
+
+    renderWatchlistControl();
+
     if (listBtn) {
-      listBtn.addEventListener("click", async () => {
+      listBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
         if (!currentUser) {
           openAuthModal("login");
           return;
         }
-        const active = listBtn.dataset.active === "true";
-        const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, {
-          method: active ? "DELETE" : "POST",
-        });
-        if (r.ok) {
-          setListBtn(!active);
-          showToast(!active ? "Added to your Watchlist!" : "Removed from Watchlist.");
-        } else {
-          showToast("Could not update your list. Please try again.", "!");
+        if (popup) {
+          setPopupOpen(popup.hidden);
         }
       });
     }
+
+    statusBtns.forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!currentUser) {
+          openAuthModal("login");
+          return;
+        }
+        const nextStatus = btn.dataset.status;
+        if (!nextStatus || wlBusy) return;
+        const nextPublic = publicCb ? !!publicCb.checked : true;
+        wlBusy = true;
+        try {
+          const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, {
+            method: "POST",
+            body: { status: nextStatus, isPublic: nextPublic },
+          });
+          if (r.ok && r.data) {
+            wlInList = true;
+            wlStatus = (r.data.entry && r.data.entry.status) || nextStatus;
+            wlPublic = r.data.entry && r.data.entry.isPublic !== undefined
+              ? Boolean(r.data.entry.isPublic)
+              : nextPublic;
+            renderWatchlistControl();
+            setPopupOpen(false);
+            showToast(`Saved as ${watchlistStatusLabel(wlStatus)}.`);
+          } else {
+            showToast("Could not update your list. Please try again.", "!");
+          }
+        } finally {
+          wlBusy = false;
+        }
+      });
+    });
+
+    if (publicCb) {
+      publicCb.addEventListener("change", async () => {
+        const nextPublic = !!publicCb.checked;
+        if (!wlInList) {
+          wlPublic = nextPublic;
+          return;
+        }
+        if (!currentUser || wlBusy) return;
+        wlBusy = true;
+        try {
+          const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, {
+            method: "POST",
+            body: { status: wlStatus || "watching", isPublic: nextPublic },
+          });
+          if (r.ok && r.data) {
+            wlPublic = r.data.entry && r.data.entry.isPublic !== undefined
+              ? Boolean(r.data.entry.isPublic)
+              : nextPublic;
+            renderWatchlistControl();
+            showToast(wlPublic ? "Watchlist entry set to Public." : "Watchlist entry set to Private.");
+          } else {
+            publicCb.checked = wlPublic;
+            showToast("Could not update visibility. Please try again.", "!");
+          }
+        } finally {
+          wlBusy = false;
+        }
+      });
+    }
+
+    if (removeBtn) {
+      removeBtn.addEventListener("click", async () => {
+        if (!currentUser || wlBusy) return;
+        wlBusy = true;
+        try {
+          const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, { method: "DELETE" });
+          if (r.ok) {
+            wlInList = false;
+            wlStatus = null;
+            wlPublic = true;
+            renderWatchlistControl();
+            setPopupOpen(false);
+            showToast("Removed from Watchlist.");
+          } else {
+            showToast("Could not update your list. Please try again.", "!");
+          }
+        } finally {
+          wlBusy = false;
+        }
+      });
+    }
+
+    document.addEventListener("click", (e) => {
+      if (popup && !popup.hidden && listWrap && !listWrap.contains(e.target)) {
+        setPopupOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && popup && !popup.hidden) {
+        setPopupOpen(false);
+      }
+    });
+
     window.addEventListener("zoro:auth", async () => {
       const r = await api(`/api/titles/${encodeURIComponent(slug)}`);
-      setListBtn(r.ok && r.data && r.data.userState ? r.data.userState.inWatchlist : false);
+      const st = r.ok && r.data ? r.data.userState : null;
+      wlInList = Boolean(st && st.inWatchlist);
+      wlStatus = st && st.watchlistStatus ? st.watchlistStatus : null;
+      wlPublic = st && st.watchlistPublic !== undefined ? Boolean(st.watchlistPublic) : true;
+      renderWatchlistControl();
+      if (!currentUser) setPopupOpen(false);
     });
 
     if (titleNeedsReminder(t.status)) {
@@ -7664,19 +7899,31 @@
 
     const watchlistGrid = document.getElementById("profile-watchlist-grid");
     const watchlistEmpty = document.getElementById("profile-watchlist-empty");
-    const watchlistItems =
+    const watchlistFilters = document.getElementById("profile-watchlist-filters");
+    const initialWatchlistItems =
       watchlistRes.ok && watchlistRes.data && Array.isArray(watchlistRes.data.items)
         ? watchlistRes.data.items
         : [];
-    setTabCount("watchlist", watchlistItems.length);
-    if (watchlistGrid) {
-      if (watchlistItems.length === 0) {
+    setTabCount("watchlist", initialWatchlistItems.length);
+
+    function renderWatchlistItems(items, activeStatus) {
+      if (!watchlistGrid) return;
+      if (!items.length) {
         watchlistGrid.innerHTML = "";
-        if (watchlistEmpty) watchlistEmpty.hidden = false;
-      } else {
-        if (watchlistEmpty) watchlistEmpty.hidden = true;
-        watchlistGrid.innerHTML = watchlistItems
-          .map((t) => `
+        if (watchlistEmpty) {
+          watchlistEmpty.textContent = activeStatus
+            ? `No titles marked "${watchlistStatusLabel(activeStatus)}".`
+            : "Your watchlist is empty. Browse anime and add titles to watch later.";
+          watchlistEmpty.hidden = false;
+        }
+        return;
+      }
+      if (watchlistEmpty) watchlistEmpty.hidden = true;
+      watchlistGrid.innerHTML = items
+        .map((t) => {
+          const itemStatus = t.status || "watching";
+          const isPriv = t.isPublic === false;
+          return `
             <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(t.name)}">
               <a class="zoro-card-poster" href="${detailHref(t.slug)}">
                 <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async">
@@ -7693,10 +7940,40 @@
               <div class="zoro-card-info">
                 <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
                 <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
+                <div class="wl-card-badges">
+                  <span class="wl-card-status wl-status-${escapeHtml(itemStatus)}">${escapeHtml(watchlistStatusLabel(itemStatus))}</span>
+                  ${isPriv ? '<span class="wl-card-privacy">Private</span>' : ""}
+                </div>
               </div>
-            </div>`)
-          .join("");
-      }
+            </div>`;
+        })
+        .join("");
+    }
+
+    renderWatchlistItems(initialWatchlistItems, "");
+
+    if (watchlistFilters) {
+      const filterPills = Array.from(watchlistFilters.querySelectorAll(".wl-filter-pill[data-status]"));
+      filterPills.forEach((pill) => {
+        pill.addEventListener("click", async () => {
+          const nextStatus = pill.dataset.status || "";
+          filterPills.forEach((p) => {
+            const match = p === pill;
+            p.classList.toggle("is-active", match);
+            p.setAttribute("aria-pressed", match ? "true" : "false");
+          });
+          const url = nextStatus
+            ? `/api/watchlist?status=${encodeURIComponent(nextStatus)}`
+            : "/api/watchlist";
+          const res = await api(url);
+          if (res.ok && res.data && Array.isArray(res.data.items)) {
+            renderWatchlistItems(res.data.items, nextStatus);
+            if (!nextStatus) setTabCount("watchlist", res.data.items.length);
+          } else {
+            showToast("Could not filter your watch list.", "!");
+          }
+        });
+      });
     }
 
     const historyList = document.getElementById("profile-history-list");

@@ -5004,6 +5004,291 @@ async function runTests() {
       assert.ok(/escapeHtml\(coverOf\(t\)\)/.test(zoroJsSrc), "coverOf is escaped");
     });
 
+    // Batch B (Item 3): Community vote widget endpoints + live slug support
+    await test("Batch B Item 3: GET/POST /api/votes/:slug (happy path, re-vote, auth, validation, live slug)", async () => {
+      const emptyRes = await fetch(`${baseUrl}/api/votes/kagerou-protocol`);
+      assert.equal(emptyRes.status, 200);
+      const emptyData = await emptyRes.json();
+      assert.deepEqual(emptyData, {
+        ok: true,
+        counts: { boring: 0, great: 0, amazing: 0 },
+        total: 0,
+        score: null,
+        userVote: null,
+      });
+
+      const unauthPost = await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vote: "great" }),
+      });
+      assert.equal(unauthPost.status, 401, "POST /api/votes/:slug requires auth");
+
+      const registerVoter = async (suffix, ip) => {
+        const email = `voter-${suffix}-${Date.now()}@example.com`;
+        const reg = await postJson("/api/auth/register", {
+          email,
+          password: "password123",
+          name: `Voter ${suffix}`,
+        }, ip);
+        assert.equal(reg.status, 201);
+        const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+        return { email, cookie };
+      };
+
+      const v1 = await registerVoter("a", "198.51.100.120");
+      const v2 = await registerVoter("b", "198.51.100.121");
+      const v3 = await registerVoter("c", "198.51.100.122");
+
+      try {
+        const badVote = await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v1.cookie },
+          body: JSON.stringify({ vote: "meh" }),
+        });
+        assert.equal(badVote.status, 400, "invalid vote option is rejected with 400");
+
+        const missingVote = await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v1.cookie },
+          body: JSON.stringify({}),
+        });
+        assert.equal(missingVote.status, 400, "missing vote option is rejected with 400");
+
+        // User 1 votes great -> score 5
+        const firstVote = await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v1.cookie },
+          body: JSON.stringify({ vote: "great" }),
+        });
+        assert.equal(firstVote.status, 200);
+        const d1 = await firstVote.json();
+        assert.deepEqual(d1, {
+          ok: true,
+          counts: { boring: 0, great: 1, amazing: 0 },
+          total: 1,
+          score: 5,
+          userVote: "great",
+        });
+
+        // User 1 re-votes amazing -> replaces previous vote (total stays 1, score becomes 10)
+        const revote = await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v1.cookie },
+          body: JSON.stringify({ vote: "amazing" }),
+        });
+        assert.equal(revote.status, 200);
+        const d1b = await revote.json();
+        assert.deepEqual(d1b, {
+          ok: true,
+          counts: { boring: 0, great: 0, amazing: 1 },
+          total: 1,
+          score: 10,
+          userVote: "amazing",
+        });
+
+        // User 2 votes amazing, User 3 votes great -> (10+10+5)/3 = 8.333... -> 8.3
+        await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v2.cookie },
+          body: JSON.stringify({ vote: "amazing" }),
+        });
+        const thirdVote = await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v3.cookie },
+          body: JSON.stringify({ vote: "great" }),
+        });
+        const d3 = await thirdVote.json();
+        assert.deepEqual(d3, {
+          ok: true,
+          counts: { boring: 0, great: 1, amazing: 2 },
+          total: 3,
+          score: 8.3,
+          userVote: "great",
+        });
+
+        // Public GET returns userVote: null when logged out, userVote when logged in
+        const pubGet = await (await fetch(`${baseUrl}/api/votes/kagerou-protocol`)).json();
+        assert.equal(pubGet.score, 8.3);
+        assert.equal(pubGet.userVote, null);
+        const authGet = await (await fetch(`${baseUrl}/api/votes/kagerou-protocol`, {
+          headers: { Cookie: v1.cookie },
+        })).json();
+        assert.equal(authGet.userVote, "amazing");
+
+        // Live-only title slug works without creating a fake titles row
+        const liveVote = await fetch(`${baseUrl}/api/votes/live-177709`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: v1.cookie },
+          body: JSON.stringify({ vote: "boring" }),
+        });
+        assert.equal(liveVote.status, 200);
+        const liveData = await liveVote.json();
+        assert.deepEqual(liveData, {
+          ok: true,
+          counts: { boring: 1, great: 0, amazing: 0 },
+          total: 1,
+          score: 0,
+          userVote: "boring",
+        });
+        const fakeTitleRow = db.prepare("SELECT slug FROM titles WHERE slug = ?").get("live-177709");
+        assert.equal(fakeTitleRow, undefined, "live vote must not insert a fake titles row");
+      } finally {
+        db.prepare("DELETE FROM users WHERE email IN (?, ?, ?)").run(v1.email, v2.email, v3.email);
+      }
+    });
+
+    // Batch B (Item 7): Watch-list statuses + public toggle + filtering
+    await test("Batch B Item 7: watchlist statuses, isPublic toggle, ?status= filter, validation, auth", async () => {
+      const unauthGet = await fetch(`${baseUrl}/api/watchlist`);
+      assert.equal(unauthGet.status, 401, "GET /api/watchlist requires auth");
+      const unauthPost = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "watching" }),
+      });
+      assert.equal(unauthPost.status, 401, "POST /api/watchlist/:slug requires auth");
+
+      const email = `wl-status-${Date.now()}@example.com`;
+      const reg = await postJson("/api/auth/register", {
+        email,
+        password: "password123",
+        name: "List Tester",
+      }, "198.51.100.125");
+      assert.equal(reg.status, 201);
+      const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+
+      try {
+        // Validation failures
+        const badPostStatus = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ status: "rewatching" }),
+        });
+        assert.equal(badPostStatus.status, 400, "invalid status in POST is rejected with 400");
+
+        const badIsPublic = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ status: "watching", isPublic: "yes" }),
+        });
+        assert.equal(badIsPublic.status, 400, "non-boolean isPublic is rejected with 400");
+
+        const badQueryStatus = await fetch(`${baseUrl}/api/watchlist?status=nope`, {
+          headers: { Cookie: cookie },
+        });
+        assert.equal(badQueryStatus.status, 400, "invalid ?status= filter is rejected with 400");
+
+        // Backward-compatible empty body -> default status='watching', isPublic=true
+        const defaultAdd = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+          method: "POST",
+          headers: { Cookie: cookie },
+        });
+        assert.equal(defaultAdd.status, 200);
+        const defaultData = await defaultAdd.json();
+        assert.equal(defaultData.ok, true);
+        assert.equal(defaultData.inWatchlist, true);
+        assert.deepEqual(defaultData.entry, {
+          slug: "kagerou-protocol",
+          status: "watching",
+          isPublic: true,
+        });
+
+        // Upsert to completed + private
+        const updateRes = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ status: "completed", isPublic: false }),
+        });
+        assert.equal(updateRes.status, 200);
+        assert.deepEqual((await updateRes.json()).entry, {
+          slug: "kagerou-protocol",
+          status: "completed",
+          isPublic: false,
+        });
+
+        // Add second title with plan_to_watch
+        const addSecond = await fetch(`${baseUrl}/api/watchlist/ronin-of-the-neon-ward`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ status: "plan_to_watch", isPublic: true }),
+        });
+        assert.equal(addSecond.status, 200);
+
+        // Unfiltered GET returns both with status and isPublic
+        const allRes = await (await fetch(`${baseUrl}/api/watchlist`, { headers: { Cookie: cookie } })).json();
+        assert.equal(allRes.items.length, 2);
+        const jjk = allRes.items.find((i) => i.slug === "kagerou-protocol");
+        const op = allRes.items.find((i) => i.slug === "ronin-of-the-neon-ward");
+        assert.equal(jjk.status, "completed");
+        assert.equal(jjk.isPublic, false);
+        assert.equal(op.status, "plan_to_watch");
+        assert.equal(op.isPublic, true);
+
+        // Filtered GET ?status=completed
+        const compRes = await (await fetch(`${baseUrl}/api/watchlist?status=completed`, {
+          headers: { Cookie: cookie },
+        })).json();
+        assert.equal(compRes.items.length, 1);
+        assert.equal(compRes.items[0].slug, "kagerou-protocol");
+
+        // Filtered GET ?status=dropped -> empty
+        const dropRes = await (await fetch(`${baseUrl}/api/watchlist?status=dropped`, {
+          headers: { Cookie: cookie },
+        })).json();
+        assert.equal(dropRes.items.length, 0);
+
+        // Detail endpoint exposes watchlistStatus & watchlistPublic
+        const detailState = await (await fetch(`${baseUrl}/api/titles/kagerou-protocol`, {
+          headers: { Cookie: cookie },
+        })).json();
+        assert.equal(detailState.userState.inWatchlist, true);
+        assert.equal(detailState.userState.watchlistStatus, "completed");
+        assert.equal(detailState.userState.watchlistPublic, false);
+
+        // DELETE remains intact
+        const delRes = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+          method: "DELETE",
+          headers: { Cookie: cookie },
+        });
+        assert.equal(delRes.status, 200);
+        assert.equal((await delRes.json()).inWatchlist, false);
+      } finally {
+        db.prepare("DELETE FROM users WHERE email = ?").run(email);
+      }
+    });
+
+    // Batch B UI & asset version checks
+    await test("Batch B UI: watch vote widget, detail watchlist popup, profile filters, no emojis, version bumps", async () => {
+      const watchHtml = readFileSync(fileURLToPath(new URL("../../ani-verse/watch.html", import.meta.url)), "utf8");
+      const detailHtml = readFileSync(fileURLToPath(new URL("../../ani-verse/detail.html", import.meta.url)), "utf8");
+      const profileHtml = readFileSync(fileURLToPath(new URL("../../ani-verse/profile.html", import.meta.url)), "utf8");
+      const css = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoro-aizen.css", import.meta.url)), "utf8");
+
+      assert.ok(watchHtml.includes('id="watch-vote-widget"'), "watch.html includes vote widget");
+      assert.ok(watchHtml.includes("No votes yet"), "watch.html zero state says No votes yet");
+      assert.ok(watchHtml.includes('href="/login"'), "watch.html vote prompt links to /login");
+      for (const opt of ["Boring", "Great", "Amazing"]) {
+        assert.ok(watchHtml.includes(opt), `watch.html vote widget includes ${opt}`);
+      }
+
+      assert.ok(detailHtml.includes('id="detail-watchlist-popup"'), "detail.html includes watchlist popup");
+      assert.ok(detailHtml.includes('id="detail-wl-public" checked'), "detail.html public toggle is ON by default");
+      for (const st of ["watching", "on_hold", "plan_to_watch", "dropped", "completed"]) {
+        assert.ok(detailHtml.includes(`data-status="${st}"`), `detail.html includes status ${st}`);
+        assert.ok(profileHtml.includes(`data-status="${st}"`), `profile.html includes filter ${st}`);
+      }
+      assert.ok(detailHtml.includes('id="detail-wl-remove"'), "detail.html includes remove button");
+      assert.ok(profileHtml.includes('id="profile-watchlist-filters"'), "profile.html includes watchlist filters");
+
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
+
+      assert.ok(watchHtml.includes("zoro-aizen.css?v=39"), "watch.html bumped CSS version");
+      assert.ok(watchHtml.includes("zoro-aizen.js?v=52"), "watch.html bumped JS version");
+      assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
+    });
+
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
   } finally {
     if (server) {

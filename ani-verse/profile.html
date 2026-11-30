@@ -7,11 +7,11 @@
   <title>My Profile | AniFlick</title>
   <meta name="description" content="Manage your AniFlick profile, continue watching, watchlist, watch history, and password.">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="preload" href="/css/zoro-aizen.css?v=38" as="style">
-  <link rel="preload" href="/js/zoro-aizen.js?v=51" as="script">
+  <link rel="preload" href="/css/zoro-aizen.css?v=39" as="style">
+  <link rel="preload" href="/js/zoro-aizen.js?v=52" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="/css/zoro-aizen.css?v=38">
+  <link rel="stylesheet" href="/css/zoro-aizen.css?v=39">
 </head>
 <body class="profile-page-body">
 
@@ -202,6 +202,14 @@
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
             <span>Watch List</span>
           </h2>
+          <div class="profile-wl-filters" id="profile-watchlist-filters" role="group" aria-label="Filter watch list by status">
+            <button type="button" class="wl-filter-pill is-active" data-status="" aria-pressed="true">All</button>
+            <button type="button" class="wl-filter-pill" data-status="watching" aria-pressed="false">Watching</button>
+            <button type="button" class="wl-filter-pill" data-status="on_hold" aria-pressed="false">On-Hold</button>
+            <button type="button" class="wl-filter-pill" data-status="plan_to_watch" aria-pressed="false">Plan to Watch</button>
+            <button type="button" class="wl-filter-pill" data-status="dropped" aria-pressed="false">Dropped</button>
+            <button type="button" class="wl-filter-pill" data-status="completed" aria-pressed="false">Completed</button>
+          </div>
           <div class="cards-grid-zoro" id="profile-watchlist-grid"></div>
           <p class="profile-empty-msg" id="profile-watchlist-empty" hidden>Your watchlist is empty. Browse anime and add titles to watch later.</p>
         </section>
@@ -253,6 +261,6 @@
     </div>
   </footer>
 
-  <script src="/js/zoro-aizen.js?v=51"></script>
+  <script src="/js/zoro-aizen.js?v=52"></script>
 </body>
 </html>
