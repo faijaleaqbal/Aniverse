@@ -436,6 +436,7 @@ async function runTests() {
       ["/genres", "Anime Genres - AniFlick (Zoro UI × Aizen Motion)"],
       ["/az-list", "A-Z Anime List - AniFlick (Zoro UI × Aizen Motion)"],
       ["/profile", "My Profile | AniFlick"],
+      ["/settings", "Settings | AniFlick"],
       ["/faq", "Frequently Asked Questions | AniFlick"],
       ["/privacy", "Privacy Policy | AniFlick"],
       ["/terms", "Terms of Service | AniFlick"],
@@ -5285,10 +5286,300 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(watchHtml.includes("zoro-aizen.css?v=39"), "watch.html bumped CSS version");
-      assert.ok(watchHtml.includes("zoro-aizen.js?v=53"), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|40)\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
+    });
+
+    // Batch C (Item 6): User settings API (GET/POST /api/settings)
+    await test("Batch C Item 6: GET/POST /api/settings (auth, defaults, partial upsert, validation)", async () => {
+      const unauthGet = await fetch(`${baseUrl}/api/settings`);
+      assert.equal(unauthGet.status, 401, "GET /api/settings requires auth");
+
+      const unauthPost = await fetch(`${baseUrl}/api/settings`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auto_next: 0 }),
+      });
+      assert.equal(unauthPost.status, 401, "POST /api/settings requires auth");
+
+      const email = `settings-${Date.now()}@example.com`;
+      const reg = await postJson("/api/auth/register", {
+        email,
+        password: "password123",
+        name: "SettingsUser",
+      }, "198.51.100.130");
+      assert.equal(reg.status, 201);
+      const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+
+      try {
+        // Initial GET returns defaults without requiring an existing row
+        const defRes = await fetch(`${baseUrl}/api/settings`, { headers: { Cookie: cookie } });
+        assert.equal(defRes.status, 200);
+        const defData = await defRes.json();
+        assert.equal(defData.ok, true);
+        assert.deepEqual(defData.settings, {
+          auto_next: 1,
+          auto_play: 1,
+          auto_skip_intro: 1,
+          enable_dub: 1,
+          play_original_audio: 0,
+          title_lang: "en",
+          public_watchlist: 1,
+          public_activities: 1,
+          public_friends: 1,
+          updated_at: null,
+        });
+
+        // Validation failures
+        const badToggle = await fetch(`${baseUrl}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ auto_next: 2 }),
+        });
+        assert.equal(badToggle.status, 400, "toggle outside 0/1 is rejected");
+
+        const badToggleType = await fetch(`${baseUrl}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ auto_play: "yes" }),
+        });
+        assert.equal(badToggleType.status, 400, "string toggle is rejected");
+
+        const badLang = await fetch(`${baseUrl}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ title_lang: "fr" }),
+        });
+        assert.equal(badLang.status, 400, "unsupported title_lang is rejected");
+
+        // Partial update 1
+        const p1 = await fetch(`${baseUrl}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ auto_next: 0, title_lang: "jp" }),
+        });
+        assert.equal(p1.status, 200);
+        const p1Data = await p1.json();
+        assert.equal(p1Data.ok, true);
+        assert.equal(p1Data.settings.auto_next, 0);
+        assert.equal(p1Data.settings.title_lang, "jp");
+        assert.equal(p1Data.settings.auto_play, 1);
+        assert.ok(p1Data.settings.updated_at, "updated_at is populated");
+
+        // Partial update 2 preserves earlier fields
+        const p2 = await fetch(`${baseUrl}/api/settings`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ play_original_audio: 1, public_friends: 0 }),
+        });
+        assert.equal(p2.status, 200);
+        const p2Data = await p2.json();
+        assert.equal(p2Data.settings.auto_next, 0, "earlier partial update preserved");
+        assert.equal(p2Data.settings.title_lang, "jp", "earlier title_lang preserved");
+        assert.equal(p2Data.settings.play_original_audio, 1);
+        assert.equal(p2Data.settings.public_friends, 0);
+
+        // Subsequent GET matches saved row
+        const afterGet = await (await fetch(`${baseUrl}/api/settings`, { headers: { Cookie: cookie } })).json();
+        assert.deepEqual(afterGet.settings, p2Data.settings);
+      } finally {
+        db.prepare("DELETE FROM users WHERE email = ?").run(email);
+      }
+    });
+
+    // Batch C (Item 8): Avatar tone picker endpoint
+    await test("Batch C Item 8: POST /api/auth/avatar (auth, validation, update & /api/auth/me sync)", async () => {
+      const unauth = await fetch(`${baseUrl}/api/auth/avatar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ avatarTone: 3 }),
+      });
+      assert.equal(unauth.status, 401, "POST /api/auth/avatar requires auth");
+
+      const email = `avatar-${Date.now()}@example.com`;
+      const reg = await postJson("/api/auth/register", {
+        email,
+        password: "password123",
+        name: "AvatarTester",
+      }, "198.51.100.131");
+      assert.equal(reg.status, 201);
+      const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+
+      try {
+        for (const badTone of [0, 7, -1, 2.5, "3", null]) {
+          const badRes = await fetch(`${baseUrl}/api/auth/avatar`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookie },
+            body: JSON.stringify({ avatarTone: badTone }),
+          });
+          assert.equal(badRes.status, 400, `avatarTone=${JSON.stringify(badTone)} must return 400`);
+        }
+
+        const okRes = await fetch(`${baseUrl}/api/auth/avatar`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ avatarTone: 5 }),
+        });
+        assert.equal(okRes.status, 200);
+        const okData = await okRes.json();
+        assert.equal(okData.ok, true);
+        assert.equal(okData.user.avatarTone, 5);
+
+        const meData = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } })).json();
+        assert.equal(meData.user.avatarTone, 5, "/api/auth/me reflects updated avatarTone");
+      } finally {
+        db.prepare("DELETE FROM users WHERE email = ?").run(email);
+      }
+    });
+
+    // Batch C (Item 9): Username change endpoint
+    await test("Batch C Item 9: POST /api/auth/username (auth, validation, case-insensitive conflict, rate limit)", async () => {
+      const unauth = await fetch(`${baseUrl}/api/auth/username`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "NewName1" }),
+      });
+      assert.equal(unauth.status, 401, "POST /api/auth/username requires auth");
+
+      const stamp = Date.now();
+      const email1 = `uname1-${stamp}@example.com`;
+      const email2 = `uname2-${stamp}@example.com`;
+      const reg1 = await postJson("/api/auth/register", {
+        email: email1,
+        password: "password123",
+        name: `Alpha_${stamp % 1000}`,
+      }, "198.51.100.132");
+      const reg2 = await postJson("/api/auth/register", {
+        email: email2,
+        password: "password123",
+        name: `Beta_${stamp % 1000}`,
+      }, "198.51.100.133");
+      assert.equal(reg1.status, 201);
+      assert.equal(reg2.status, 201);
+      const cookie1 = (reg1.headers.get("set-cookie") || "").split(";")[0];
+      const cookie2 = (reg2.headers.get("set-cookie") || "").split(";")[0];
+
+      try {
+        // Validation failures
+        for (const badName of ["", "ab", "a".repeat(21), "1startsWithDigit", "_underscore", "has space", "bad-dash"]) {
+          const badRes = await fetch(`${baseUrl}/api/auth/username`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookie1 },
+            body: JSON.stringify({ name: badName }),
+          });
+          assert.equal(badRes.status, 400, `username ${JSON.stringify(badName)} must return 400`);
+        }
+
+        // Case-insensitive conflict against user 2's name
+        const targetTaken = `beta_${stamp % 1000}`;
+        const conflictRes = await fetch(`${baseUrl}/api/auth/username`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie1 },
+          body: JSON.stringify({ name: targetTaken }),
+        });
+        assert.equal(conflictRes.status, 409, "taken username (case-insensitive) returns 409");
+        const conflictBody = await conflictRes.json();
+        assert.ok(conflictBody.error && conflictBody.error.message, "409 includes clear error message");
+
+        // Happy path rename
+        const newName = `Zoro_Ace_${stamp % 10000}`;
+        const okRes = await fetch(`${baseUrl}/api/auth/username`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie1 },
+          body: JSON.stringify({ name: newName }),
+        });
+        assert.equal(okRes.status, 200);
+        const okData = await okRes.json();
+        assert.equal(okData.ok, true);
+        assert.equal(okData.user.name, newName);
+
+        // Same user changing casing of their own name succeeds
+        const recaseRes = await fetch(`${baseUrl}/api/auth/username`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie1 },
+          body: JSON.stringify({ name: newName.toLowerCase() }),
+        });
+        assert.equal(recaseRes.status, 200, "changing casing of own username is allowed");
+        assert.equal((await recaseRes.json()).user.name, newName.toLowerCase());
+
+        const meData = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie1 } })).json();
+        assert.equal(meData.user.name, newName.toLowerCase());
+
+        // Rate limit trips after repeated attempts on user 2
+        let saw429 = false;
+        for (let i = 0; i < 12; i++) {
+          const r = await fetch(`${baseUrl}/api/auth/username`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Cookie: cookie2 },
+            body: JSON.stringify({ name: `BetaRun_${i}_${stamp % 1000}` }),
+          });
+          if (r.status === 429) {
+            saw429 = true;
+            break;
+          }
+        }
+        assert.ok(saw429, "POST /api/auth/username enforces rate limit");
+      } finally {
+        db.prepare("DELETE FROM users WHERE email IN (?, ?)").run(email1, email2);
+      }
+    });
+
+    // Batch C UI, settings page, navigation, avatar picker, username edit, version bumps
+    await test("Batch C UI: settings page, profile nav/avatar/username, no emojis, version bumps", async () => {
+      const settingsRes = await fetch(`${baseUrl}/settings`);
+      assert.equal(settingsRes.status, 200);
+      const settingsHtml = await settingsRes.text();
+      const settingsRedirect = await fetch(`${baseUrl}/settings.html`, { redirect: "manual" });
+      assert.equal(settingsRedirect.status, 301, "/settings.html 301-redirects to /settings");
+
+      const profileHtml = readFileSync(fileURLToPath(new URL("../../ani-verse/profile.html", import.meta.url)), "utf8");
+      const css = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoro-aizen.css", import.meta.url)), "utf8");
+      const js = readFileSync(fileURLToPath(new URL("../../ani-verse/js/zoro-aizen.js", import.meta.url)), "utf8");
+
+      // Settings page sections, controls, helper text, and zero emojis
+      for (const expected of [
+        "Playback",
+        "Auto Next",
+        "Auto Play",
+        "Auto Skip Intro",
+        "Enable DUB",
+        "Play Original Audio",
+        "When watching a dubbed anime, you will watch the original Japanese audio with English subtitles",
+        "Anime Titles",
+        "Language for anime name",
+        "English",
+        "Japanese",
+        "Privacy",
+        "Public Watch List",
+        "Public Activities",
+        "Public Friends",
+        'id="settings-save-btn"',
+      ]) {
+        assert.ok(settingsHtml.includes(expected), `settings.html includes ${expected}`);
+      }
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(settingsHtml), "settings.html has no emojis");
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
+
+      // Navigation & profile UI
+      assert.ok(profileHtml.includes('id="profile-tab-settings"') && profileHtml.includes('href="/settings"'), "profile.html tab bar links to /settings");
+      assert.ok(!profileHtml.includes("Friends"), "profile.html does not add a Friends tab");
+      assert.ok(profileHtml.includes('id="profile-avatar-edit-btn"') && profileHtml.includes('id="avatar-picker-modal"'), "profile.html includes avatar edit button and picker modal");
+      assert.ok(profileHtml.includes('id="profile-field-name"') && !profileHtml.includes('id="profile-field-name" type="text" readonly'), "profile username/name field is editable");
+      assert.ok(profileHtml.includes('id="profile-field-email" type="email" readonly'), "profile email stays read-only");
+      assert.ok(profileHtml.includes("3–20 letters, numbers or _ · must start with a letter · no spaces"), "profile.html shows username rule text");
+
+      // Shared JS/CSS integration & version bumps
+      assert.ok(js.includes('id="menu-item-settings"') && js.includes('href="/settings"'), "user dropdown includes Settings link");
+      assert.ok(js.includes("initSettingsPage") && js.includes("/api/settings") && js.includes("/api/auth/avatar") && js.includes("/api/auth/username"), "zoro-aizen.js wires Batch C endpoints");
+      assert.ok(js.includes("LS_TITLE_LANG_KEY") && js.includes("/login?next=/settings"), "zoro-aizen.js syncs aniflick-title-lang and auth-gates /settings");
+      for (let t = 1; t <= 6; t++) {
+        assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
+      }
+      assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
+      assert.ok(profileHtml.includes("zoro-aizen.css?v=40") && profileHtml.includes("zoro-aizen.js?v=54"), "profile.html bumped asset versions");
+      assert.ok(settingsHtml.includes("zoro-aizen.css?v=40") && settingsHtml.includes("zoro-aizen.js?v=54"), "settings.html uses bumped asset versions");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

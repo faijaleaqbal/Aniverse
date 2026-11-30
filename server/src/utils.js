@@ -135,9 +135,9 @@ export function userView(row) {
     id: row.id,
     email: row.email,
     name: row.name,
-    avatarTone: row.avatar_tone,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    avatarTone: row.avatar_tone ?? row.avatarTone ?? 1,
+    createdAt: row.created_at ?? row.createdAt,
+    updatedAt: row.updated_at ?? row.updatedAt,
   };
 }
 

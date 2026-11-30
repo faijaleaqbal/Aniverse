@@ -226,6 +226,22 @@ export function initSchema() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_votes_slug ON votes(title_slug);
+
+    /* User account preferences & privacy settings (Phase 1 Batch C). */
+    CREATE TABLE IF NOT EXISTS user_settings (
+      user_id INTEGER PRIMARY KEY,
+      auto_next INTEGER NOT NULL DEFAULT 1,
+      auto_play INTEGER NOT NULL DEFAULT 1,
+      auto_skip_intro INTEGER NOT NULL DEFAULT 1,
+      enable_dub INTEGER NOT NULL DEFAULT 1,
+      play_original_audio INTEGER NOT NULL DEFAULT 0,
+      title_lang TEXT NOT NULL DEFAULT 'en' CHECK (title_lang IN ('en','jp')),
+      public_watchlist INTEGER NOT NULL DEFAULT 1,
+      public_activities INTEGER NOT NULL DEFAULT 1,
+      public_friends INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    );
   `);
 
   try {

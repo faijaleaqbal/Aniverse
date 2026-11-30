@@ -63,6 +63,15 @@
       .replace(/'/g, "&#39;");
   }
 
+  function normalizeAvatarTone(tone) {
+    const n = Number(tone);
+    return Number.isInteger(n) && n >= 1 && n <= 6 ? n : 1;
+  }
+
+  function avatarToneClass(tone) {
+    return `avatar-tone-${normalizeAvatarTone(tone)}`;
+  }
+
   const LS_TITLE_LANG_KEY = "aniflick-title-lang";
   const CANONICAL_ORIGIN = "https://aniflick.duckdns.org";
   const titleLangListeners = new Set();
@@ -326,7 +335,9 @@
     const body = decodeHtml(c && c.content) || "";
 
     const avatar = document.createElement("div");
-    avatar.className = "user-comment-avatar";
+    avatar.className = c && c.avatar_tone != null
+      ? `user-comment-avatar ${avatarToneClass(c.avatar_tone)}`
+      : "user-comment-avatar";
     avatar.textContent = (name || "U").charAt(0).toUpperCase();
 
     const main = document.createElement("div");
@@ -1527,12 +1538,13 @@
 
     if (currentUser) {
       const initial = (currentUser.name || "U")[0].toUpperCase();
+      const toneCls = avatarToneClass(currentUser.avatarTone);
       const safeName = escapeHtml(currentUser.name || "User");
       const safeEmail = escapeHtml(currentUser.email || "");
 
       slot.innerHTML = `
         <button class="user-badge-btn" id="btn-user-profile" type="button" aria-haspopup="true" aria-expanded="false" aria-label="User Profile Menu">
-          <span class="user-avatar-circle">${initial}</span>
+          <span class="user-avatar-circle ${toneCls}">${initial}</span>
           <span>${safeName}</span>
           <span class="user-caret">▼</span>
         </button>
@@ -1553,6 +1565,12 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
             </span>
             <span>My List</span>
+          </a>
+          <a href="/settings" class="user-dropdown-item" id="menu-item-settings" role="menuitem">
+            <span class="user-dropdown-icon" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            </span>
+            <span>Settings</span>
           </a>
           <div class="user-dropdown-divider"></div>
           <button type="button" class="user-dropdown-item user-dropdown-logout" id="menu-item-logout" role="menuitem">
@@ -1600,6 +1618,13 @@
       const myListBtn = slot.querySelector("#menu-item-mylist");
       if (myListBtn) {
         myListBtn.addEventListener("click", () => {
+          closeMenu();
+        });
+      }
+
+      const settingsItem = slot.querySelector("#menu-item-settings");
+      if (settingsItem) {
+        settingsItem.addEventListener("click", () => {
           closeMenu();
         });
       }
@@ -7687,22 +7712,140 @@
       return;
     }
 
-    const user = authRes.data.user;
+    let activeUser = authRes.data.user;
     const stats = authRes.data.stats || {};
 
     const greetingNameEl = document.getElementById("profile-greeting-name");
     const avatarEl = document.getElementById("profile-avatar");
     const emailInput = document.getElementById("profile-field-email");
-    const usernameInput = document.getElementById("profile-field-username");
     const nameInput = document.getElementById("profile-field-name");
     const joinedInput = document.getElementById("profile-field-joined");
+    const avatarGrid = document.getElementById("avatar-picker-grid");
 
-    if (greetingNameEl) greetingNameEl.textContent = user.name || "Member";
-    if (avatarEl) avatarEl.textContent = (user.name || "U").charAt(0).toUpperCase();
-    if (emailInput) emailInput.value = user.email || "";
-    if (usernameInput) usernameInput.value = user.name || "";
-    if (nameInput) nameInput.value = user.name || "";
-    if (joinedInput) joinedInput.value = formatProfileDate(user.createdAt) || "-";
+    function renderProfileUser(u) {
+      activeUser = u;
+      const initial = (u.name || "U").charAt(0).toUpperCase();
+      const tone = normalizeAvatarTone(u.avatarTone);
+      if (greetingNameEl) greetingNameEl.textContent = u.name || "Member";
+      if (avatarEl) {
+        avatarEl.textContent = initial;
+        avatarEl.className = `profile-avatar ${avatarToneClass(tone)}`;
+      }
+      if (nameInput) nameInput.value = u.name || "";
+      if (avatarGrid) {
+        avatarGrid.querySelectorAll(".avatar-picker-option[data-tone]").forEach((opt) => {
+          const optTone = Number(opt.dataset.tone);
+          const isMatch = optTone === tone;
+          opt.classList.toggle("is-selected", isMatch);
+          opt.setAttribute("aria-pressed", isMatch ? "true" : "false");
+          const swatch = opt.querySelector(".avatar-picker-swatch");
+          if (swatch) swatch.textContent = initial;
+        });
+      }
+    }
+
+    renderProfileUser(activeUser);
+    if (emailInput) emailInput.value = activeUser.email || "";
+    if (joinedInput) joinedInput.value = formatProfileDate(activeUser.createdAt) || "-";
+
+    const nameForm = document.getElementById("profile-name-form");
+    const nameSaveBtn = document.getElementById("profile-name-save-btn");
+    const nameMsg = document.getElementById("profile-name-msg");
+
+    function showNameMsg(text, isError) {
+      if (!nameMsg) return;
+      nameMsg.textContent = text;
+      nameMsg.className = `profile-form-msg ${isError ? "is-error" : "is-success"}`;
+      nameMsg.hidden = false;
+    }
+
+    if (nameForm && nameInput) {
+      nameForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (nameSaveBtn) nameSaveBtn.disabled = true;
+        if (nameMsg) nameMsg.hidden = true;
+        const res = await api("/api/auth/username", {
+          method: "POST",
+          body: { name: nameInput.value },
+        });
+        if (nameSaveBtn) nameSaveBtn.disabled = false;
+
+        if (res.ok && res.data && res.data.ok && res.data.user) {
+          currentUser = res.data.user;
+          renderProfileUser(res.data.user);
+          updateHeaderUser();
+          showNameMsg("Username updated.", false);
+          showToast("Username updated.");
+        } else {
+          const errMsg =
+            (res.data && res.data.error && res.data.error.message) ||
+            "Could not update username. Please try again.";
+          showNameMsg(errMsg, true);
+        }
+      });
+    }
+
+    const avatarEditBtn = document.getElementById("profile-avatar-edit-btn");
+    const avatarModal = document.getElementById("avatar-picker-modal");
+    const avatarCloseBtn = document.getElementById("avatar-picker-close");
+    const avatarMsg = document.getElementById("avatar-picker-msg");
+
+    function closeAvatarModal() {
+      if (!avatarModal) return;
+      avatarModal.hidden = true;
+    }
+
+    function openAvatarModal() {
+      if (!avatarModal) return;
+      renderProfileUser(activeUser);
+      if (avatarMsg) avatarMsg.hidden = true;
+      avatarModal.hidden = false;
+    }
+
+    if (avatarEditBtn && avatarModal) {
+      avatarEditBtn.addEventListener("click", openAvatarModal);
+      if (avatarCloseBtn) {
+        avatarCloseBtn.addEventListener("click", closeAvatarModal);
+      }
+      avatarModal.addEventListener("click", (e) => {
+        if (e.target === avatarModal) closeAvatarModal();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !avatarModal.hidden) {
+          closeAvatarModal();
+        }
+      });
+    }
+
+    if (avatarGrid) {
+      const optionBtns = Array.from(avatarGrid.querySelectorAll(".avatar-picker-option[data-tone]"));
+      optionBtns.forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const tone = Number(btn.dataset.tone);
+          optionBtns.forEach((b) => { b.disabled = true; });
+          if (avatarMsg) avatarMsg.hidden = true;
+          const res = await api("/api/auth/avatar", {
+            method: "POST",
+            body: { avatarTone: tone },
+          });
+          optionBtns.forEach((b) => { b.disabled = false; });
+
+          if (res.ok && res.data && res.data.ok && res.data.user) {
+            currentUser = res.data.user;
+            renderProfileUser(res.data.user);
+            updateHeaderUser();
+            closeAvatarModal();
+            showToast("Avatar updated.");
+          } else if (avatarMsg) {
+            avatarMsg.textContent =
+              (res.data && res.data.error && res.data.error.message) ||
+              "Could not update avatar. Please try again.";
+            avatarMsg.className = "profile-form-msg is-error";
+            avatarMsg.hidden = false;
+          }
+        });
+      });
+    }
 
     function setTabCount(tabKey, count) {
       const el = document.getElementById(`profile-tab-count-${tabKey}`);
@@ -8033,6 +8176,139 @@
     }
   }
 
+  async function initSettingsPage(authRes) {
+    const root = document.getElementById("settings-page-root");
+    if (!root) return;
+
+    const loadingEl = document.getElementById("settings-loading");
+    const shellEl = document.getElementById("settings-shell");
+
+    if (!authRes || authRes.status === 401 || !authRes.ok || !authRes.data || !authRes.data.user) {
+      window.location.replace("/login?next=/settings");
+      return;
+    }
+
+    const form = document.getElementById("settings-form");
+    const saveBtn = document.getElementById("settings-save-btn");
+    const msgEl = document.getElementById("settings-form-msg");
+    const toggleKeys = [
+      "auto_next",
+      "auto_play",
+      "auto_skip_intro",
+      "enable_dub",
+      "play_original_audio",
+      "public_watchlist",
+      "public_activities",
+      "public_friends",
+    ];
+    const radioEn = document.getElementById("setting-title_lang-en");
+    const radioJp = document.getElementById("setting-title_lang-jp");
+
+    function setRadioLang(lang) {
+      const next = lang === "jp" ? "jp" : "en";
+      if (radioEn) radioEn.checked = next === "en";
+      if (radioJp) radioJp.checked = next === "jp";
+    }
+
+    function showSettingsMsg(text, isError) {
+      if (!msgEl) return;
+      msgEl.textContent = text;
+      msgEl.className = `profile-form-msg ${isError ? "is-error" : "is-success"}`;
+      msgEl.hidden = false;
+    }
+
+    const res = await api("/api/settings");
+    const settings =
+      res.ok && res.data && res.data.settings
+        ? res.data.settings
+        : {
+            auto_next: 1,
+            auto_play: 1,
+            auto_skip_intro: 1,
+            enable_dub: 1,
+            play_original_audio: 0,
+            title_lang: "en",
+            public_watchlist: 1,
+            public_activities: 1,
+            public_friends: 1,
+          };
+
+    toggleKeys.forEach((key) => {
+      const el = document.getElementById(`setting-${key}`);
+      if (el) el.checked = Number(settings[key]) === 1;
+    });
+
+    let storedLang = null;
+    try {
+      const raw = localStorage.getItem(LS_TITLE_LANG_KEY);
+      if (raw === "en" || raw === "jp") storedLang = raw;
+    } catch {}
+    const initialLang = storedLang || (settings.title_lang === "jp" ? "jp" : "en");
+    setRadioLang(initialLang);
+    applyTitleLang(initialLang);
+
+    [radioEn, radioJp].forEach((radio) => {
+      if (!radio) return;
+      radio.addEventListener("change", () => {
+        if (radio.checked) {
+          applyTitleLang(radio.value === "jp" ? "jp" : "en");
+        }
+      });
+    });
+
+    titleLangListeners.add((nextLang) => {
+      setRadioLang(nextLang);
+    });
+
+    if (loadingEl) loadingEl.hidden = true;
+    if (shellEl) shellEl.hidden = false;
+    markContentReady();
+
+    window.addEventListener("zoro:auth", (e) => {
+      if (!e.detail) {
+        window.location.href = "/home";
+      }
+    });
+
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        if (saveBtn) saveBtn.disabled = true;
+        if (msgEl) msgEl.hidden = true;
+
+        const payload = {};
+        toggleKeys.forEach((key) => {
+          const el = document.getElementById(`setting-${key}`);
+          if (el) payload[key] = el.checked ? 1 : 0;
+        });
+        payload.title_lang = radioJp && radioJp.checked ? "jp" : "en";
+
+        const saveRes = await api("/api/settings", {
+          method: "POST",
+          body: payload,
+        });
+        if (saveBtn) saveBtn.disabled = false;
+
+        if (saveRes.ok && saveRes.data && saveRes.data.ok && saveRes.data.settings) {
+          const saved = saveRes.data.settings;
+          toggleKeys.forEach((key) => {
+            const el = document.getElementById(`setting-${key}`);
+            if (el) el.checked = Number(saved[key]) === 1;
+          });
+          setRadioLang(saved.title_lang);
+          applyTitleLang(saved.title_lang);
+          showSettingsMsg("Settings saved.", false);
+          showToast("Settings saved.");
+        } else {
+          const errMsg =
+            (saveRes.data && saveRes.data.error && saveRes.data.error.message) ||
+            "Could not save settings. Please try again.";
+          showSettingsMsg(errMsg, true);
+        }
+      });
+    }
+  }
+
   if (document.body) initAizenIntro();
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -8058,6 +8334,7 @@
     authReady.then((authRes) => {
       initContinueWatchingRail();
       initProfilePage(authRes);
+      initSettingsPage(authRes);
     });
 
     const hasDynamicContent = !!(
@@ -8067,7 +8344,8 @@
       document.getElementById("zoro-video-stage") ||
       document.getElementById("detail-stage") ||
       document.getElementById("az-grid") ||
-      document.getElementById("profile-page-root")
+      document.getElementById("profile-page-root") ||
+      document.getElementById("settings-page-root")
     );
     if (!hasDynamicContent) markContentReady();
 

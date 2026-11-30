@@ -152,6 +152,7 @@ const loginAccountLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowM
 const registerLimiter = createRateLimiter({ max: REGISTER_MAX_ATTEMPTS, windowMs: REGISTER_WINDOW_MS });
 const commentLimiter = createRateLimiter({ max: 1, windowMs: COMMENT_RATE_LIMIT_MS });
 const voteLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
+const usernameLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
 /* Forgot-password is limited per IP AND per email address (whichever trips
    first); the reset endpoint is limited per IP. */
 const forgotPasswordIpLimiter = createRateLimiter({ max: FORGOT_PASSWORD_MAX_ATTEMPTS, windowMs: FORGOT_PASSWORD_WINDOW_MS });
@@ -516,6 +517,61 @@ app.post("/api/auth/change-password", requireAuth, async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+app.post("/api/auth/avatar", requireAuth, (req, res) => {
+  const tone = req.body.avatarTone;
+  if (typeof tone !== "number" || !Number.isInteger(tone) || tone < 1 || tone > 6) {
+    throw badRequest("Avatar tone must be an integer between 1 and 6.");
+  }
+  const now = nowIso();
+  db.prepare("UPDATE users SET avatar_tone = ?, updated_at = ? WHERE id = ?").run(
+    tone,
+    now,
+    req.user.id
+  );
+  const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+  res.json({ ok: true, user: userView(updated) });
+});
+
+app.post("/api/auth/username", requireAuth, (req, res) => {
+  const rl = usernameLimiter.check(`user:${req.user.id}`);
+  if (!rl.allowed) {
+    throw tooManyRequests(
+      "Too many username change attempts. Please wait a few minutes and try again.",
+      Math.ceil(rl.retryAfterMs / 1000)
+    );
+  }
+
+  const rawName = typeof req.body.name === "string" ? req.body.name : "";
+  if (!rawName) {
+    throw badRequest("Username is required.");
+  }
+  if (rawName.length < 3 || rawName.length > 20) {
+    throw badRequest("Username must be between 3 and 20 characters.");
+  }
+  if (!/^[A-Za-z]/.test(rawName)) {
+    throw badRequest("Username must start with a letter.");
+  }
+  if (!/^[A-Za-z][A-Za-z0-9_]{2,19}$/.test(rawName)) {
+    throw badRequest("Username may only contain letters, numbers, and underscores (no spaces).");
+  }
+
+  const taken = db
+    .prepare("SELECT id FROM users WHERE LOWER(name) = LOWER(?) AND id != ?")
+    .get(rawName, req.user.id);
+  if (taken) {
+    throw conflict("USERNAME_TAKEN", "That username is already taken.");
+  }
+
+  const now = nowIso();
+  db.prepare("UPDATE users SET name = ?, updated_at = ? WHERE id = ?").run(
+    rawName,
+    now,
+    req.user.id
+  );
+  const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
+  res.json({ ok: true, user: userView(updated) });
 });
 
 /* ==========================================================================
@@ -2023,6 +2079,115 @@ app.post("/api/votes/:slug", requireAuth, (req, res) => {
 });
 
 /* ==========================================================================
+   USER SETTINGS ROUTES
+   ========================================================================== */
+
+const DEFAULT_USER_SETTINGS = {
+  auto_next: 1,
+  auto_play: 1,
+  auto_skip_intro: 1,
+  enable_dub: 1,
+  play_original_audio: 0,
+  title_lang: "en",
+  public_watchlist: 1,
+  public_activities: 1,
+  public_friends: 1,
+};
+
+const SETTING_TOGGLE_KEYS = [
+  "auto_next",
+  "auto_play",
+  "auto_skip_intro",
+  "enable_dub",
+  "play_original_audio",
+  "public_watchlist",
+  "public_activities",
+  "public_friends",
+];
+
+function userSettingsView(row) {
+  if (!row) {
+    return { ...DEFAULT_USER_SETTINGS, updated_at: null };
+  }
+  return {
+    auto_next: Number(row.auto_next),
+    auto_play: Number(row.auto_play),
+    auto_skip_intro: Number(row.auto_skip_intro),
+    enable_dub: Number(row.enable_dub),
+    play_original_audio: Number(row.play_original_audio),
+    title_lang: row.title_lang === "jp" ? "jp" : "en",
+    public_watchlist: Number(row.public_watchlist),
+    public_activities: Number(row.public_activities),
+    public_friends: Number(row.public_friends),
+    updated_at: row.updated_at || null,
+  };
+}
+
+app.get("/api/settings", requireAuth, (req, res) => {
+  const row = db.prepare("SELECT * FROM user_settings WHERE user_id = ?").get(req.user.id);
+  res.json({ ok: true, settings: userSettingsView(row) });
+});
+
+app.post("/api/settings", requireAuth, (req, res) => {
+  const existing = db.prepare("SELECT * FROM user_settings WHERE user_id = ?").get(req.user.id);
+  const next = userSettingsView(existing);
+
+  for (const key of SETTING_TOGGLE_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(req.body, key) && req.body[key] !== undefined) {
+      const val = req.body[key];
+      if (val !== 0 && val !== 1) {
+        throw badRequest(`${key} must be 0 or 1.`);
+      }
+      next[key] = val;
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(req.body, "title_lang") && req.body.title_lang !== undefined) {
+    const lang = req.body.title_lang;
+    if (lang !== "en" && lang !== "jp") {
+      throw badRequest("title_lang must be 'en' or 'jp'.");
+    }
+    next.title_lang = lang;
+  }
+
+  const now = nowIso();
+  db.prepare(`
+    INSERT INTO user_settings (
+      user_id, auto_next, auto_play, auto_skip_intro, enable_dub,
+      play_original_audio, title_lang, public_watchlist, public_activities,
+      public_friends, updated_at
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET
+      auto_next = excluded.auto_next,
+      auto_play = excluded.auto_play,
+      auto_skip_intro = excluded.auto_skip_intro,
+      enable_dub = excluded.enable_dub,
+      play_original_audio = excluded.play_original_audio,
+      title_lang = excluded.title_lang,
+      public_watchlist = excluded.public_watchlist,
+      public_activities = excluded.public_activities,
+      public_friends = excluded.public_friends,
+      updated_at = excluded.updated_at
+  `).run(
+    req.user.id,
+    next.auto_next,
+    next.auto_play,
+    next.auto_skip_intro,
+    next.enable_dub,
+    next.play_original_audio,
+    next.title_lang,
+    next.public_watchlist,
+    next.public_activities,
+    next.public_friends,
+    now
+  );
+
+  const saved = db.prepare("SELECT * FROM user_settings WHERE user_id = ?").get(req.user.id);
+  res.json({ ok: true, settings: userSettingsView(saved) });
+});
+
+/* ==========================================================================
    HEALTH ROUTE
    ========================================================================== */
 
@@ -2140,6 +2305,7 @@ const NAMED_PAGES = {
   genres: "genres.html",
   "az-list": "az-list.html",
   profile: "profile.html",
+  settings: "settings.html",
   faq: "faq.html",
   privacy: "privacy.html",
   terms: "terms.html",

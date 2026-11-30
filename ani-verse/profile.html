@@ -7,11 +7,11 @@
   <title>My Profile | AniFlick</title>
   <meta name="description" content="Manage your AniFlick profile, continue watching, watchlist, watch history, and password.">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="preload" href="/css/zoro-aizen.css?v=39" as="style">
-  <link rel="preload" href="/js/zoro-aizen.js?v=53" as="script">
+  <link rel="preload" href="/css/zoro-aizen.css?v=40" as="style">
+  <link rel="preload" href="/js/zoro-aizen.js?v=54" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="/css/zoro-aizen.css?v=39">
+  <link rel="stylesheet" href="/css/zoro-aizen.css?v=40">
 </head>
 <body class="profile-page-body">
 
@@ -107,6 +107,10 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
               <span>History <span class="profile-tab-count" id="profile-tab-count-history"></span></span>
             </button>
+            <a href="/settings" class="profile-tab-btn" id="profile-tab-settings">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Settings</span>
+            </a>
           </nav>
         </div>
       </div>
@@ -129,16 +133,15 @@
                     <p class="profile-field-note">Email cannot be changed here.</p>
                   </div>
 
-                  <div class="profile-field">
-                    <label for="profile-field-username">USERNAME</label>
-                    <input id="profile-field-username" type="text" readonly aria-readonly="true" value="">
-                  </div>
-
-                  <div class="profile-field">
-                    <label for="profile-field-name">YOUR NAME</label>
-                    <input id="profile-field-name" type="text" readonly aria-readonly="true" value="">
-                    <p class="profile-field-note">Changing your username or display name is not available yet.</p>
-                  </div>
+                  <form class="profile-field" id="profile-name-form" novalidate>
+                    <label for="profile-field-name">USERNAME</label>
+                    <div class="profile-inline-edit-row">
+                      <input id="profile-field-name" name="name" type="text" minlength="3" maxlength="20" autocomplete="username" value="">
+                      <button type="submit" class="btn-zoro-primary profile-inline-save-btn" id="profile-name-save-btn">Save</button>
+                    </div>
+                    <p class="profile-field-note">3–20 letters, numbers or _ · must start with a letter · no spaces</p>
+                    <div class="profile-form-msg" id="profile-name-msg" role="status" aria-live="polite" hidden></div>
+                  </form>
 
                   <div class="profile-field">
                     <label for="profile-field-joined">JOINED</label>
@@ -175,7 +178,12 @@
                 </div>
 
                 <div class="profile-card-avatar-col">
-                  <div class="profile-avatar" id="profile-avatar" aria-hidden="true">U</div>
+                  <button type="button" class="profile-avatar-edit-btn" id="profile-avatar-edit-btn" aria-label="Change avatar" title="Change avatar">
+                    <span class="profile-avatar avatar-tone-1" id="profile-avatar" aria-hidden="true">U</span>
+                    <span class="profile-avatar-badge" aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -225,6 +233,36 @@
         </section>
       </div>
     </div>
+
+    <!-- Choose Avatar Modal -->
+    <div class="avatar-modal-backdrop" id="avatar-picker-modal" role="dialog" aria-modal="true" aria-labelledby="avatar-picker-title" hidden>
+      <div class="avatar-modal-card">
+        <button type="button" class="modal-close-cross" id="avatar-picker-close" aria-label="Close avatar picker">&times;</button>
+        <h2 class="avatar-picker-title" id="avatar-picker-title">Choose Avatar</h2>
+        <p class="avatar-picker-subtitle">Select a color tone for your avatar.</p>
+        <div class="profile-form-msg" id="avatar-picker-msg" role="status" aria-live="polite" hidden></div>
+        <div class="avatar-picker-grid" id="avatar-picker-grid" role="group" aria-label="Avatar presets">
+          <button type="button" class="avatar-picker-option" data-tone="1" aria-label="Avatar tone 1" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-1">U</span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="2" aria-label="Avatar tone 2" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-2">U</span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="3" aria-label="Avatar tone 3" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-3">U</span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="4" aria-label="Avatar tone 4" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-4">U</span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="5" aria-label="Avatar tone 5" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-5">U</span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="6" aria-label="Avatar tone 6" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-6">U</span>
+          </button>
+        </div>
+      </div>
+    </div>
   </main>
 
   <!-- Zoro Footer with Aizen Cyber Accents -->
@@ -261,6 +299,6 @@
     </div>
   </footer>
 
-  <script src="/js/zoro-aizen.js?v=53"></script>
+  <script src="/js/zoro-aizen.js?v=54"></script>
 </body>
 </html>
