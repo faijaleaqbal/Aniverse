@@ -93,7 +93,8 @@ export const MEDIA_FIELDS = `
   description(asHtml: false)
   episodes duration format status type
   startDate { year month day }
-  genres averageScore seasonYear popularity
+  endDate { year month day }
+  genres averageScore seasonYear popularity favourites
   nextAiringEpisode { episode airingAt }
   externalLinks { id url site type }
 `;
@@ -271,9 +272,12 @@ export function mediaView(media) {
     status: media.status || null,
     year: (media.startDate && media.startDate.year) || media.seasonYear || null,
     seasonYear: media.seasonYear || null,
+    startDate: media.startDate || null,
+    endDate: media.endDate || null,
     genres,
     score: media.averageScore != null ? Number(media.averageScore) : null,
     popularity: media.popularity != null ? Number(media.popularity) : null,
+    favourites: media.favourites != null ? Number(media.favourites) : null,
     nextAiringEpisode: media.nextAiringEpisode || null,
     is18plus: genres.includes("Ecchi"),
     ...resolveTmdbInfo({
@@ -290,7 +294,6 @@ export function mediaView(media) {
    MEDIA_FIELDS so a grid page never pays for them. */
 export const LIVE_DETAIL_FIELDS = `
   ${MEDIA_FIELDS}
-  endDate { year month day }
   season
   studios { nodes { name isAnimationStudio } }
   characters(perPage: 12, sort: [ROLE, RELEVANCE]) {
@@ -998,6 +1001,7 @@ export const BROWSE_SORTS = {
   episodes: "EPISODES_DESC",
   updated: "UPDATED_ON_DESC",
   favourites: "FAVOURITES_DESC",
+  completed: "END_DATE_DESC",
 };
 
 /* AniList genre names are case-sensitive (genre_in: ["Action"]). The site

@@ -23,8 +23,9 @@
     ["episodes", "Most Episodes"],
     ["updated", "Recently Updated"],
     ["favourites", "Most Favourited"],
+    ["completed", "Latest Completed"],
   ]);
-  if (el && ["trending", "popular", "top", "newest", "az", "name", "episodes", "updated", "favourites"].indexOf(s) >= 0) {
+  if (el && ["trending", "popular", "top", "newest", "az", "name", "episodes", "updated", "favourites", "completed"].indexOf(s) >= 0) {
     el.value = s;
   } else if (el && !s && (genreParam || viewParam === "subbed" || viewParam === "top-airing" || viewParam === "top-upcoming")) {
     el.value = "popular";

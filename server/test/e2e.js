@@ -5287,7 +5287,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5578,8 +5578,102 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(profileHtml.includes("zoro-aizen.css?v=40") && profileHtml.includes("zoro-aizen.js?v=54"), "profile.html bumped asset versions");
-      assert.ok(settingsHtml.includes("zoro-aizen.css?v=40") && settingsHtml.includes("zoro-aizen.js?v=54"), "settings.html uses bumped asset versions");
+      assert.ok(profileHtml.includes("zoro-aizen.css?v=40") && /zoro-aizen\.js\?v=(?:54|55)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(settingsHtml.includes("zoro-aizen.css?v=40") && /zoro-aizen\.js\?v=(?:54|55)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+    });
+
+    // Batch D (Item 4): Homepage rails + AniList sort/field support
+    await test("Batch D Item 4: /api/browse supports favourites & completed sorts and maps favourites/dates", async () => {
+      const { BROWSE_SORTS } = await import("../src/anilist.js");
+      assert.equal(BROWSE_SORTS.favourites, "FAVOURITES_DESC");
+      assert.equal(BROWSE_SORTS.completed, "END_DATE_DESC");
+
+      mockAniList({
+        mediaList: [
+          fakeMedia({
+            id: 980001,
+            idMal: 980001,
+            favourites: 12345,
+            startDate: { year: 2022, month: 4, day: 9 },
+            endDate: { year: 2022, month: 6, day: 25 },
+            status: "FINISHED",
+          }),
+        ],
+      });
+
+      const favRes = await fetch(`${baseUrl}/api/browse?sort=favourites&page=1`);
+      assert.equal(favRes.status, 200);
+      const favData = await favRes.json();
+      assert.equal(favData.results[0].favourites, 12345);
+      assert.deepEqual(favData.results[0].startDate, { year: 2022, month: 4, day: 9 });
+      assert.deepEqual(favData.results[0].endDate, { year: 2022, month: 6, day: 25 });
+      assert.ok(anilistRequests[0].query.includes("sort: FAVOURITES_DESC"), "favourites sort hits FAVOURITES_DESC");
+      assert.ok(anilistRequests[0].query.includes("favourites"), "browse query fetches favourites");
+      assert.ok(anilistRequests[0].query.includes("endDate"), "browse query fetches endDate");
+
+      const compRes = await fetch(`${baseUrl}/api/browse?sort=completed&status=FINISHED&page=1`);
+      assert.equal(compRes.status, 200);
+      assert.ok(anilistRequests[1].query.includes("sort: END_DATE_DESC"), "completed sort hits END_DATE_DESC");
+      assert.deepEqual(anilistRequests[1].variables.status, ["FINISHED"]);
+      resetAniListMock();
+    });
+
+    await test("Batch D Item 4 & 10 UI: homepage rails, detail meta enrichment, no emojis, JS version bump", async () => {
+      const { liveAiredDisplay } = evalZoroBlock("LIVE_DETAIL_LOGIC", ["liveAiredDisplay"]);
+      assert.equal(
+        liveAiredDisplay({ startDate: { year: 2002, month: 10, day: 3 }, endDate: { year: 2007, month: 2, day: 8 } }),
+        "Oct 3, 2002 – Feb 8, 2007"
+      );
+      assert.equal(
+        liveAiredDisplay({ startDate: { year: 2026, month: 4, day: null }, status: "NOT_YET_RELEASED" }),
+        "Apr 2026"
+      );
+      assert.equal(
+        liveAiredDisplay({ startDate: { year: 2026, month: null, day: null }, status: "NOT_YET_RELEASED" }),
+        "2026"
+      );
+      assert.equal(
+        liveAiredDisplay({ startDate: null, endDate: null, status: "NOT_YET_RELEASED" }),
+        "TBA"
+      );
+
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const homeHtml = readFileSync(`${pagesDir}/home.html`, "utf8");
+      const detailHtml = readFileSync(`${pagesDir}/detail.html`, "utf8");
+      const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+
+      for (const id of [
+        "live-latest-episodes-grid",
+        "live-most-favorite-grid",
+        "live-latest-completed-grid",
+      ]) {
+        assert.ok(homeHtml.includes(`id="${id}"`), `home.html includes #${id}`);
+      }
+      assert.ok(homeHtml.includes("Most <span class=\"accent\">Favorite</span>"), "home.html has Most Favorite heading");
+      assert.ok(homeHtml.includes("Latest <span class=\"accent\">Completed</span>"), "home.html has Latest Completed heading");
+      assert.ok(!homeHtml.includes("Today"), "Top 10 keeps honest sort tabs without fake Today/Week/Month tabs");
+
+      // New homepage sections have no emojis
+      const newHomeSnippet = homeHtml.slice(homeHtml.indexOf('id="live-most-favorite-section"'));
+      assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(newHomeSnippet), "new home.html rail sections contain no emojis");
+
+      assert.ok(js.includes("/api/browse?sort=favourites&page=1"), "initLiveRails wires Most Favorite rail");
+      assert.ok(js.includes("/api/browse?sort=completed&status=FINISHED&page=1"), "initLiveRails wires Latest Completed rail");
+      assert.ok(js.includes("<strong>Japanese:</strong>") && js.includes("liveAiredDisplay(t)"), "detail meta displays nativeTitle and aired range");
+      assert.ok(!js.includes("<strong>Producers:</strong>"), "detail meta does not fabricate Producers");
+      assert.ok(!js.includes("<strong>MAL Score:</strong>"), "detail meta does not fabricate MAL score");
+
+      // Every HTML page referencing zoro-aizen.js is bumped to v=55
+      for (const file of [
+        "home.html", "detail.html", "browse.html", "watch.html", "schedule.html",
+        "genres.html", "az-list.html", "profile.html", "settings.html",
+        "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
+      ]) {
+        const html = readFileSync(`${pagesDir}/${file}`, "utf8");
+        assert.ok(html.includes("zoro-aizen.js?v=55"), `${file} bumped zoro-aizen.js to v=55`);
+        assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
+      }
+      assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

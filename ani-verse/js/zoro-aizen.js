@@ -572,6 +572,7 @@
     episodes: "Most Episodes",
     updated: "Recently Updated",
     favourites: "Most Favourited",
+    completed: "Latest Completed",
   };
 
   const BROWSE_TAGS = [
@@ -3302,6 +3303,21 @@
     return `– ${fmt(e)}, ${e.y}`;
   }
 
+  function liveAiredDisplay(t) {
+    if (!t) return "TBA";
+    const range = liveAiredRange(t.startDate, t.endDate);
+    if (range) return range;
+    const s = t.startDate;
+    if (s && Number.isFinite(Number(s.year))) {
+      const y = Number(s.year);
+      const m = Number(s.month);
+      if (Number.isFinite(m) && m >= 1 && m <= 12) return `${MONTH_SHORT[m - 1]} ${y}`;
+      return String(y);
+    }
+    if (t.status === "NOT_YET_RELEASED") return "TBA";
+    return t.year ? String(t.year) : "TBA";
+  }
+
   function liveSeasonLabel(season) {
     const map = { WINTER: "Winter", SPRING: "Spring", SUMMER: "Summer", FALL: "Fall" };
     return map[String(season || "").toUpperCase()] || null;
@@ -3574,6 +3590,8 @@
       
       { id: "live-new-on-grid", path: "/api/browse?sort=newest&page=1", mode: "browse" },
       { id: "live-latest-episodes-grid", path: "/api/airing?page=1", mode: "airing" },
+      { id: "live-most-favorite-grid", path: "/api/browse?sort=favourites&page=1", mode: "browse" },
+      { id: "live-latest-completed-grid", path: "/api/browse?sort=completed&status=FINISHED&page=1", mode: "browse" },
     ];
 
     async function loadRail(rail) {
@@ -6825,11 +6843,12 @@
 
     const meta = document.getElementById("detail-meta");
     if (meta) {
-      const aired = liveAiredRange(t.startDate, t.endDate);
+      const aired = liveAiredDisplay(t);
       const season = liveSeasonLabel(t.season);
       meta.innerHTML = `
+        ${t.nativeTitle ? `<span><strong>Japanese:</strong> ${escapeHtml(t.nativeTitle)}</span>` : ""}
         <span><strong>Year:</strong> ${t.year || (t.status === "NOT_YET_RELEASED" ? "TBA" : "—")}</span>
-        <span><strong>Aired:</strong> ${escapeHtml(aired || "—")}</span>
+        <span><strong>Aired:</strong> ${escapeHtml(aired)}</span>
         ${season ? `<span><strong>Season:</strong> ${escapeHtml(season)}</span>` : ""}
         <span><strong>Status:</strong> ${escapeHtml(liveStatusLabel(t))}</span>
         <span><strong>Episodes:</strong> ${t.episodes != null ? t.episodes : (airedCount || "—")}</span>
@@ -7167,6 +7186,7 @@
     const meta = document.getElementById("detail-meta");
     if (meta) {
       meta.innerHTML = `
+        ${t.nativeTitle ? `<span><strong>Japanese:</strong> ${escapeHtml(t.nativeTitle)}</span>` : ""}
         <span><strong>Year:</strong> ${t.year || (t.status === "NOT_YET_RELEASED" ? "TBA" : "—")}</span>
         <span><strong>Status:</strong> ${statusLabel(t.status)}</span>
         <span><strong>Episodes:</strong> ${epCount}</span>
