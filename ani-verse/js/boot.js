@@ -24,4 +24,11 @@
   } catch (e) {
     document.documentElement.setAttribute("data-theme", "dark");
   }
+
+  try {
+    var lang = localStorage.getItem("aniflick-title-lang");
+    document.documentElement.setAttribute("data-title-lang", lang === "jp" ? "jp" : "en");
+  } catch (e) {
+    document.documentElement.setAttribute("data-title-lang", "en");
+  }
 })();

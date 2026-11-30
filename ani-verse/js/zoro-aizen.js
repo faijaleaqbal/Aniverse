@@ -63,6 +63,235 @@
       .replace(/'/g, "&#39;");
   }
 
+  const LS_TITLE_LANG_KEY = "aniflick-title-lang";
+  const CANONICAL_ORIGIN = "https://aniflick.duckdns.org";
+  const titleLangListeners = new Set();
+
+  function getTitleLang() {
+    try {
+      const stored = localStorage.getItem(LS_TITLE_LANG_KEY);
+      if (stored === "jp" || stored === "en") return stored;
+    } catch {}
+    const attr =
+      document.documentElement && typeof document.documentElement.getAttribute === "function"
+        ? document.documentElement.getAttribute("data-title-lang")
+        : null;
+    return attr === "jp" ? "jp" : "en";
+  }
+
+  function titleEnOf(t) {
+    if (!t || typeof t !== "object") return "";
+    return String(
+      t.englishTitle || t.name || t.realTitle || t.titleName || t.romajiTitle || t.nativeTitle || ""
+    ).trim();
+  }
+
+  function titleJpOf(t) {
+    if (!t || typeof t !== "object") return "";
+    return String(
+      t.romajiTitle || t.nativeTitle || t.name || t.englishTitle || t.titleName || ""
+    ).trim();
+  }
+
+  function displayTitleName(t, lang = getTitleLang()) {
+    if (!t || typeof t !== "object") return "";
+    return (lang === "jp" ? titleJpOf(t) : titleEnOf(t)) || "Unknown title";
+  }
+
+  function titleDataAttrs(t) {
+    const en = titleEnOf(t) || "Unknown title";
+    const jp = titleJpOf(t) || en;
+    return `data-title-en="${escapeHtml(en)}" data-title-jp="${escapeHtml(jp)}"`;
+  }
+
+  function setTitleDataAttributes(el, t) {
+    if (!el || !t || typeof t !== "object") return;
+    const en = titleEnOf(t) || "Unknown title";
+    const jp = titleJpOf(t) || en;
+    el.setAttribute("data-title-en", en);
+    el.setAttribute("data-title-jp", jp);
+  }
+
+  function syncTitleLangButtons(lang) {
+    const toggle = document.getElementById("title-lang-toggle");
+    if (!toggle || typeof toggle.querySelectorAll !== "function") return;
+    toggle.querySelectorAll(".title-lang-btn").forEach((btn) => {
+      const active = btn.dataset && btn.dataset.lang === lang;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  function applyTitleLang(lang) {
+    const next = lang === "jp" ? "jp" : "en";
+    try { localStorage.setItem(LS_TITLE_LANG_KEY, next); } catch {}
+    if (document.documentElement && typeof document.documentElement.setAttribute === "function") {
+      document.documentElement.setAttribute("data-title-lang", next);
+    }
+    syncTitleLangButtons(next);
+    document.querySelectorAll("[data-title-en][data-title-jp]").forEach((el) => {
+      const value = next === "jp" ? el.getAttribute("data-title-jp") : el.getAttribute("data-title-en");
+      if (!value) return;
+      if (el.hasAttribute("data-search-query")) {
+        el.innerHTML = highlightSearchMatch(value, el.getAttribute("data-search-query") || "");
+      } else {
+        el.textContent = value;
+      }
+      if (el.hasAttribute("title")) el.setAttribute("title", value);
+    });
+    titleLangListeners.forEach((fn) => {
+      try { fn(next); } catch {}
+    });
+    return next;
+  }
+
+  function initTitleLangToggle() {
+    const current = getTitleLang();
+    if (document.documentElement && typeof document.documentElement.setAttribute === "function") {
+      document.documentElement.setAttribute("data-title-lang", current);
+    }
+    const toggle = document.getElementById("title-lang-toggle");
+    if (!toggle) return;
+    syncTitleLangButtons(current);
+    if (toggle.dataset && toggle.dataset.bound === "true") return;
+    if (toggle.dataset) toggle.dataset.bound = "true";
+    toggle.querySelectorAll(".title-lang-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset && btn.dataset.lang === "jp" ? "jp" : "en";
+        if (target === getTitleLang()) return;
+        applyTitleLang(target);
+      });
+    });
+  }
+
+  async function goToRandomAnime() {
+    const res = await api("/api/titles?limit=50");
+    if (res.ok && res.data && Array.isArray(res.data.titles) && res.data.titles.length > 0) {
+      const rand = res.data.titles[Math.floor(Math.random() * res.data.titles.length)];
+      window.location.href = `/${watchHref(rand.slug, 1)}`;
+    }
+  }
+
+  const SHARE_ICONS = {
+    share:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>',
+    telegram:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9.78 18.65l.28-4.23 7.68-6.92c.34-.31-.07-.46-.52-.19L7.74 13.3 3.64 12c-.88-.25-.89-.86.2-1.3l15.97-6.16c.73-.33 1.43.18 1.15 1.3l-2.72 12.81c-.19.91-.74 1.13-1.5.71L12.6 16.3l-1.99 1.93c-.23.23-.42.42-.83.42z"/></svg>',
+    x:
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>',
+    facebook:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 12c0-5.523-4.477-10-10-10S2 6.477 2 12c0 4.991 3.657 9.128 8.438 9.878v-6.987h-2.54V12h2.54V9.797c0-2.506 1.492-3.89 3.777-3.89 1.094 0 2.238.195 2.238.195v2.46h-1.26c-1.243 0-1.63.771-1.63 1.562V12h2.773l-.443 2.89h-2.33v6.988C18.343 21.128 22 16.991 22 12z"/></svg>',
+    reddit:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5.8 11.33c.02.16.03.33.03.5 0 2.55-2.97 4.62-6.63 4.62s-6.63-2.07-6.63-4.62c0-.17.01-.34.04-.5a1.52 1.52 0 0 1-.61-1.22 1.53 1.53 0 0 1 2.61-1.08 7.5 7.5 0 0 1 4.13-1.31l.78-3.66a.33.33 0 0 1 .39-.25l2.58.55a1.08 1.08 0 0 1 2.02.45 1.08 1.08 0 0 1-1.08 1.08 1.08 1.08 0 0 1-1.05-.83l-2.31-.49-.7 3.29a7.44 7.44 0 0 1 4.07 1.31 1.53 1.53 0 0 1 2.61 1.08c0 .5-.24.94-.61 1.22zM9.25 13.5a1.05 1.05 0 1 0 0-2.1 1.05 1.05 0 0 0 0 2.1zm5.5 0a1.05 1.05 0 1 0 0-2.1 1.05 1.05 0 0 0 0 2.1zm-5.22 2.24a.36.36 0 0 0 0 .51c.7.7 1.75.95 2.47.95s1.77-.25 2.47-.95a.36.36 0 1 0-.51-.51c-.55.55-1.36.74-1.96.74s-1.41-.19-1.96-.74a.36.36 0 0 0-.51 0z"/></svg>',
+  };
+
+  async function copyTextToClipboard(text) {
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {}
+    }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
+      if (typeof ta.remove === "function") ta.remove();
+      else if (ta.parentNode) ta.parentNode.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function renderShareBar(container, { heading, subtext, url, text, title }) {
+    if (!container) return;
+    const shareUrl = String(url || CANONICAL_ORIGIN);
+    const shareText = String(text || "AniFlick");
+    const shareTitle = String(title || shareText);
+    const encUrl = encodeURIComponent(shareUrl);
+    const encText = encodeURIComponent(shareText);
+
+    const links = [
+      {
+        cls: "share-btn-telegram",
+        label: "Telegram",
+        icon: SHARE_ICONS.telegram,
+        href: `https://t.me/share/url?url=${encUrl}&text=${encText}`,
+      },
+      {
+        cls: "share-btn-x",
+        label: "X",
+        icon: SHARE_ICONS.x,
+        href: `https://twitter.com/intent/tweet?url=${encUrl}&text=${encText}`,
+      },
+      {
+        cls: "share-btn-facebook",
+        label: "Facebook",
+        icon: SHARE_ICONS.facebook,
+        href: `https://www.facebook.com/sharer/sharer.php?u=${encUrl}`,
+      },
+      {
+        cls: "share-btn-reddit",
+        label: "Reddit",
+        icon: SHARE_ICONS.reddit,
+        href: `https://www.reddit.com/submit?url=${encUrl}&title=${encText}`,
+      },
+    ];
+
+    container.innerHTML = `
+      <div class="share-bar-card">
+        <div class="share-bar-info">
+          <div class="share-bar-heading">${SHARE_ICONS.share}<span>${escapeHtml(heading)}</span></div>
+          <div class="share-bar-sub">${escapeHtml(subtext)}</div>
+        </div>
+        <div class="share-bar-actions">
+          ${links
+            .map(
+              (item) =>
+                `<a class="share-btn ${item.cls}" href="${escapeHtml(item.href)}" target="_blank" rel="noopener noreferrer" aria-label="Share on ${escapeHtml(item.label)}">${item.icon}<span>${escapeHtml(item.label)}</span></a>`
+            )
+            .join("")}
+          <button class="share-btn share-btn-native" type="button" aria-label="Share link">${SHARE_ICONS.share}<span>Share</span></button>
+        </div>
+      </div>
+    `;
+    container.hidden = false;
+
+    const nativeBtn = container.querySelector(".share-btn-native");
+    if (nativeBtn) {
+      nativeBtn.addEventListener("click", async () => {
+        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+          try {
+            await navigator.share({ title: shareTitle, text: shareText, url: shareUrl });
+            return;
+          } catch (err) {
+            if (err && err.name === "AbortError") return;
+          }
+        }
+        const copied = await copyTextToClipboard(shareUrl);
+        showToast(copied ? "Link copied to clipboard" : shareUrl, copied ? "✓" : "!");
+      });
+    }
+  }
+
+  function initHomeShareBar() {
+    const el = document.getElementById("home-share-bar");
+    if (!el) return;
+    renderShareBar(el, {
+      heading: "Share AniFlick",
+      subtext: "Share AniFlick with your friends",
+      url: CANONICAL_ORIGIN,
+      text: "Watch anime online free on AniFlick",
+      title: "AniFlick",
+    });
+  }
+
   /* __COMMENT_TEXT_LOGIC_START__ */
   
   function decodeHtml(value) {
@@ -584,12 +813,13 @@
     const href = isCatalog ? detailHref(o.slug) : liveDetailHref(o);
     const cover = coverOf(o);
     const typeLabel = isCatalog ? (o.kind || "Series") : liveFormatLabel(o);
+    const name = displayTitleName(o);
     
     const yearPart = o.year != null ? ` • <span>${escapeHtml(String(o.year))}</span>` : "";
     return `
       <div class="zoro-card" ${isCatalog ? `data-slug="${escapeHtml(o.slug)}"` : `data-anilist-id="${escapeHtml(o.anilistId)}"`}>
         <a class="zoro-card-poster" href="${href}">
-          <img src="${escapeHtml(cover)}" alt="${escapeHtml(o.name)}" loading="lazy" decoding="async" ${isCatalog ? "" : livePosterAttrs()}>
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" ${isCatalog ? "" : livePosterAttrs()}>
           <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
           ${multiAudioBadge(o)}
           <div class="zoro-poster-badges">
@@ -597,7 +827,7 @@
           </div>
         </a>
         <div class="zoro-card-info">
-          <a class="zoro-card-title" href="${href}">${escapeHtml(o.name)}</a>
+          <a class="zoro-card-title" href="${href}" ${titleDataAttrs(o)}>${escapeHtml(name)}</a>
           <div class="zoro-card-submeta"><span>${escapeHtml(typeLabel)}</span>${yearPart}</div>
         </div>
       </div>`;
@@ -642,10 +872,11 @@
     const cover = coverOf(t);
     const score = scoreLabel(t);
     const typeLabel = isCatalog ? (t.kind || "Series") : liveFormatLabel(t);
+    const name = displayTitleName(t);
     return `
-      <div class="zoro-card" data-anilist-id="${escapeHtml(t.anilistId)}" data-title="${escapeHtml(t.name)}">
+      <div class="zoro-card" data-anilist-id="${escapeHtml(t.anilistId)}" data-title="${escapeHtml(name)}">
         <a class="zoro-card-poster" href="${href}">
-          <img src="${escapeHtml(cover)}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async" ${livePosterAttrs()}>
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" ${livePosterAttrs()}>
           <div class="zoro-play-overlay">
             <div class="zoro-play-circle">▶</div>
           </div>
@@ -659,7 +890,7 @@
           </div>
         </a>
         <div class="zoro-card-info">
-          <a class="zoro-card-title" href="${href}" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</a>
+          <a class="zoro-card-title" href="${href}" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
           <div class="zoro-card-submeta">
             <span>${escapeHtml(typeLabel)}</span>${cardYearPart(t)}${score ? ` • <span class="text-zoro-lime">★ ${score}</span>` : ""}
           </div>
@@ -747,11 +978,12 @@
     metaBits.push(`<span>${escapeHtml(formatLabel)}</span>`);
     metaBits.push(`<span class="text-zoro-sub">${escapeHtml(epLabel)}</span>${multiAudioInlineBadge(t)}`);
     const meta = metaBits.join(" • ");
+    const name = displayTitleName(t);
     return `
       <a class="search-result-item" href="${href}" role="option" aria-selected="false">
-        <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" ${livePosterAttrs()}>
+        <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" ${livePosterAttrs()}>
         <div class="search-result-info">
-          <div class="search-result-title">${highlightSearchMatch(t.name, query)}${t && t.is18plus ? ' <span class="badge-mini-18">18+</span>' : ""}</div>
+          <div class="search-result-title"><span class="search-result-title-text" ${titleDataAttrs(t)} data-search-query="${escapeHtml(query)}">${highlightSearchMatch(name, query)}</span>${t && t.is18plus ? ' <span class="badge-mini-18">18+</span>' : ""}</div>
           <div class="search-result-meta">${meta}</div>
         </div>
       </a>`;
@@ -1017,8 +1249,7 @@
       if (drawerRandomBtn) {
         drawerRandomBtn.addEventListener("click", () => {
           setDrawer(false);
-          const headerRandom = document.getElementById("btn-random-anime");
-          if (headerRandom) headerRandom.click();
+          goToRandomAnime();
         });
       }
 
@@ -1717,13 +1948,14 @@
         const wHref = slug ? watchHref(slug, 1) : liveWatchHref(t, 1);
         const typeLabel = slug && t.kind ? t.kind : liveFormatLabel(t);
         const metaBits = [t.year, t.runtimeMin ? `${t.runtimeMin}m` : null].filter(Boolean).join(" • ");
+        const name = displayTitleName(t);
         return `
         <div class="spotlight-slide ${idx === 0 ? "is-active" : ""}" data-index="${idx}" data-poster="${bannerOf(t)}">
           <div class="spotlight-backdrop"></div>
           <div class="spotlight-overlay"></div>
           <div class="spotlight-content">
             <span class="spotlight-rank">🔥 #${idx + 1} Spotlight</span>
-            <h1 class="spotlight-title"><a class="spotlight-title-link" href="${dHref}">${escapeHtml(t.name)}</a></h1>
+            <h1 class="spotlight-title"><a class="spotlight-title-link" href="${dHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a></h1>
             <div class="spotlight-badges">
               ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
               ${t.dubCount > 0 ? `<span class="badge badge-dub">DUB ${t.dubCount}</span>` : ""}
@@ -1881,11 +2113,13 @@
 
     function renderColItems(container, items) {
       if (!container) return;
-      container.innerHTML = items.map((t) => `
+      container.innerHTML = items.map((t) => {
+        const name = displayTitleName(t);
+        return `
         <a class="col-item" href="${detailHref(t.slug)}">
-          <img class="col-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async" fetchpriority="low">
+          <img class="col-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" fetchpriority="low">
           <div class="col-item-details">
-            <div class="col-item-title" title="${escapeHtml(t.name)}">${escapeHtml(t.name)}</div>
+            <div class="col-item-title" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</div>
             <div class="col-item-meta">
               ${subBadge(t)}
               ${dubBadge(t)}
@@ -1893,7 +2127,8 @@
             </div>
           </div>
         </a>
-      `).join("");
+      `;
+      }).join("");
     }
 
     renderColItems(airingList, allTitles.slice(0, 5));
@@ -1984,21 +2219,24 @@
         rail.innerHTML = "";
         return;
       }
-      rail.innerHTML = res.data.results.slice(0, 10).map((t, i) => `
+      rail.innerHTML = res.data.results.slice(0, 10).map((t, i) => {
+        const name = displayTitleName(t);
+        return `
         <a class="trending-item" href="${liveDetailHref(t)}">
           <div class="trending-poster-wrap">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async" fetchpriority="low">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" fetchpriority="low">
             ${multiAudioBadge(t)}
             <div class="trending-rank-num">${(i + 1 < 10 ? "0" : "") + (i + 1)}</div>
             <div class="trending-info-overlay">
-              <div class="trending-anime-title">${escapeHtml(t.name)}</div>
+              <div class="trending-anime-title" ${titleDataAttrs(t)}>${escapeHtml(name)}</div>
               <div class="col-item-submeta trending-card-meta">
                 ${subCount(t) ? `<span class="text-zoro-sub">SUB ${subCount(t)}</span>` : ""}${t.year ? `<span>${escapeHtml(String(t.year))}</span>` : ""}
               </div>
             </div>
           </div>
         </a>
-      `).join("");
+      `;
+      }).join("");
       markContentReady();
     }
 
@@ -2248,10 +2486,11 @@
       grid.innerHTML = pageItems.map((t, i) => {
         
         const cardHref = isBrowse ? detailHref(t.slug) : watchHref(t.slug, t.episodes || 1);
+        const name = displayTitleName(t);
         return `
-        <div class="zoro-card" data-slug="${t.slug}" data-genres="${t.genres ? t.genres.join(" ") : ""}" data-title="${escapeHtml(t.name)}">
+        <div class="zoro-card" data-slug="${t.slug}" data-genres="${t.genres ? t.genres.join(" ") : ""}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${cardHref}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async" fetchpriority="${i < 6 ? "high" : "low"}">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async" fetchpriority="${i < 6 ? "high" : "low"}">
             <div class="zoro-play-overlay">
               <div class="zoro-play-circle">▶</div>
             </div>
@@ -2264,7 +2503,7 @@
             </div>
           </a>
           <div class="zoro-card-info">
-            <a class="zoro-card-title" href="${cardHref}">${escapeHtml(t.name)}</a>
+            <a class="zoro-card-title" href="${cardHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
             <div class="zoro-card-submeta">
               <span>${escapeHtml(t.kind)}</span> • <span>${t.runtimeMin}m</span>
             </div>
@@ -2691,10 +2930,12 @@
         grid.innerHTML = `<div class="zoro-empty-state"><h3 class="zoro-empty-state-title">Nothing to show</h3><p class="zoro-empty-state-msg">The catalog could not be reached right now. Please try again in a moment.</p></div>`;
         return;
       }
-      grid.innerHTML = titles.map((t, i) => `
-        <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(t.name)}">
+      grid.innerHTML = titles.map((t, i) => {
+        const name = displayTitleName(t);
+        return `
+        <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async">
             <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
             ${multiAudioBadge(t)}
             <div class="zoro-poster-badges">
@@ -2702,10 +2943,11 @@
             </div>
           </a>
           <div class="zoro-card-info">
-            <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
+            <a class="zoro-card-title" href="${detailHref(t.slug)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
             <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
           </div>
-        </div>`).join("");
+        </div>`;
+      }).join("");
       attachTooltipListeners();
       if (paginationWrap) {
         paginationWrap.hidden = true;
@@ -2834,10 +3076,12 @@
         const availableTotal = total;
         grid.innerHTML =
           (local.length
-            ? `<div class="live-result-group"><div class="live-result-group-title">On <span class="accent">AniFlick</span><span class="live-result-group-count">${local.length} curated</span></div><div class="cards-grid-zoro" id="live-local-grid">${local.map((t) => `
-              <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(t.name)}">
+            ? `<div class="live-result-group"><div class="live-result-group-title">On <span class="accent">AniFlick</span><span class="live-result-group-count">${local.length} curated</span></div><div class="cards-grid-zoro" id="live-local-grid">${local.map((t) => {
+              const name = displayTitleName(t);
+              return `
+              <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
                 <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-                  <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async">
+                  <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async">
                   <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
                   ${multiAudioBadge(t)}
                   <div class="zoro-poster-badges">
@@ -2845,10 +3089,11 @@
                   </div>
                 </a>
                 <div class="zoro-card-info">
-                  <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
+                  <a class="zoro-card-title" href="${detailHref(t.slug)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
                   <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
                 </div>
-              </div>`).join("")}</div></div>`
+              </div>`;
+            }).join("")}</div></div>`
             : "") +
           (filtered.length
             ? `<div class="live-result-group"><div class="live-result-group-title">More <span class="accent">results</span><span class="live-result-group-count">${filtered.length} of ${availableTotal}</span></div><div class="cards-grid-zoro">${filtered.map((t) => renderLiveCard(t)).join("")}</div></div>`
@@ -3183,10 +3428,12 @@
         grid.innerHTML = `<div class="zoro-empty-state"><h3 class="zoro-empty-state-title">Nothing to show</h3><p class="zoro-empty-state-msg">The catalog could not be reached right now. Please try again in a moment.</p></div>`;
         return;
       }
-      grid.innerHTML = titles.map((t) => `
-        <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(t.name)}">
+      grid.innerHTML = titles.map((t) => {
+        const name = displayTitleName(t);
+        return `
+        <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async">
             <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
             ${multiAudioBadge(t)}
             <div class="zoro-poster-badges">
@@ -3194,10 +3441,11 @@
             </div>
           </a>
           <div class="zoro-card-info">
-            <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
+            <a class="zoro-card-title" href="${detailHref(t.slug)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
             <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
           </div>
-        </div>`).join("");
+        </div>`;
+      }).join("");
       if (paginationWrap) {
         paginationWrap.hidden = true;
         paginationWrap.innerHTML = "";
@@ -3357,7 +3605,7 @@
         const t = res.data.title;
         const rating = scoreLabel(t);
         tip.innerHTML = `
-          <div class="tooltip-title">${escapeHtml(t.name)}</div>
+          <div class="tooltip-title">${escapeHtml(displayTitleName(t))}</div>
           <div class="tooltip-rating">${rating ? `★ ${rating} <span class="tooltip-rating-meta">(AniList)</span>` : `<span class="tooltip-rating-meta">Not yet rated</span>`}</div>
           <div class="tooltip-synopsis">${escapeHtml(t.synopsis || t.tagline)}</div>
           <div class="tooltip-meta-rows">
@@ -4529,8 +4777,14 @@
         episodesList.push({ ep_num: n, title: `Episode ${n}` });
       }
 
-      if (animeTitle) animeTitle.textContent = titleData.name;
-      if (animeTitleH1) animeTitleH1.textContent = titleData.name;
+      if (animeTitle) {
+        animeTitle.textContent = displayTitleName(titleData);
+        setTitleDataAttributes(animeTitle, titleData);
+      }
+      if (animeTitleH1) {
+        animeTitleH1.textContent = displayTitleName(titleData);
+        setTitleDataAttributes(animeTitleH1, titleData);
+      }
       if (animeDesc) animeDesc.textContent = titleData.synopsis || "";
 
       updateWatchBadges();
@@ -4595,8 +4849,14 @@
       
       seedDubAvailability(data);
 
-      if (animeTitle) animeTitle.textContent = titleData.name;
-      if (animeTitleH1) animeTitleH1.textContent = titleData.name;
+      if (animeTitle) {
+        animeTitle.textContent = displayTitleName(titleData);
+        setTitleDataAttributes(animeTitle, titleData);
+      }
+      if (animeTitleH1) {
+        animeTitleH1.textContent = displayTitleName(titleData);
+        setTitleDataAttributes(animeTitleH1, titleData);
+      }
       if (animeDesc) animeDesc.textContent = titleData.synopsis || titleData.tagline || "";
 
       updateWatchBadges();
@@ -4625,6 +4885,50 @@
       return true;
     }
 
+    const EP_RANGE_SIZE = 100;
+    let activeEpRangeIdx = 0;
+    let cachedEpMap = new Map();
+
+    function buildEpTitleMap() {
+      const map = new Map();
+      episodesList.forEach((e) => {
+        if (e && e.ep_num != null) {
+          map.set(Number(e.ep_num), e.title);
+        }
+      });
+      return map;
+    }
+
+    function epRangeBounds(rangeIdx, totalEps) {
+      const start = rangeIdx * EP_RANGE_SIZE + 1;
+      const end = Math.min(totalEps, (rangeIdx + 1) * EP_RANGE_SIZE);
+      return { start, end };
+    }
+
+    function renderEpisodeButtonsSlice(startEp, endEp) {
+      if (!epGrid) return;
+      let html = "";
+      for (let i = startEp; i <= endEp; i++) {
+        const epPadded = String(i).padStart(3, "0");
+        const isActive = i === currentEp;
+        const rawTitle = cachedEpMap.get(i) || `Episode ${i}`;
+        const safeTitle = escapeHtml(rawTitle);
+        html += `<button class="ep-btn ${isActive ? "active" : ""}" data-ep="${i}" data-title="${safeTitle.toLowerCase()}" type="button" title="Episode ${i}: ${safeTitle}"><span class="ep-btn-num">${epPadded}</span><span class="ep-btn-title">${safeTitle}</span></button>`;
+      }
+      epGrid.innerHTML = html;
+    }
+
+    function selectEpisodeRange(rangeIdx, totalEps) {
+      const maxRangeIdx = Math.max(0, Math.ceil(totalEps / EP_RANGE_SIZE) - 1);
+      activeEpRangeIdx = Math.min(maxRangeIdx, Math.max(0, rangeIdx));
+      const rangeSelect = rangeTabs ? rangeTabs.querySelector("#ep-range-select") : null;
+      if (rangeSelect && Number(rangeSelect.value) !== activeEpRangeIdx) {
+        rangeSelect.value = String(activeEpRangeIdx);
+      }
+      const { start, end } = epRangeBounds(activeEpRangeIdx, totalEps);
+      renderEpisodeButtonsSlice(start, end);
+    }
+
     // Build episodes grid
     function renderEpisodesGrid() {
       if (!epGrid) return;
@@ -4643,53 +4947,128 @@
         return;
       }
 
-      if (rangeTabs) {
-        const maxEpStr = String(totalEps).padStart(3, "0");
-        rangeTabs.innerHTML = `<button class="ep-tab-btn active" type="button">001 - ${maxEpStr}</button>`;
-      }
+      cachedEpMap = buildEpTitleMap();
 
-      const epMap = new Map();
-      episodesList.forEach((e) => {
-        if (e && e.ep_num != null) {
-          epMap.set(Number(e.ep_num), e.title);
+      if (totalEps <= EP_RANGE_SIZE) {
+        activeEpRangeIdx = 0;
+        if (rangeTabs) {
+          const maxEpStr = String(totalEps).padStart(3, "0");
+          rangeTabs.innerHTML = `<button class="ep-tab-btn active" type="button">001 - ${maxEpStr}</button>`;
         }
-      });
-
-      let html = "";
-      for (let i = 1; i <= totalEps; i++) {
-        const epPadded = String(i).padStart(3, "0");
-        const isActive = i === currentEp;
-        const rawTitle = epMap.get(i) || `Episode ${i}`;
-        const safeTitle = escapeHtml(rawTitle);
-        html += `<button class="ep-btn ${isActive ? "active" : ""}" data-ep="${i}" data-title="${safeTitle.toLowerCase()}" type="button" title="Episode ${i}: ${safeTitle}"><span class="ep-btn-num">${epPadded}</span><span class="ep-btn-title">${safeTitle}</span></button>`;
+        renderEpisodeButtonsSlice(1, totalEps);
+      } else {
+        const rangeCount = Math.ceil(totalEps / EP_RANGE_SIZE);
+        activeEpRangeIdx = Math.min(rangeCount - 1, Math.max(0, Math.floor((Math.max(1, currentEp) - 1) / EP_RANGE_SIZE)));
+        if (rangeTabs) {
+          const options = [];
+          for (let r = 0; r < rangeCount; r++) {
+            const { start, end } = epRangeBounds(r, totalEps);
+            const label = `${String(start).padStart(3, "0")}–${String(end).padStart(3, "0")}`;
+            options.push(`<option value="${r}"${r === activeEpRangeIdx ? " selected" : ""}>${label}</option>`);
+          }
+          rangeTabs.innerHTML = `<select id="ep-range-select" class="ep-range-select" aria-label="Episode range">${options.join("")}</select>`;
+          const rangeSelect = rangeTabs.querySelector("#ep-range-select");
+          if (rangeSelect) {
+            rangeSelect.addEventListener("change", () => {
+              const nextRange = parseInt(rangeSelect.value, 10);
+              if (Number.isFinite(nextRange)) {
+                selectEpisodeRange(nextRange, totalEps);
+              }
+            });
+          }
+        }
+        const { start, end } = epRangeBounds(activeEpRangeIdx, totalEps);
+        renderEpisodeButtonsSlice(start, end);
       }
-      epGrid.innerHTML = html;
 
       const searchInput = document.getElementById("ep-search-input");
       if (searchInput && searchInput.dataset.searchBound !== "true") {
         searchInput.dataset.searchBound = "true";
+
+        const clearNoMatch = () => {
+          const noMatchEl = epGrid.querySelector(".ep-no-search-match");
+          if (noMatchEl) noMatchEl.remove();
+        };
+
+        const showNoMatch = (msg) => {
+          let noMatchEl = epGrid.querySelector(".ep-no-search-match");
+          if (!noMatchEl) {
+            noMatchEl = document.createElement("p");
+            noMatchEl.className = "ep-no-search-match";
+            noMatchEl.style.cssText = "color: var(--text-muted); font-size: 0.85rem; padding: 12px 0; text-align: center;";
+            epGrid.appendChild(noMatchEl);
+          }
+          noMatchEl.textContent = msg;
+        };
+
         searchInput.addEventListener("input", () => {
+          const totalNow = totalEpisodes();
           const q = searchInput.value.trim().toLowerCase();
+          epGrid.querySelectorAll(".ep-btn").forEach((btn) => btn.classList.remove("is-ep-jump-match"));
+
+          if (!q) {
+            epGrid.querySelectorAll(".ep-btn").forEach((btn) => {
+              btn.style.display = "flex";
+            });
+            clearNoMatch();
+            return;
+          }
+
+          if (/^\d+$/.test(q) && totalNow > 0) {
+            const targetEp = parseInt(q, 10);
+            if (targetEp >= 1 && targetEp <= totalNow) {
+              if (totalNow > EP_RANGE_SIZE) {
+                const targetRangeIdx = Math.floor((targetEp - 1) / EP_RANGE_SIZE);
+                if (targetRangeIdx !== activeEpRangeIdx) {
+                  selectEpisodeRange(targetRangeIdx, totalNow);
+                }
+              }
+              clearNoMatch();
+              const buttons = Array.from(epGrid.querySelectorAll(".ep-btn"));
+              buttons.forEach((btn) => {
+                btn.style.display = "flex";
+              });
+              const matchBtn = buttons.find((btn) => parseInt(btn.dataset.ep, 10) === targetEp);
+              if (matchBtn) {
+                matchBtn.classList.add("is-ep-jump-match");
+                if (typeof matchBtn.scrollIntoView === "function") {
+                  matchBtn.scrollIntoView({ block: "nearest", behavior: "smooth" });
+                }
+              }
+              return;
+            }
+            epGrid.querySelectorAll(".ep-btn").forEach((btn) => {
+              btn.style.display = "none";
+            });
+            showNoMatch(`Episode ${targetEp} not found.`);
+            return;
+          }
+
           const buttons = epGrid.querySelectorAll(".ep-btn");
           let visibleCount = 0;
           buttons.forEach((btn) => {
             const epNum = btn.dataset.ep;
             const epTitle = btn.dataset.title || "";
-            const match = !q || epNum === q || epNum.padStart(3, "0") === q || epTitle.includes(q);
+            const match = epNum === q || epNum.padStart(3, "0") === q || epTitle.includes(q);
             btn.style.display = match ? "flex" : "none";
             if (match) visibleCount++;
           });
-          let noMatchEl = epGrid.querySelector(".ep-no-search-match");
           if (visibleCount === 0) {
-            if (!noMatchEl) {
-              noMatchEl = document.createElement("p");
-              noMatchEl.className = "ep-no-search-match";
-              noMatchEl.style.cssText = "color: var(--text-muted); font-size: 0.85rem; padding: 12px 0; text-align: center;";
-              noMatchEl.textContent = "No episodes match your search.";
-              epGrid.appendChild(noMatchEl);
-            }
-          } else if (noMatchEl) {
-            noMatchEl.remove();
+            showNoMatch("No episodes match your search.");
+          } else {
+            clearNoMatch();
+          }
+        });
+
+        searchInput.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter") return;
+          const q = searchInput.value.trim();
+          if (!/^\d+$/.test(q)) return;
+          const targetEp = parseInt(q, 10);
+          const totalNow = totalEpisodes();
+          if (targetEp >= 1 && targetEp <= totalNow) {
+            e.preventDefault();
+            loadEpisode(targetEp);
           }
         });
       }
@@ -4920,9 +5299,17 @@
       if (epSearchInput && epSearchInput.value) {
         epSearchInput.value = "";
       }
+      const totalEpsNow = totalEpisodes();
+      if (totalEpsNow > EP_RANGE_SIZE) {
+        const neededRangeIdx = Math.floor((Math.max(1, epNum) - 1) / EP_RANGE_SIZE);
+        if (neededRangeIdx !== activeEpRangeIdx) {
+          selectEpisodeRange(neededRangeIdx, totalEpsNow);
+        }
+      }
       if (epGrid) {
         epGrid.querySelectorAll(".ep-btn").forEach((btn) => {
           btn.style.display = "flex";
+          btn.classList.remove("is-ep-jump-match");
         });
         const noMatchEl = epGrid.querySelector(".ep-no-search-match");
         if (noMatchEl) noMatchEl.remove();
@@ -6173,6 +6560,52 @@
     } catch {}
   }
 
+  function renderDetailAltTitles(altEl, t, lang) {
+    if (!altEl || !t) return;
+    const primary = displayTitleName(t, lang);
+    const parts = [];
+    if (lang === "jp") {
+      const en = titleEnOf(t);
+      if (en && en !== primary) parts.push(en);
+    } else {
+      if (t.romajiTitle && t.romajiTitle !== primary) parts.push(t.romajiTitle);
+    }
+    if (t.nativeTitle && t.nativeTitle !== primary && !parts.includes(t.nativeTitle)) {
+      parts.push(t.nativeTitle);
+    }
+    altEl.textContent = parts.join("  •  ");
+    altEl.hidden = parts.length === 0;
+  }
+
+  function bindDetailTitleAndShare(t, canonicalPath) {
+    const titleEl = document.getElementById("detail-title");
+    const altEl = document.getElementById("detail-alt-titles");
+    const shareEl = document.getElementById("detail-share-bar");
+    const shareUrl = `${CANONICAL_ORIGIN}${canonicalPath}`;
+
+    const sync = (lang) => {
+      const activeName = displayTitleName(t, lang);
+      if (titleEl) {
+        titleEl.textContent = activeName;
+        setTitleDataAttributes(titleEl, t);
+      }
+      renderDetailAltTitles(altEl, t, lang);
+      if (shareEl) {
+        renderShareBar(shareEl, {
+          heading: "Share Anime",
+          subtext: "Share this title with your friends",
+          url: shareUrl,
+          text: activeName,
+          title: activeName,
+        });
+      }
+      document.title = `Watch ${activeName} English Sub/Dub Online — AniFlick`;
+    };
+
+    sync(getTitleLang());
+    titleLangListeners.add(sync);
+  }
+
   async function initLiveDetail(liveId) {
     const loadingEl = document.getElementById("detail-loading");
     const errorEl = document.getElementById("detail-error");
@@ -6210,12 +6643,15 @@
       : (t.episodes != null ? Number(t.episodes) : 0);
     const episodesUnknown = t.episodes == null && !next;
 
+    const canonicalPath = t.catalogSlug
+      ? `/anime/${encodeURIComponent(t.catalogSlug)}`
+      : `/detail?live=${encodeURIComponent(liveId)}`;
     const backdrop = document.getElementById("detail-backdrop");
     if (backdrop) backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
     const cover = document.getElementById("detail-cover");
     if (cover) {
       cover.src = coverOf(t);
-      cover.alt = t.name;
+      cover.alt = displayTitleName(t);
       
       cover.referrerPolicy = "no-referrer";
       cover.onerror = function () {
@@ -6223,16 +6659,7 @@
         cover.src = LIVE_POSTER_FALLBACK;
       };
     }
-    const titleEl = document.getElementById("detail-title");
-    if (titleEl) titleEl.textContent = t.name;
-    const altEl = document.getElementById("detail-alt-titles");
-    if (altEl) {
-      const parts = [];
-      if (t.romajiTitle && t.romajiTitle !== t.name) parts.push(t.romajiTitle);
-      if (t.nativeTitle) parts.push(t.nativeTitle);
-      altEl.textContent = parts.join("  •  ");
-      altEl.hidden = parts.length === 0;
-    }
+    bindDetailTitleAndShare(t, canonicalPath);
 
     const badges = document.getElementById("detail-badges");
     if (badges) {
@@ -6293,15 +6720,13 @@
       }
     }
     applyDetailSeo({
-      name: t.name,
+      name: displayTitleName(t),
       synopsis: t.synopsis,
       genres: t.genres,
       format: t.format,
       episodes: t.episodes != null ? t.episodes : airedCount,
       cover: t.cover,
-      canonicalPath: t.catalogSlug
-        ? `/anime/${encodeURIComponent(t.catalogSlug)}`
-        : `/detail?live=${encodeURIComponent(liveId)}`,
+      canonicalPath,
     });
 
     const listBtn = document.getElementById("detail-add-list");
@@ -6562,24 +6987,17 @@
     const userState = res.data.userState;
     const epCount = t.episodes || episodes.length || 0;
 
+    const canonicalPath = `/anime/${encodeURIComponent(slug)}`;
+
     // Hero backdrop + cover (local art primary).
     const backdrop = document.getElementById("detail-backdrop");
     if (backdrop) backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
     const cover = document.getElementById("detail-cover");
     if (cover) {
       cover.src = coverOf(t);
-      cover.alt = t.name;
+      cover.alt = displayTitleName(t);
     }
-    const titleEl = document.getElementById("detail-title");
-    if (titleEl) titleEl.textContent = t.name;
-    const altEl = document.getElementById("detail-alt-titles");
-    if (altEl) {
-      const parts = [];
-      if (t.romajiTitle && t.romajiTitle !== t.name) parts.push(t.romajiTitle);
-      if (t.nativeTitle) parts.push(t.nativeTitle);
-      altEl.textContent = parts.join("  •  ");
-      altEl.hidden = parts.length === 0;
-    }
+    bindDetailTitleAndShare(t, canonicalPath);
 
     // dub -> no DUB badge at all.
     const badges = document.getElementById("detail-badges");
@@ -6617,7 +7035,7 @@
     const watchNow = document.getElementById("detail-watch-now");
     if (watchNow) watchNow.href = watchHref(slug, 1);
     applyDetailSeo({
-      name: t.name,
+      name: displayTitleName(t),
       synopsis: t.synopsis,
       tagline: t.tagline,
       genres: t.genres,
@@ -6625,7 +7043,7 @@
       kind: t.kind,
       episodes: epCount,
       cover: t.cover,
-      canonicalPath: `/anime/${encodeURIComponent(slug)}`,
+      canonicalPath,
     });
 
     const listBtn = document.getElementById("detail-add-list");
@@ -6912,7 +7330,7 @@
         const isCatalog = !!real.catalogSlug;
         const isFilm = (real.kind || "").toLowerCase() === "film" || real.format === "MOVIE";
         const watchEp = isFilm ? 1 : (slot.episode || 1);
-        const name = real.name || "Unknown title";
+        const name = displayTitleName(real);
         const cover = coverOf(real);
         const metaExtra = real.studio || real.studios || `${liveFormatLabel(real)} • Ep ${slot.episode}`;
         const dHref = isCatalog ? detailHref(real.catalogSlug) : liveDetailHref(real);
@@ -6931,7 +7349,7 @@
               <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="lazy" ${livePosterAttrs()}>
             </a>
             <div class="schedule-title-block">
-              <a class="schedule-title-link" href="${dHref}">${escapeHtml(name)}</a>
+              <a class="schedule-title-link" href="${dHref}" ${titleDataAttrs(real)}>${escapeHtml(name)}</a>
               <div class="schedule-meta-badges">
                 ${subBadge(real)}
                 ${dubBadge(real)}
@@ -7322,8 +7740,10 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     initThemeToggle();
+    initTitleLangToggle();
     initMobileDrawer();
     initSearch();
+    initHomeShareBar();
 
     initSchedulePage();
 
@@ -7361,13 +7781,7 @@
     // Random anime button
     const randomBtn = document.getElementById("btn-random-anime");
     if (randomBtn) {
-      randomBtn.addEventListener("click", async () => {
-        const res = await api("/api/titles?limit=50");
-        if (res.ok && res.data && res.data.titles.length > 0) {
-          const rand = res.data.titles[Math.floor(Math.random() * res.data.titles.length)];
-          window.location.href = detailHref(rand.slug);
-        }
-      });
+      randomBtn.addEventListener("click", goToRandomAnime);
     }
 
     const backTop = document.createElement("button");
