@@ -6711,6 +6711,22 @@
     titleLangListeners.add(sync);
   }
 
+  async function refreshDetailUserRating(voteSlug) {
+    const el = document.getElementById("detail-user-rating-value");
+    if (!el || !voteSlug) return;
+    try {
+      const res = await api(`/api/votes/${encodeURIComponent(voteSlug)}`);
+      if (!res.ok || !res.data || !res.data.ok) return;
+      const total = Number(res.data.total) || 0;
+      const score = typeof res.data.score === "number" ? res.data.score : null;
+      el.textContent = total > 0 && score != null
+        ? `${score.toFixed(1)} / 10 (${total} ${total === 1 ? "vote" : "votes"})`
+        : "No ratings yet";
+    } catch {
+      /* keep the default "No ratings yet" */
+    }
+  }
+
   async function initLiveDetail(liveId) {
     const loadingEl = document.getElementById("detail-loading");
     const errorEl = document.getElementById("detail-error");
@@ -6795,9 +6811,11 @@
         <span><strong>Format:</strong> ${escapeHtml(liveFormatLabel(t))}</span>
         <span><strong>Studios:</strong> ${escapeHtml((t.studios || []).join(", ") || "—")}</span>
         <span><strong>Duration:</strong> ${t.runtimeMin ? t.runtimeMin + "m" : "—"}</span>
+        <span><strong>User rating:</strong> <span id="detail-user-rating-value">No ratings yet</span></span>
         ${next ? `<span><strong>Next episode:</strong> Ep ${next.episode} on ${escapeHtml(formatAiringDate(next.airingAt))}</span>` : ""}
       `;
     }
+    refreshDetailUserRating(t.catalogSlug || `live-${liveId}`);
     const genresEl = document.getElementById("detail-genres");
     if (genresEl) {
       genresEl.innerHTML = (t.genres || [])
@@ -7129,8 +7147,10 @@
         <span><strong>Episodes:</strong> ${epCount}</span>
         <span><strong>Studios:</strong> ${escapeHtml(t.studios || t.studio || "—")}</span>
         <span><strong>Duration:</strong> ${t.runtimeMin ? t.runtimeMin + "m" : "—"}</span>
+        <span><strong>User rating:</strong> <span id="detail-user-rating-value">No ratings yet</span></span>
       `;
     }
+    refreshDetailUserRating(slug);
     const genresEl = document.getElementById("detail-genres");
     if (genresEl) {
       genresEl.innerHTML = (t.genres || [])

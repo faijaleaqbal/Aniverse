@@ -5264,6 +5264,7 @@ async function runTests() {
       const detailHtml = readFileSync(fileURLToPath(new URL("../../ani-verse/detail.html", import.meta.url)), "utf8");
       const profileHtml = readFileSync(fileURLToPath(new URL("../../ani-verse/profile.html", import.meta.url)), "utf8");
       const css = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoro-aizen.css", import.meta.url)), "utf8");
+      const js = readFileSync(fileURLToPath(new URL("../../ani-verse/js/zoro-aizen.js", import.meta.url)), "utf8");
 
       assert.ok(watchHtml.includes('id="watch-vote-widget"'), "watch.html includes vote widget");
       assert.ok(watchHtml.includes("No votes yet"), "watch.html zero state says No votes yet");
@@ -5285,8 +5286,9 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(watchHtml.includes("zoro-aizen.css?v=39"), "watch.html bumped CSS version");
-      assert.ok(watchHtml.includes("zoro-aizen.js?v=52"), "watch.html bumped JS version");
+      assert.ok(watchHtml.includes("zoro-aizen.js?v=53"), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
+      assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
