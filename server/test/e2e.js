@@ -5980,6 +5980,22 @@ async function runTests() {
       }
     });
 
+    await test("Cookie consent: standalone script exists and is included on site pages only", async () => {
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const script = readFileSync(`${pagesDir}/js/cookie-consent.js`, "utf8");
+      assert.ok(script.includes("aniflick-cookie-consent"), "cookie-consent.js uses aniflick-cookie-consent key");
+      assert.ok(script.includes("/privacy"), "cookie-consent.js links to /privacy");
+
+      for (const file of ["home.html", "index.html", "watch.html", "login.html", "404.html"]) {
+        const html = readFileSync(`${pagesDir}/${file}`, "utf8");
+        assert.ok(html.includes('<script src="/js/cookie-consent.js?v=1"></script>'), `${file} includes cookie-consent.js?v=1`);
+      }
+      for (const excluded of ["google6cd0b735e15bd00c.html", "turnstile-widget.html"]) {
+        const html = readFileSync(`${pagesDir}/${excluded}`, "utf8");
+        assert.ok(!html.includes("cookie-consent.js"), `${excluded} must not include cookie-consent.js`);
+      }
+    });
+
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
   } finally {
     if (server) {
