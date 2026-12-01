@@ -54,6 +54,72 @@
   let currentUser = null;
   let authReadyPromise = null;
 
+  /* Guest-comment Turnstile: the public comment form gets the same bot
+     check as login/register. Signed-in users are already authenticated,
+     so the widget only ever renders for guests. */
+  let commentTurnstileEnabled = false;
+  let commentTurnstileSiteKey = "";
+  let commentTurnstileApiLoaded = false;
+  let commentTurnstileLoading = false;
+  let commentTurnstileWidget = null;
+
+  function renderCommentTurnstile() {
+    const slot = document.getElementById("zoro-comment-turnstile");
+    if (!slot) return;
+    if (currentUser || !commentTurnstileEnabled || !commentTurnstileApiLoaded) {
+      slot.hidden = true;
+      return;
+    }
+    if (!window.turnstile || typeof window.turnstile.render !== "function") return;
+    slot.hidden = false;
+    if (commentTurnstileWidget == null) {
+      try {
+        commentTurnstileWidget = window.turnstile.render(slot, {
+          sitekey: commentTurnstileSiteKey,
+          theme: "dark",
+        });
+      } catch (e) {}
+    } else if (typeof window.turnstile.reset === "function") {
+      try {
+        window.turnstile.reset(commentTurnstileWidget);
+      } catch (e) {}
+    }
+  }
+
+  function resetCommentTurnstile() {
+    if (window.turnstile && typeof window.turnstile.reset === "function" && commentTurnstileWidget != null) {
+      try {
+        window.turnstile.reset(commentTurnstileWidget);
+      } catch (e) {}
+    }
+  }
+
+  async function loadCommentTurnstile() {
+    if (commentTurnstileLoading || commentTurnstileApiLoaded) return;
+    const slot = document.getElementById("zoro-comment-turnstile");
+    if (!slot) return;
+    commentTurnstileLoading = true;
+    try {
+      const res = await fetch("/api/auth/turnstile-key", { credentials: "same-origin" });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => null);
+      if (!data || !data.enabled || !data.siteKey) return;
+      commentTurnstileEnabled = true;
+      commentTurnstileSiteKey = data.siteKey;
+      const script = document.createElement("script");
+      script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        commentTurnstileApiLoaded = true;
+        renderCommentTurnstile();
+      };
+      document.head.appendChild(script);
+    } catch (e) {
+      /* Guests fall back to the server's 403 message at submit time. */
+    }
+  }
+
   function escapeHtml(str) {
     if (str == null) return "";
     return String(str)
@@ -6592,6 +6658,8 @@
     const countEl = document.getElementById("comments-count-text");
     activeEpisode = ep;
 
+    loadCommentTurnstile();
+
     let loadedEpisode = null;
 
     async function loadComments(force = false) {
@@ -6638,12 +6706,24 @@
             return;
           }
           payload.name = guestName;
+          if (commentTurnstileEnabled) {
+            const tokenInput = form.querySelector('input[name="cf-turnstile-response"]');
+            const token = tokenInput ? tokenInput.value : "";
+            if (!token) {
+              showToast("Please complete the bot check and try again.", "!", 4000);
+              return;
+            }
+            payload["cf-turnstile-response"] = token;
+          }
         }
 
         const res = await api(`/api/comments/${encodeURIComponent(slug)}/${activeEpisode}`, {
           method: "POST",
           body: payload,
         });
+
+        /* Tokens are single-use: reset so the next comment can solve fresh. */
+        if (!currentUser) resetCommentTurnstile();
 
         if (res.ok) {
           input.value = "";
@@ -6667,6 +6747,7 @@
       input.disabled = false;
       input.placeholder = "Join the discussion... Share your thoughts about this episode!";
       if (submitBtn) submitBtn.textContent = "Post Comment";
+      renderCommentTurnstile();
     }
     applyCommentAuthState();
     if (form && form.dataset.zoroCommentAuthBound !== "true") {

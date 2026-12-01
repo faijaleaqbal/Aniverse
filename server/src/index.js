@@ -600,6 +600,13 @@ app.post("/api/auth/forgot-password", async (req, res, next) => {
        for registered and unregistered addresses (no leak). */
     const email = normalizeEmail(req.body.email);
     const ip = clientIp(req);
+    /* Public form: bots must pass the Turnstile bot check first (same as
+       login/register). The response stays generic either way — a failed
+       bot check is the only non-generic answer, by design. */
+    await verifyTurnstile({
+      token: req.body["cf-turnstile-response"],
+      remoteip: ip,
+    });
     const ipCheck = forgotPasswordIpLimiter.check(`ip:${ip}`);
     const emailCheck = forgotPasswordEmailLimiter.check(`email:${email}`);
     if (!ipCheck.allowed || !emailCheck.allowed) {
@@ -1939,7 +1946,23 @@ app.get("/api/comments/:slug/:ep", (req, res) => {
 /* Guest comments (Phase 3b): no account needed. A signed-in user's name is
    their account name; a guest supplies a display name (required, max 40).
    Both are rate-limited to one post per IP per 30 seconds. */
-app.post("/api/comments/:slug/:ep", (req, res) => {
+async function requireGuestTurnstile(req, res, next) {
+  try {
+    /* Guests post on a public form: they must pass the Turnstile bot check
+       first. Signed-in users are already authenticated, so they skip it. */
+    if (!req.user) {
+      await verifyTurnstile({
+        token: req.body["cf-turnstile-response"],
+        remoteip: clientIp(req),
+      });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+app.post("/api/comments/:slug/:ep", requireGuestTurnstile, (req, res) => {
   const { slug } = req.params;
   const epNum = toInt(req.params.ep, 1);
 

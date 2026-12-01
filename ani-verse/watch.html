@@ -7,7 +7,7 @@
   <title>Watch Anime - AniFlick (Zoro UI × Aizen Engine)</title>
   <meta name="description" content="Watch high quality anime online on AniFlick. Free streaming with multi-server selection, subtitles and dubs.">
   <link rel="preload" href="css/zoro-aizen.css?v=41" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=56" as="script">
+  <link rel="preload" href="js/zoro-aizen.js?v=57" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
   <link rel="stylesheet" href="css/zoro-aizen.css?v=41">
@@ -218,6 +218,7 @@
             <div class="comment-form-wrap">
               <input id="zoro-comment-name" class="comment-name-input" type="text" maxlength="40" placeholder="Your name (shown with your comment)" autocomplete="off">
               <textarea id="zoro-comment-input" placeholder="Join the discussion... Share your thoughts about this episode!" required></textarea>
+              <div id="zoro-comment-turnstile" class="turnstile-slot" style="margin: 0.5rem 0;" hidden></div>
               <div class="watch-comment-actions">
                 <button class="btn-zoro-primary btn-post-comment" type="submit">Post Comment</button>
               </div>
@@ -344,6 +345,6 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=56"></script>
+  <script src="js/zoro-aizen.js?v=57"></script>
 </body>
 </html>

@@ -41,7 +41,7 @@
   var turnstileApiLoaded = false;
   var turnstileLoadFailed = false;
   var currentMode = "signin";
-  var turnstileWidgets = { signin: null, register: null };
+  var turnstileWidgets = { signin: null, register: null, forgot: null };
   /* Turnstile widget error codes that mean the widget is misconfigured for
      this hostname — they NEVER resolve by retrying or refreshing:
      110200 domain not authorized for this sitekey, 110100/110110 invalid or
@@ -64,6 +64,7 @@
   var turnstileSlots = {
     signin: document.getElementById("signin-turnstile"),
     register: document.getElementById("register-turnstile"),
+    forgot: document.getElementById("forgot-turnstile"),
   };
   var turnstileNotes = { signin: null, register: null };
 
@@ -120,7 +121,7 @@
 
   function showTurnstileLoadFailure() {
     turnstileLoadFailed = true;
-    ["signin", "register"].forEach(function (m) {
+    ["signin", "register", "forgot"].forEach(function (m) {
       if (turnstileConfigError) return; /* config-error note stays put */
       var slot = turnstileSlots[m];
       if (slot) slot.hidden = true;
@@ -195,6 +196,15 @@
     }
   }
 
+  /* Render the widget for the form the user can actually see right now:
+     the current signin/register mode, plus the forgot form when it is open
+     (the forgot form is not a mode, so the script onload cannot find it
+     through currentMode alone). */
+  function renderVisibleTurnstile() {
+    renderTurnstileForMode(currentMode);
+    if (forgotFormWrap && !forgotFormWrap.hidden) renderTurnstileForMode("forgot");
+  }
+
   function setMode(mode) {
     var isRegister = mode === "register";
     currentMode = isRegister ? "register" : "signin";
@@ -233,6 +243,7 @@
     if (forgotFormWrap) forgotFormWrap.hidden = !show;
     clearAlert(signinError);
     clearAlert(forgotMsg);
+    if (show) renderTurnstileForMode("forgot");
   }
 
   if (btnShowRegister) btnShowRegister.addEventListener("click", function () { setMode("register"); });
@@ -279,14 +290,18 @@
     return input ? input.value : "";
   }
 
-  function resetTurnstile() {
+  function resetTurnstileMode(mode) {
     if (window.turnstile && typeof window.turnstile.reset === "function") {
       try {
-        var wid = turnstileWidgets[currentMode];
+        var wid = turnstileWidgets[mode];
         if (wid != null) window.turnstile.reset(wid);
         else window.turnstile.reset();
       } catch (e) {}
     }
+  }
+
+  function resetTurnstile() {
+    resetTurnstileMode(currentMode);
   }
 
   async function handleSignin() {
@@ -400,10 +415,19 @@
       showAlert(forgotMsg, "Please enter your email address.", false);
       return;
     }
+    var payload = { email: email };
+    if (turnstileEnabled) {
+      var token = getTurnstileToken(forgotForm);
+      if (!token) {
+        showAlert(forgotMsg, "Bot verification failed. Please complete the check and try again.", false);
+        return;
+      }
+      payload["cf-turnstile-response"] = token;
+    }
     btnForgotSubmit.disabled = true;
     btnForgotSubmit.textContent = "Sending...";
     try {
-      var res = await postJson("/api/auth/forgot-password", { email: email });
+      var res = await postJson("/api/auth/forgot-password", payload);
       var message =
         (res.data && (res.data.message || (res.data.error && res.data.error.message))) ||
         "If an account exists for that email, a reset link has been sent.";
@@ -413,6 +437,8 @@
     } finally {
       btnForgotSubmit.disabled = false;
       btnForgotSubmit.textContent = "Send Reset Link";
+      /* Tokens are single-use: reset so another attempt can solve fresh. */
+      resetTurnstileMode("forgot");
     }
   }
 
@@ -525,13 +551,13 @@
         done = true;
         cleanup();
         turnstileApiLoaded = true;
-        renderTurnstileForMode(currentMode);
+        renderVisibleTurnstile();
       } else if (typeof window.turnstile !== "undefined" && window.turnstile.ready) {
         done = true;
         cleanup();
         window.turnstile.ready(function () {
           turnstileApiLoaded = true;
-          renderTurnstileForMode(currentMode);
+          renderVisibleTurnstile();
         });
       } else {
         onFailure();
@@ -555,13 +581,14 @@
 
       turnstileEnabled = true;
       turnstileSiteKey = data.siteKey;
-      ["signin", "register"].forEach(function (m) {
+      ["signin", "register", "forgot"].forEach(function (m) {
         var slot = turnstileSlots[m];
         if (!slot) return;
         slot.className = "turnstile-slot";
         slot.removeAttribute("data-sitekey");
         slot.removeAttribute("data-theme");
-        slot.hidden = m !== currentMode;
+        /* The forgot slot stays hidden until the forgot form opens. */
+        slot.hidden = m === "forgot" ? true : m !== currentMode;
       });
 
       loadTurnstileScript(0);

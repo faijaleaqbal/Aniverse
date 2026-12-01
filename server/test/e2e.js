@@ -3838,6 +3838,118 @@ async function runTests() {
       }
     });
 
+    // 99b. Turnstile on the other public forms: guest comments and
+    //      forgot-password enforce siteverify when TURNSTILE_SECRET_KEY is
+    //      set; signed-in comments skip it (already authenticated).
+    await test("Turnstile: guest comments + forgot-password enforce siteverify; signed-in comments skip it", async () => {
+      const prevSecret = process.env.TURNSTILE_SECRET_KEY;
+      const currentFetch = globalThis.fetch;
+      const verifyCalls = [];
+      let verifySuccess = false;
+
+      globalThis.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input.url;
+        if (url === "https://challenges.cloudflare.com/turnstile/v0/siteverify") {
+          verifyCalls.push(JSON.parse(init.body));
+          return new Response(JSON.stringify({ success: verifySuccess }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return currentFetch(input, init);
+      };
+
+      const stamp = Date.now();
+      const email = `turnstile-forms-${stamp}@example.com`;
+      const signedEmail = `turnstile-signed-${stamp}@example.com`;
+      try {
+        process.env.TURNSTILE_SECRET_KEY = "test-secret-do-not-use";
+
+        // Guest comment, missing token -> 403, siteverify not called
+        const missingComment = await postJson(
+          "/api/comments/kagerou-protocol/7",
+          { name: "Guest", content: "no token here" },
+          "198.51.100.220"
+        );
+        assert.equal(missingComment.status, 403);
+        const missingBody = await missingComment.json();
+        assert.equal(missingBody.error.message, "Bot verification failed. Please try again.");
+        assert.equal(verifyCalls.length, 0, "missing token rejects before calling siteverify");
+
+        // Guest comment, bad token -> siteverify false -> 403
+        verifySuccess = false;
+        const badComment = await postJson(
+          "/api/comments/kagerou-protocol/7",
+          { name: "Guest", content: "bad token", "cf-turnstile-response": "bad-cmt-tok" },
+          "198.51.100.221"
+        );
+        assert.equal(badComment.status, 403);
+        assert.equal(verifyCalls.length, 1);
+        assert.equal(verifyCalls[0].response, "bad-cmt-tok");
+
+        // Guest comment, good token -> 201
+        verifySuccess = true;
+        const goodComment = await postJson(
+          "/api/comments/kagerou-protocol/7",
+          { name: "Guest", content: "human guest comment", "cf-turnstile-response": "good-cmt-tok" },
+          "198.51.100.222"
+        );
+        assert.equal(goodComment.status, 201);
+
+        // Forgot-password, missing token -> 403
+        const missingForgot = await postJson(
+          "/api/auth/forgot-password",
+          { email },
+          "198.51.100.223"
+        );
+        assert.equal(missingForgot.status, 403);
+
+        // Forgot-password, bad token -> 403
+        verifySuccess = false;
+        const badForgot = await postJson(
+          "/api/auth/forgot-password",
+          { email, "cf-turnstile-response": "bad-fp-tok" },
+          "198.51.100.224"
+        );
+        assert.equal(badForgot.status, 403);
+
+        // Forgot-password, good token -> 200 with the generic message
+        verifySuccess = true;
+        const goodForgot = await postJson(
+          "/api/auth/forgot-password",
+          { email, "cf-turnstile-response": "good-fp-tok" },
+          "198.51.100.225"
+        );
+        assert.equal(goodForgot.status, 200);
+        const goodForgotBody = await goodForgot.json();
+        assert.equal(goodForgotBody.message, "If an account exists for that email, a reset link has been sent.");
+
+        // Signed-in comment skips Turnstile entirely (no token sent).
+        const reg = await postJson(
+          "/api/auth/register",
+          { email: signedEmail, password: "password123", name: "Signed In", "cf-turnstile-response": "good-reg-tok" },
+          "198.51.100.226"
+        );
+        assert.equal(reg.status, 201);
+        const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+        assert.ok(cookie, "register sets a session cookie");
+        const signedPost = await fetch(`${baseUrl}/api/comments/kagerou-protocol/7`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie, "X-Forwarded-For": "198.51.100.227" },
+          body: JSON.stringify({ content: "Signed in, no Turnstile needed" }),
+        });
+        assert.equal(signedPost.status, 201);
+        const signedData = await signedPost.json();
+        assert.equal(signedData.comment.is_guest, false);
+      } finally {
+        globalThis.fetch = currentFetch;
+        if (prevSecret === undefined) delete process.env.TURNSTILE_SECRET_KEY;
+        else process.env.TURNSTILE_SECRET_KEY = prevSecret;
+        db.prepare("DELETE FROM users WHERE email = ?").run(email);
+        db.prepare("DELETE FROM users WHERE email = ?").run(signedEmail);
+      }
+    });
+
     // 99. SEO: pretty URLs /anime/<slug>, per-anime meta + canonical + JSON-LD,
     //     sitemap.xml pretty URLs, and fast/skippable homepage intro.
     await test("SEO: /anime/<slug> and /detail?slug= serve per-anime meta, canonical, and JSON-LD", async () => {
@@ -5293,7 +5405,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40|41)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5584,8 +5696,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5676,7 +5788,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -5856,8 +5968,8 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=56"), `${file} bumped zoro-aizen.js to v=56`);
-        assert.ok(!html.includes("zoro-aizen.js?v=55"), `${file} has no stale zoro-aizen.js?v=55`);
+        assert.ok(html.includes("zoro-aizen.js?v=57"), `${file} bumped zoro-aizen.js to v=57`);
+        assert.ok(!html.includes("zoro-aizen.js?v=56"), `${file} has no stale zoro-aizen.js?v=56`);
         assert.ok(html.includes("zoro-aizen.css?v=41"), `${file} bumped zoro-aizen.css to v=41`);
         assert.ok(!html.includes("zoro-aizen.css?v=40"), `${file} has no stale zoro-aizen.css?v=40`);
       }
