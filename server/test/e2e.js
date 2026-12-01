@@ -428,7 +428,7 @@ async function runTests() {
     // Distinctive string per page is its <title> (/ = landing, /home = home.html).
     const NAMED_PAGE_CHECKS = [
       ["/", "AniFlick - Watch Anime Online Free"],
-      ["/home", "AniFlick - Watch Anime Online Free with Zoro UI & Aizen Motion"],
+      ["/home", "Watch Anime Online Free - AniFlick | Hindi Dubbed, Sub &amp; Dub"],
       ["/browse", "Browse Anime - AniFlick (Zoro UI × Aizen Motion)"],
       ["/watch", "Watch Anime - AniFlick (Zoro UI × Aizen Engine)"],
       ["/detail", "Anime Details - AniFlick (Zoro UI × Aizen Motion)"],
