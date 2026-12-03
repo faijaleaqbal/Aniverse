@@ -807,23 +807,12 @@ app.get("/api/titles", (req, res) => {
 
 app.get("/api/genres", async (req, res, next) => {
   try {
-    const rows = db.prepare("SELECT genres FROM titles").all();
-    const counts = {};
-    for (const row of rows) {
-      if (!row.genres) continue;
-      const list = row.genres.split(",").map((g) => g.trim().toLowerCase()).filter(Boolean);
-      for (const g of list) {
-        counts[g] = (counts[g] || 0) + 1;
-      }
-    }
     /* The FULL AniList genre list (cached 24 h). A failure degrades to the
        known genres inside getAniListGenres — this route never 502s and never
        invents a genre. */
     const allGenres = await getAniListGenres();
     res.json({
       ok: true,
-      totalTitles: rows.length,
-      counts,
       allGenres,
     });
   } catch (err) {
@@ -2421,6 +2410,15 @@ for (const [name, file] of Object.entries(NAMED_PAGES)) {
     res.sendFile(path.join(SITE_ROOT, file), NO_CACHE_FILE_OPTS);
   });
 }
+
+app.get("/register", (req, res) => {
+  const qIndex = req.originalUrl.indexOf("?");
+  const params = new URLSearchParams(qIndex >= 0 ? req.originalUrl.slice(qIndex + 1) : "");
+  if (!params.has("mode") && !params.has("tab")) {
+    params.set("mode", "register");
+  }
+  return res.redirect(301, `/login?${params.toString()}`);
+});
 
 // Pretty detail page URL: /anime/<slug> (server-rendered meta + JSON-LD + canonical)
 app.get("/anime/:slug", (req, res, next) => {

@@ -2477,11 +2477,9 @@
 
     if (chipsWrap) {
       const gRes = await api("/api/genres");
-      if (gRes.ok && gRes.data && gRes.data.counts) {
-        const counts = gRes.data.counts;
-        const keys = Object.keys(counts).sort(
-          (a, b) => counts[b] - counts[a] || a.localeCompare(b)
-        );
+      const list = gRes.ok && gRes.data && Array.isArray(gRes.data.allGenres) ? gRes.data.allGenres : null;
+      if (list && list.length) {
+        const keys = list.map((g) => String(g).toLowerCase()).sort((a, b) => a.localeCompare(b));
         chipsWrap.innerHTML =
           `<button class="genre-chip-zoro active" data-genre="all" type="button">All</button>` +
           keys
@@ -3823,23 +3821,8 @@
         renderError();
         return;
       }
-      const counts = res.data.counts || {};
-      const all = Array.isArray(res.data.allGenres) && res.data.allGenres.length
-        ? res.data.allGenres
-        : Object.keys(counts);
-
-      const countKeyFor = (name) => {
-        const k = String(name).toLowerCase();
-        if (counts[k] != null) return k;
-        const alias = Object.keys(GENRE_ALIASES).find((a) => GENRE_ALIASES[a].toLowerCase() === k);
-        return alias && counts[alias] != null ? alias : null;
-      };
-
-      const keys = all.slice().sort((a, b) => {
-        const ca = counts[countKeyFor(a)] || 0;
-        const cb = counts[countKeyFor(b)] || 0;
-        return cb - ca || a.localeCompare(b);
-      });
+      const all = Array.isArray(res.data.allGenres) ? res.data.allGenres : [];
+      const keys = all.slice().sort((a, b) => a.localeCompare(b));
 
       if (!keys.length) {
         renderError();
@@ -3856,17 +3839,11 @@
             label: genreLabel(key),
             desc: "Explore this curated shelf of titles.",
           };
-          const countKey = countKeyFor(key);
-          const cnt = countKey ? counts[countKey] : null;
-          const countHtml = cnt != null
-            ? `<span class="genre-card-count">${cnt} ${cnt === 1 ? "Title" : "Titles"}</span>`
-            : `<span class="genre-card-count genre-card-count-none">—</span>`;
           return `
             <a class="genre-shelf-card" href="browse?genre=${encodeURIComponent(key)}" data-genre="${escapeHtml(key)}">
               <div class="genre-card-watermark">${meta.kanji}</div>
               <div class="genre-card-top">
                 <div class="genre-card-icon-pill">${meta.icon}</div>
-                ${countHtml}
               </div>
               <div>
                 <div class="genre-card-title">

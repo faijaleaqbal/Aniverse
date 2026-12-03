@@ -532,6 +532,18 @@ async function runTests() {
       assert.equal(res3.headers.get("location"), "/watch?live=123&ep=1");
     });
 
+    await test("GET /register 301-redirects to /login?mode=register", async () => {
+      const res = await fetch(`${baseUrl}/register`, { redirect: "manual" });
+      assert.equal(res.status, 301);
+      assert.equal(res.headers.get("location"), "/login?mode=register");
+      const resWithNext = await fetch(`${baseUrl}/register?next=%2Fhome`, { redirect: "manual" });
+      assert.equal(resWithNext.status, 301);
+      assert.equal(resWithNext.headers.get("location"), "/login?next=%2Fhome&mode=register");
+      const resHtml = await fetch(`${baseUrl}/register.html`, { redirect: "manual" });
+      assert.equal(resHtml.status, 301);
+      assert.equal(resHtml.headers.get("location"), "/register");
+    });
+
     // 4c3. No email support anywhere (24 Nov): contact is Discord-only.
     // The placeholder dmca@vyapro.me was removed from every page; no
     // info page may carry an email address or a mailto: link.
@@ -2045,9 +2057,9 @@ async function runTests() {
        PHASE 3a — FULL GENRE LIST (GenreCollection, 24 h cache)
        ====================================================================== */
 
-    // 48. /api/genres answers with AniList's own genre list, cached, and keeps
-    //     the honest local counts alongside it.
-    await test("GET /api/genres returns the full AniList genre list (cached 24h)", async () => {
+    // 48. /api/genres answers with AniList's own genre list, cached, without
+    //     misleading seed catalog counts.
+    await test("GET /api/genres returns the full AniList genre list (cached 24h) without seed counts", async () => {
       const genres = [
         "Action", "Adventure", "Comedy", "Drama", "Ecchi", "Fantasy", "Horror",
         "Mahou Shoujo", "Mecha", "Music", "Mystery", "Psychological", "Romance",
@@ -2067,7 +2079,8 @@ async function runTests() {
       assert.ok(Array.isArray(data.allGenres), "allGenres is an array");
       assert.ok(data.allGenres.includes("Psychological"), "the list goes beyond the old hardcoded 17");
       assert.ok(data.allGenres.includes("Action"), "the existing 17 still work");
-      assert.ok(data.counts.action >= 1, "the honest local counts are still present");
+      assert.equal(data.counts, undefined, "seed catalog counts are omitted");
+      assert.equal(data.totalTitles, undefined, "seed catalog totalTitles is omitted");
       const afterFirst = anilistRequests.length;
       assert.equal(afterFirst, 1, "one GenreCollection query");
       const res2 = await fetch(`${baseUrl}/api/genres`);
@@ -2075,6 +2088,14 @@ async function runTests() {
       assert.deepEqual(data2.allGenres, data.allGenres);
       assert.equal(anilistRequests.length, afterFirst, "the genre list is cached (no second fetch)");
       resetAniListMock();
+
+      const zoroSrc = readFileSync(ZORO_JS_PATH, "utf8");
+      const genresStart = zoroSrc.indexOf("async function initGenresPage()");
+      const genresEnd = zoroSrc.indexOf("let activeEpisode = 1;");
+      assert.ok(genresStart >= 0 && genresEnd > genresStart, "initGenresPage block located");
+      const genresBlock = zoroSrc.slice(genresStart, genresEnd);
+      assert.ok(!genresBlock.includes("genre-card-count"), "genres UI must not render misleading title counts");
+      assert.ok(genresBlock.includes("genre-shelf-card") && genresBlock.includes("browse?genre="), "genres UI still renders genre cards and links");
     });
 
     /* ======================================================================
@@ -4018,6 +4039,35 @@ async function runTests() {
       assert.equal(locCount, 31, "sitemap has all 31 URLs (13 static + 18 catalog)");
     });
 
+    await test("SEO: static pages include canonical and Open Graph tags", async () => {
+      const expectedPaths = [
+        "/browse",
+        "/genres",
+        "/schedule",
+        "/news",
+        "/guides",
+        "/privacy",
+        "/terms",
+        "/login",
+        "/az-list",
+        "/faq",
+        "/about",
+        "/contact",
+        "/dmca",
+      ];
+      for (const pagePath of expectedPaths) {
+        const res = await fetch(`${baseUrl}${pagePath}`);
+        assert.equal(res.status, 200, `${pagePath} returns 200`);
+        const html = await res.text();
+        const canonicalUrl = `https://aniflick.duckdns.org${pagePath}`;
+        assert.ok(html.includes(`<link rel="canonical" href="${canonicalUrl}">`), `${pagePath} has canonical link`);
+        assert.ok(html.includes(`<meta property="og:url" content="${canonicalUrl}">`), `${pagePath} has og:url`);
+        assert.ok(html.includes('<meta property="og:type" content="website">'), `${pagePath} has og:type=website`);
+        assert.ok(/<meta property="og:title" content="[^"]+">/.test(html), `${pagePath} has og:title`);
+        assert.ok(/<meta property="og:description" content="[^"]+">/.test(html), `${pagePath} has og:description`);
+      }
+    });
+
     await test("Speed: homepage intro is skippable, capped, and persisted in localStorage", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
       const css = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoro-aizen.css", import.meta.url)), "utf8");
@@ -5405,7 +5455,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40|41)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5696,8 +5746,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5788,7 +5838,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -5968,7 +6018,7 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=57"), `${file} bumped zoro-aizen.js to v=57`);
+        assert.ok(html.includes("zoro-aizen.js?v=58"), `${file} bumped zoro-aizen.js to v=58`);
         assert.ok(!html.includes("zoro-aizen.js?v=56"), `${file} has no stale zoro-aizen.js?v=56`);
         assert.ok(html.includes("zoro-aizen.css?v=41"), `${file} bumped zoro-aizen.css to v=41`);
         assert.ok(!html.includes("zoro-aizen.css?v=40"), `${file} has no stale zoro-aizen.css?v=40`);
