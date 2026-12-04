@@ -1936,7 +1936,7 @@ async function runTests() {
         "the view's status preset must be NOT_YET_RELEASED"
       );
       assert.ok(
-        src.includes('viewIsTopAiring || viewIsTopUpcoming || viewIsSubbed) ? "popular"'),
+        src.includes('viewIsTopAiring || viewIsTopUpcoming || viewIsAll) ? "popular"'),
         "the view's default sort must be popular"
       );
       assert.ok(
@@ -1992,24 +1992,32 @@ async function runTests() {
         resetAniListMock();
       }
 
-      /* subbed = every title. No format/status preset, no extra AniList arg. */
-      mockAniList({ mediaList: [fakeMedia()] });
-      const subbed = await fetch(`${baseUrl}/api/browse?view=subbed`);
-      assert.equal(subbed.status, 200);
-      assert.ok(
-        !anilistRequests[0].query.includes("format_in:"),
-        "the subbed view is the whole catalog (every title plays SUB)"
-      );
-      assert.ok(
-        !anilistRequests[0].query.includes("status_in:"),
-        "the subbed view sets no status preset"
-      );
-      resetAniListMock();
+      /* all and legacy subbed = full catalog (unfiltered popular default). */
+      for (const v of ["all", "subbed"]) {
+        mockAniList({ mediaList: [fakeMedia()] });
+        const allRes = await fetch(`${baseUrl}/api/browse?view=${v}`);
+        assert.equal(allRes.status, 200);
+        const allJson = await allRes.json();
+        assert.equal(allJson.view, "all", `view=${v} returns view:"all"`);
+        assert.ok(
+          !anilistRequests[0].query.includes("format_in:"),
+          `view=${v} sets no format filter`
+        );
+        assert.ok(
+          !anilistRequests[0].query.includes("status_in:"),
+          `view=${v} sets no status preset`
+        );
+        assert.ok(
+          anilistRequests[0].query.includes("sort: POPULARITY_DESC"),
+          `view=${v} defaults to popular sort`
+        );
+        resetAniListMock();
+      }
     });
 
     // 47. The DUBBED shelf is catalog-only: live titles have NO dub data, so
     //     they must never be listed, and the route must not even ask AniList.
-    await test("GET /api/browse?view=dubbed lists only catalog titles with a verified dub", async () => {
+    await test("GET /api/browse?view=dubbed lists only catalog titles with a verified dub and paginates perPage", async () => {
       const ins = db.prepare(
         "INSERT INTO dub_checks (title_slug, ep_num, available, reason, checked_at) VALUES (?, ?, 1, 'probe', datetime('now'))"
       );
@@ -2031,6 +2039,7 @@ async function runTests() {
         assert.equal(res.status, 200);
         const data = await res.json();
         assert.equal(data.ok, true);
+        assert.equal(data.view, "dubbed");
         assert.deepEqual(
           data.results.map((t) => t.slug).sort(),
           ["ronin-of-the-neon-ward", "second-wind"],
@@ -2046,7 +2055,42 @@ async function runTests() {
           "no live AniList title may appear in the dubbed shelf"
         );
         assert.equal(data.pageInfo.total, 2, "the real total is the verified-dub catalog count");
+        assert.equal(data.pageInfo.perPage, 12, "default dubbed perPage is 12");
         assert.equal(anilistRequests.length, 0, "the dubbed shelf never asks AniList (no live dub data exists)");
+
+        const page1Res = await fetch(`${baseUrl}/api/browse?view=dubbed&perPage=1&page=1`);
+        assert.equal(page1Res.status, 200);
+        const page1 = await page1Res.json();
+        assert.equal(page1.results.length, 1, "perPage=1 returns 1 result on page 1");
+        assert.deepEqual(page1.pageInfo, {
+          total: 2,
+          currentPage: 1,
+          lastPage: 2,
+          hasNextPage: true,
+          perPage: 1,
+        });
+
+        const page2Res = await fetch(`${baseUrl}/api/browse?view=dubbed&perPage=1&page=2`);
+        assert.equal(page2Res.status, 200);
+        const page2 = await page2Res.json();
+        assert.equal(page2.results.length, 1, "perPage=1 returns 1 result on page 2");
+        assert.deepEqual(page2.pageInfo, {
+          total: 2,
+          currentPage: 2,
+          lastPage: 2,
+          hasNextPage: false,
+          perPage: 1,
+        });
+        assert.deepEqual(
+          [page1.results[0].slug, page2.results[0].slug].sort(),
+          ["ronin-of-the-neon-ward", "second-wind"],
+          "dubbed pagination steps across distinct verified catalog rows"
+        );
+
+        const clampRes = await fetch(`${baseUrl}/api/browse?view=dubbed&perPage=100`);
+        assert.equal(clampRes.status, 200);
+        const clamped = await clampRes.json();
+        assert.equal(clamped.pageInfo.perPage, 50, "dubbed perPage clamps upper bound to 50");
         resetAniListMock();
       } finally {
         db.prepare("DELETE FROM dub_checks WHERE title_slug IN ('second-wind', 'ronin-of-the-neon-ward')").run();
@@ -4505,7 +4549,6 @@ async function runTests() {
 
     await test("Multi Audio badge renders on homepage Top 10 and all card renderers using server tmdbId", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
-      const spotlightJs = readFileSync(fileURLToPath(new URL("../../ani-verse/js/index-spotlight.js", import.meta.url)), "utf8");
 
       // Top 10 carousel renders multiAudioBadge(t)
       const top10Src = js.match(/async function initTopTenTabs\(\)\s*\{[\s\S]*?\n  \}/);
@@ -4516,7 +4559,6 @@ async function runTests() {
       assert.ok(js.includes("multiAudioInlineBadge(t)"), "column/search renderers must include multiAudioInlineBadge(t)");
       assert.ok(js.includes("multiAudioInlineBadge(real)"), "schedule cards must include multiAudioInlineBadge(real)");
       assert.ok(js.includes("multiAudioDetailBadge(t)"), "spotlight slides must include multiAudioDetailBadge(t)");
-      assert.ok(spotlightJs.includes("badge-multi-audio"), "index-spotlight.js must render badge-multi-audio on static slide");
 
       // Server browse/search/airing responses carry tmdbId
       mockAniList({
@@ -5481,7 +5523,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5772,8 +5814,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5864,7 +5906,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6044,8 +6086,8 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=59"), `${file} bumped zoro-aizen.js to v=59`);
-        assert.ok(!html.includes("zoro-aizen.js?v=58"), `${file} has no stale zoro-aizen.js?v=58`);
+        assert.ok(html.includes("zoro-aizen.js?v=60"), `${file} bumped zoro-aizen.js to v=60`);
+        assert.ok(!html.includes("zoro-aizen.js?v=59"), `${file} has no stale zoro-aizen.js?v=59`);
         assert.ok(html.includes("zoro-aizen.css?v=43"), `${file} bumped zoro-aizen.css to v=43`);
         assert.ok(!html.includes("zoro-aizen.css?v=42"), `${file} has no stale zoro-aizen.css?v=42`);
       }
@@ -6115,6 +6157,54 @@ async function runTests() {
       assert.ok(css.includes("aspect-ratio: 1 / 1"), "zoro-aizen.css sizes episode buttons as square boxes");
       assert.ok(css.includes(".ep-no-search-match"), "zoro-aizen.css spans no-search-match across grid columns");
       assert.ok(!js.includes("ep-btn-title"), "zoro-aizen.js no longer renders .ep-btn-title text rows");
+    });
+
+    await test("All Anime honest labeling across nav links, drawer, browse-boot.js, and zoro-aizen.js", async () => {
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const relativePages = ["home.html", "detail.html", "browse.html", "watch.html", "schedule.html", "genres.html", "az-list.html"];
+      const rootPages = ["profile.html", "settings.html", "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html", "news.html", "guides.html"];
+
+      for (const file of relativePages) {
+        const html = readFileSync(`${pagesDir}/${file}`, "utf8");
+        assert.ok(html.includes('<a class="nav-link" href="browse?view=all">All Anime</a>'), `${file} links All Anime`);
+        assert.ok(!html.includes("browse?view=subbed"), `${file} has no stale view=subbed link`);
+      }
+      for (const file of rootPages) {
+        const html = readFileSync(`${pagesDir}/${file}`, "utf8");
+        assert.ok(html.includes('<a class="nav-link" href="/browse?view=all">All Anime</a>'), `${file} links /browse?view=all All Anime`);
+        assert.ok(!html.includes("browse?view=subbed"), `${file} has no stale view=subbed link`);
+      }
+
+      const browseHtml = readFileSync(`${pagesDir}/browse.html`, "utf8");
+      assert.ok(browseHtml.includes("js/browse-boot.js?v=5"), "browse.html bumped browse-boot.js to v=5");
+
+      const bootJs = readFileSync(`${pagesDir}/js/browse-boot.js`, "utf8");
+      assert.ok(bootJs.includes('view === "all" || view === "subbed"'), "browse-boot.js maps view=all and legacy view=subbed to mode all");
+      assert.ok(bootJs.includes('h.innerHTML = "All Anime"'), "browse-boot.js sets All Anime heading");
+      assert.ok(bootJs.includes("no subtitle-availability filter is applied"), "browse-boot.js states honestly no subtitle filter is applied");
+      assert.ok(bootJs.includes('"browse?view=all"'), "browse-boot.js highlights All Anime nav link");
+
+      const zoroJs = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+      assert.ok(zoroJs.includes('<a class="mobile-drawer-link" href="browse?view=all">All Anime</a>'), "mobile drawer links All Anime");
+      assert.ok(!zoroJs.includes("viewIsSubbed"), "zoro-aizen.js renamed viewIsSubbed");
+      assert.ok(zoroJs.includes('const viewIsAll = view === "all" || view === "subbed"'), "zoro-aizen.js handles view=all and legacy view=subbed");
+      assert.ok(zoroJs.includes("All Anime <span class=\"accent\">"), "zoro-aizen.js renders All Anime heading");
+      assert.ok(zoroJs.includes("no subtitle-availability filter is applied"), "zoro-aizen.js states no subtitle filter is applied");
+    });
+
+    await test("Homepage spotlight fallback uses neutral loading state without JUJUTSU KAISEN or kagerou-protocol", async () => {
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const homeHtml = readFileSync(`${pagesDir}/home.html`, "utf8");
+      const zoroJs = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+
+      assert.ok(!homeHtml.includes("JUJUTSU KAISEN"), "home.html has no hardcoded JUJUTSU KAISEN fallback");
+      assert.ok(!homeHtml.includes("kagerou-protocol"), "home.html has no hardcoded kagerou-protocol link");
+      assert.ok(!homeHtml.includes("spotlight-backdrop-default"), "home.html does not use kagerou default backdrop class");
+      assert.ok(!homeHtml.includes("index-spotlight.js"), "home.html does not load index-spotlight.js");
+      assert.ok(homeHtml.includes("Loading spotlight…"), "home.html includes neutral loading title");
+      assert.ok(homeHtml.includes("Loading trending anime…"), "home.html includes neutral loading description");
+      assert.ok(homeHtml.includes('<span class="spotlight-rank">Spotlight</span>'), "home.html includes neutral Spotlight rank");
+      assert.ok(zoroJs.includes("Trending spotlight is temporarily unavailable"), "zoro-aizen.js failure fallback stays neutral");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

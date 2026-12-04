@@ -1296,7 +1296,7 @@
             <a class="mobile-drawer-link" href="browse">Browse Catalog</a>
             <a class="mobile-drawer-link" href="genres">All Genres</a>
             <a class="mobile-drawer-link" href="schedule">Broadcast Schedule</a>
-            <a class="mobile-drawer-link" href="browse?view=subbed">Subbed</a>
+            <a class="mobile-drawer-link" href="browse?view=all">All Anime</a>
             <a class="mobile-drawer-link" href="browse?view=dubbed">Dubbed</a>
             <a class="mobile-drawer-link" href="browse?view=movie">Movies</a>
             <a class="mobile-drawer-link" href="browse?view=ona">ONAs</a>
@@ -2042,7 +2042,17 @@
     }
     if (!titles.length) {
       rendered = true;
-      applyBackdrop(sliderContainer.querySelector(".spotlight-slide"));
+      const staticSlide = sliderContainer.querySelector(".spotlight-slide");
+      if (staticSlide) {
+        staticSlide.removeAttribute("aria-busy");
+        const rankEl = staticSlide.querySelector(".spotlight-rank");
+        const titleEl = staticSlide.querySelector(".spotlight-title");
+        const descEl = staticSlide.querySelector(".spotlight-desc");
+        if (rankEl) rankEl.textContent = "Spotlight";
+        if (titleEl) titleEl.textContent = "Featured Anime";
+        if (descEl) descEl.textContent = "Trending spotlight is temporarily unavailable. Browse the catalog below.";
+      }
+      applyBackdrop(staticSlide);
       startAutoRotate();
       if (pendingDirs.length) drainTimer = setTimeout(drainPending, 150);
       return;
@@ -2729,7 +2739,7 @@
     const viewIsTopAiring = view === "top-airing";
     const viewIsTopUpcoming = view === "top-upcoming";
     
-    const viewIsSubbed = view === "subbed";
+    const viewIsAll = view === "all" || view === "subbed";
     const viewIsDubbed = view === "dubbed";
     const VIEW_FORMAT = { movie: "MOVIE", ona: "ONA", special: "SPECIAL", tv: "TV" };
     const VIEW_LABEL = { movie: "Movies", ona: "ONAs", special: "Specials", tv: "TV" };
@@ -2748,7 +2758,7 @@
 
     const state = {
       q: (params.get("q") || "").trim(),
-      sort: explicitSortParam || ((viewIsTopAiring || viewIsTopUpcoming || viewIsSubbed || initialGenre) ? "popular" : "trending"),
+      sort: explicitSortParam || ((viewIsTopAiring || viewIsTopUpcoming || viewIsAll || initialGenre) ? "popular" : "trending"),
       genre: initialGenre,
       format: params.get("format") || viewFormat || (kind === "film" ? "MOVIE" : ""),
       status: params.get("status") || (viewIsTopAiring ? "RELEASING" : viewIsTopUpcoming ? "NOT_YET_RELEASED" : ""),
@@ -2769,7 +2779,7 @@
     if (!["WINTER", "SPRING", "SUMMER", "FALL"].includes(state.season)) state.season = "";
 
     function defaultSortForState() {
-      return (state.genre || viewIsTopAiring || viewIsTopUpcoming || viewIsSubbed) ? "popular" : "trending";
+      return (state.genre || viewIsTopAiring || viewIsTopUpcoming || viewIsAll) ? "popular" : "trending";
     }
 
     function isSearch() { return !!state.q; }
@@ -2940,8 +2950,8 @@
         title = `Top <span class="accent">Airing</span>`;
       } else if (viewIsTopUpcoming) {
         title = `Top <span class="accent">Upcoming</span>`;
-      } else if (viewIsSubbed) {
-        title = `Subbed <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
+      } else if (viewIsAll) {
+        title = `All Anime <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Popular")}</span>`;
       } else if (viewIsDubbed) {
         title = `Dubbed <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsMovie) {
@@ -2957,8 +2967,8 @@
       headingEl.innerHTML = `<span>${title}${countPart}</span>`;
 
       if (subheadingEl) {
-        if (viewIsSubbed) {
-          subheadingEl.textContent = "Lists everything in the catalog with subtitles — all titles stream with subs.";
+        if (viewIsAll) {
+          subheadingEl.textContent = "Popular titles across the full catalog. No subtitle-availability filter is applied.";
         } else {
           const bits = [];
           if (chips.length > 1) bits.push(chips.slice(1).join(" · "));
@@ -2972,7 +2982,7 @@
       const note = document.getElementById("browse-view-note");
       if (!note) return;
       let text = "";
-      if (viewIsSubbed) text = "Lists everything in the catalog with subtitles.";
+      if (viewIsAll) text = "Showing the full catalog sorted by popularity; no subtitle-availability filter is applied.";
       else if (viewIsDubbed) text = "Dub status is verified for catalog titles only.";
       if (!text) {
         note.hidden = true;

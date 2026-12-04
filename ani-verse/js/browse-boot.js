@@ -27,7 +27,7 @@
   ]);
   if (el && ["trending", "popular", "top", "newest", "az", "name", "episodes", "updated", "favourites", "completed"].indexOf(s) >= 0) {
     el.value = s;
-  } else if (el && !s && (genreParam || viewParam === "subbed" || viewParam === "top-airing" || viewParam === "top-upcoming")) {
+  } else if (el && !s && (genreParam || viewParam === "all" || viewParam === "subbed" || viewParam === "top-airing" || viewParam === "top-upcoming")) {
     el.value = "popular";
   }
 
@@ -82,7 +82,7 @@
   var view = (p.get("view") || "").toLowerCase();
   var kind = (p.get("kind") || "").toLowerCase();
   var mode = q ? "search"
-    : view === "subbed" ? "subbed"
+    : (view === "all" || view === "subbed") ? "all"
     : view === "dubbed" ? "dubbed"
     : (view === "movie" || kind === "film") ? "movies"
     : view === "ona" ? "ona"
@@ -108,9 +108,9 @@
     } else if (mode === "tv") {
       h.innerHTML = "TV";
       if (sub) sub.textContent = "Television series in the live catalog.";
-    } else if (mode === "subbed") {
-      h.innerHTML = "Subbed";
-      if (sub) sub.textContent = "Lists everything in the catalog with subtitles — all titles stream with subs.";
+    } else if (mode === "all") {
+      h.innerHTML = "All Anime";
+      if (sub) sub.textContent = "Popular titles across the full catalog. No subtitle-availability filter is applied.";
     } else if (mode === "dubbed") {
       h.innerHTML = "Dubbed";
       if (sub) sub.textContent = "Catalog titles with a verified English dub.";
@@ -124,7 +124,7 @@
   }
   var note = document.getElementById("browse-view-note");
   if (note) {
-    if (mode === "subbed") { note.textContent = "Lists everything in the catalog with subtitles."; note.hidden = false; }
+    if (mode === "all") { note.textContent = "Showing the full catalog sorted by popularity; no subtitle-availability filter is applied."; note.hidden = false; }
     else if (mode === "dubbed") { note.textContent = "Dub status is verified for catalog titles only."; note.hidden = false; }
     else { note.textContent = ""; note.hidden = true; }
   }
@@ -132,7 +132,7 @@
     : mode === "ona" ? "browse?view=ona"
     : mode === "special" ? "browse?view=special"
     : mode === "tv" ? "browse?view=tv"
-    : mode === "subbed" ? "browse?view=subbed"
+    : mode === "all" ? "browse?view=all"
     : mode === "dubbed" ? "browse?view=dubbed"
     : mode === "topairing" ? "browse?view=top-airing"
     : mode === "topupcoming" ? "browse?view=top-upcoming"

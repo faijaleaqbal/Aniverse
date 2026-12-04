@@ -1139,6 +1139,10 @@ function catalogDubBrowse(query = {}) {
   const format = canonicalFormat(query.format);
   const sortKey = String(query.sort || "trending").toLowerCase();
   const page = Math.max(toInt(query.page, 1), 1);
+  const perPageRaw = Number(query.perPage);
+  const perPage = Number.isFinite(perPageRaw) && perPageRaw > 0
+    ? Math.max(1, Math.min(50, Math.floor(perPageRaw)))
+    : DUBBED_PAGE_SIZE;
 
   const where = [];
   const params = [];
@@ -1172,7 +1176,7 @@ function catalogDubBrowse(query = {}) {
       ORDER BY ${orderSql}
       LIMIT ? OFFSET ?
     `)
-    .all(...params, DUBBED_PAGE_SIZE, (page - 1) * DUBBED_PAGE_SIZE);
+    .all(...params, perPage, (page - 1) * perPage);
 
   return {
     ok: true,
@@ -1182,8 +1186,9 @@ function catalogDubBrowse(query = {}) {
     pageInfo: {
       total,
       currentPage: page,
-      lastPage: Math.max(1, Math.ceil(total / DUBBED_PAGE_SIZE)),
-      hasNextPage: page * DUBBED_PAGE_SIZE < total,
+      lastPage: Math.max(1, Math.ceil(total / perPage)),
+      hasNextPage: page * perPage < total,
+      perPage,
     },
   };
 }
@@ -1203,8 +1208,9 @@ app.get("/api/browse", async (req, res, next) => {
     /* A type view (?view=movie|ona|special|tv) is a format preset. It wins
        over a ?format= param so ?view=movie can never silently mean "TV". */
     const viewFormat = browseViewFormat(view);
+    const isAllView = view === "all" || view === "subbed";
     const browseArgs = {
-      sort: req.query.sort,
+      sort: req.query.sort || (isAllView ? "popular" : undefined),
       genre: req.query.genre,
       format: viewFormat || req.query.format,
       status: req.query.status,
@@ -1228,6 +1234,7 @@ app.get("/api/browse", async (req, res, next) => {
     res.json({
       ok: true,
       page: Math.max(toInt(req.query.page, 1), 1),
+      ...(isAllView ? { view: "all" } : {}),
       results: live.results.map((item) => withCatalogSlug(item, index)),
       pageInfo,
     });
