@@ -5454,7 +5454,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41)\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42)\b/.test(watchHtml), "watch.html bumped CSS version");
       assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
@@ -5746,8 +5746,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -6020,13 +6020,13 @@ async function runTests() {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
         assert.ok(html.includes("zoro-aizen.js?v=58"), `${file} bumped zoro-aizen.js to v=58`);
         assert.ok(!html.includes("zoro-aizen.js?v=56"), `${file} has no stale zoro-aizen.js?v=56`);
-        assert.ok(html.includes("zoro-aizen.css?v=41"), `${file} bumped zoro-aizen.css to v=41`);
-        assert.ok(!html.includes("zoro-aizen.css?v=40"), `${file} has no stale zoro-aizen.css?v=40`);
+        assert.ok(html.includes("zoro-aizen.css?v=42"), `${file} bumped zoro-aizen.css to v=42`);
+        assert.ok(!html.includes("zoro-aizen.css?v=41"), `${file} has no stale zoro-aizen.css?v=41`);
       }
       for (const cssOnlyFile of ["404.html", "reset-password.html"]) {
         const html = readFileSync(`${pagesDir}/${cssOnlyFile}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.css?v=41"), `${cssOnlyFile} bumped zoro-aizen.css to v=41`);
-        assert.ok(!html.includes("zoro-aizen.css?v=40"), `${cssOnlyFile} has no stale zoro-aizen.css?v=40`);
+        assert.ok(html.includes("zoro-aizen.css?v=42"), `${cssOnlyFile} bumped zoro-aizen.css to v=42`);
+        assert.ok(!html.includes("zoro-aizen.css?v=41"), `${cssOnlyFile} has no stale zoro-aizen.css?v=41`);
       }
     });
 

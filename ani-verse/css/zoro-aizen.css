@@ -6275,3 +6275,297 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
   border-color: #4d7c0f;
   color: #3f6212;
 }
+
+
+/* ==========================================================================
+   HOME REFRESH (Hallmark-aligned, scoped to homepage / spotlight / rails)
+   ========================================================================== */
+
+.home-page {
+  --home-max-width: 1440px;
+  --home-section-gap: 3.25rem;
+  --home-card-radius: 10px;
+  --home-card-border-hover: rgba(202, 233, 98, 0.45);
+  --home-card-shadow-hover: 0 14px 30px -10px rgba(0, 0, 0, 0.85), 0 0 18px rgba(202, 233, 98, 0.14);
+  --home-ring-shadow: 0 0 0 2px var(--zoro-lime);
+  --home-pill-hover-bg: rgba(202, 233, 98, 0.1);
+}
+
+[data-theme="light"] .home-page {
+  --home-card-border-hover: rgba(77, 124, 15, 0.45);
+  --home-card-shadow-hover: 0 12px 26px -10px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(77, 124, 15, 0.35);
+  --home-pill-hover-bg: rgba(77, 124, 15, 0.1);
+}
+
+html:has(body.home-page),
+body.home-page {
+  overflow-x: clip;
+}
+
+/* Capped centred container & vertical rhythm */
+.home-page .header-inner,
+.home-page .container-main,
+.spotlight-hero .spotlight-content,
+.spotlight-hero .spotlight-nav-anchor {
+  max-width: var(--home-max-width);
+  margin-inline: auto;
+}
+
+.home-page .home-section-mb,
+.home-page .live-rail-section,
+.home-page .zoko-continue-section {
+  margin-bottom: var(--home-section-gap);
+}
+
+.home-page .four-col-grid {
+  margin-top: 1.5rem;
+  margin-bottom: var(--home-section-gap);
+}
+
+/* Spotlight hero typography, spacing, and above-the-fold framing */
+@media (min-width: 601px) {
+  .spotlight-hero {
+    height: clamp(460px, 60vh, 540px);
+    min-height: 460px;
+  }
+}
+
+.spotlight-hero .spotlight-rank {
+  font-family: var(--font-main);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+  margin-bottom: 0.65rem;
+}
+
+.spotlight-hero .spotlight-title {
+  font-size: clamp(1.95rem, 4.3vw, 3.45rem);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.02em;
+  max-width: 18ch;
+  margin-bottom: 0.9rem;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.spotlight-hero .spotlight-badges {
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.spotlight-hero .spotlight-desc {
+  max-width: 58ch;
+  font-size: 0.98rem;
+  line-height: 1.6;
+  margin-bottom: 1.65rem;
+}
+
+.spotlight-hero .btn-watch-now {
+  transition: background-color 0.2s var(--ease-smooth), transform 0.2s var(--ease-smooth), box-shadow 0.2s var(--ease-smooth);
+}
+
+.spotlight-hero .btn-detail {
+  transition: background-color 0.2s var(--ease-smooth), border-color 0.2s var(--ease-smooth), transform 0.2s var(--ease-smooth);
+}
+
+.spotlight-hero .spotlight-arrow {
+  transition: background-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth);
+}
+
+.spotlight-hero .btn-watch-now:focus-visible,
+.spotlight-hero .btn-detail:focus-visible,
+.spotlight-hero .spotlight-arrow:focus-visible,
+.spotlight-hero .spotlight-title-link:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 3px;
+  transition: none;
+}
+
+/* Section-title hierarchy & untracked labels on homepage */
+.home-page .section-header-zoro {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.25rem;
+  margin-bottom: 1.35rem;
+}
+
+.home-page .section-title {
+  font-size: clamp(1.25rem, 2vw, 1.55rem);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+.home-page .section-subtitle-mono {
+  display: block;
+  font-family: var(--font-main);
+  font-size: 0.84rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  color: var(--text-sub);
+  margin-top: 0.2rem;
+}
+
+.home-page .section-view-all {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-sub);
+  padding: 0.35rem 0.8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  transition: color 0.18s var(--ease-smooth), background-color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth);
+}
+
+.home-page .section-view-all:hover {
+  color: var(--zoro-lime);
+  background: var(--home-pill-hover-bg);
+  border-color: var(--home-card-border-hover);
+}
+
+.home-page .section-view-all:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 2px;
+  transition: none;
+}
+
+/* Top 10 rail & card hover/focus polish */
+.section-trending {
+  padding: 2.75rem 0 2.25rem;
+}
+
+.section-trending .trending-item {
+  border-radius: var(--home-card-radius);
+  transition: transform 0.22s var(--ease-smooth), border-color 0.22s var(--ease-smooth), box-shadow 0.22s var(--ease-smooth);
+}
+
+.section-trending .trending-item:hover {
+  transform: translateY(-4px);
+  border-color: var(--home-card-border-hover);
+  box-shadow: var(--home-card-shadow-hover);
+}
+
+.section-trending .trending-item:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 2px;
+  border-color: var(--zoro-lime);
+  transition: none;
+}
+
+.section-trending .trending-arrow {
+  transition: background-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth);
+}
+
+.section-trending .trending-arrow:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 2px;
+  transition: none;
+}
+
+.home-page .top10-tab,
+.home-page .genre-chip-zoro {
+  transition: background-color 0.18s var(--ease-smooth), color 0.18s var(--ease-smooth), border-color 0.18s var(--ease-smooth), box-shadow 0.18s var(--ease-smooth);
+}
+
+.home-page .top10-tab:focus-visible,
+.home-page .genre-chip-zoro:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 2px;
+  transition: none;
+}
+
+/* 3-column featured blocks polish */
+.home-page .four-col-grid .col-block {
+  border-radius: 14px;
+}
+
+.home-page .four-col-grid .col-item {
+  transition: background-color 0.18s var(--ease-smooth), transform 0.18s var(--ease-smooth);
+}
+
+.home-page .four-col-grid .col-item:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 2px;
+  transition: none;
+}
+
+/* Homepage catalog grids & cards */
+@media (min-width: 1201px) {
+  .home-page .cards-grid-zoro {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.home-page .zoro-card {
+  border-radius: var(--home-card-radius);
+  transition: transform 0.22s var(--ease-smooth), border-color 0.22s var(--ease-smooth), box-shadow 0.22s var(--ease-smooth);
+}
+
+.home-page .zoro-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--home-card-border-hover);
+  box-shadow: var(--home-card-shadow-hover);
+}
+
+.home-page .zoro-card:has(:focus-visible) {
+  border-color: var(--zoro-lime);
+  box-shadow: var(--home-ring-shadow);
+}
+
+.home-page .zoro-card a:focus-visible {
+  outline: 2px solid var(--zoro-lime);
+  outline-offset: 2px;
+  transition: none;
+}
+
+.home-page .zoro-card-title {
+  overflow-wrap: break-word;
+  min-width: 0;
+  transition: color 0.18s var(--ease-smooth);
+}
+
+@media (max-width: 600px) {
+  .home-page {
+    --home-section-gap: 2.25rem;
+  }
+
+  .section-trending {
+    padding: 2rem 0 1.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spotlight-hero .spotlight-slide,
+  .spotlight-hero .spotlight-backdrop,
+  .spotlight-hero .btn-watch-now,
+  .spotlight-hero .btn-detail,
+  .spotlight-hero .spotlight-arrow,
+  .section-trending .trending-item,
+  .section-trending .trending-poster-wrap img,
+  .section-trending .trending-arrow,
+  .home-page .zoro-card,
+  .home-page .zoro-card-poster img,
+  .home-page .zoro-play-overlay,
+  .home-page .zoro-play-circle,
+  .home-page .zoro-card-title,
+  .home-page .four-col-grid .col-item,
+  .home-page .genre-chip-zoro,
+  .home-page .top10-tab,
+  .home-page .section-view-all {
+    transition: none;
+    animation: none;
+  }
+
+  .spotlight-hero .spotlight-slide.is-active .spotlight-backdrop,
+  .spotlight-hero .btn-watch-now:hover,
+  .section-trending .trending-item:hover,
+  .section-trending .trending-item:hover .trending-poster-wrap img,
+  .home-page .zoro-card:hover,
+  .home-page .zoro-card:hover .zoro-card-poster img,
+  .home-page .zoro-card:hover .zoro-play-circle {
+    transform: none;
+  }
+}
