@@ -85,7 +85,7 @@ export function linkOrCreateAccount({ provider, providerUserId, email, name }) {
     } else {
       isNewAccount = true;
       const accountEmail = cleanEmail || placeholderEmail(provider, pid);
-      const avatarTone = Math.floor(Math.random() * 6) + 1;
+      const avatarTone = Math.floor(Math.random() * 12) + 1;
       /* A placeholder .invalid address can already exist if someone squatted
          it locally — on UNIQUE conflict, link the existing row instead of
          crashing (audit C9). */

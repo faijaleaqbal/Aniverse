@@ -7,11 +7,11 @@
   <title>My Profile | AniFlick</title>
   <meta name="description" content="Manage your AniFlick profile, continue watching, watchlist, watch history, and password.">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="preload" href="/css/zoro-aizen.css?v=44" as="style">
-  <link rel="preload" href="/js/zoro-aizen.js?v=62" as="script">
+  <link rel="preload" href="/css/zoro-aizen.css?v=45" as="style">
+  <link rel="preload" href="/js/zoro-aizen.js?v=63" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="/css/zoro-aizen.css?v=44">
+  <link rel="stylesheet" href="/css/zoro-aizen.css?v=45">
 </head>
 <body class="profile-page-body">
 
@@ -179,7 +179,7 @@
 
                 <div class="profile-card-avatar-col">
                   <button type="button" class="profile-avatar-edit-btn" id="profile-avatar-edit-btn" aria-label="Change avatar" title="Change avatar">
-                    <span class="profile-avatar avatar-tone-1" id="profile-avatar" aria-hidden="true">U</span>
+                    <span class="profile-avatar avatar-tone-1" id="profile-avatar" aria-hidden="true"></span>
                     <span class="profile-avatar-badge" aria-hidden="true">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                     </span>
@@ -239,26 +239,44 @@
       <div class="avatar-modal-card">
         <button type="button" class="modal-close-cross" id="avatar-picker-close" aria-label="Close avatar picker">&times;</button>
         <h2 class="avatar-picker-title" id="avatar-picker-title">Choose Avatar</h2>
-        <p class="avatar-picker-subtitle">Select a color tone for your avatar.</p>
+        <p class="avatar-picker-subtitle">Choose an anime avatar for your profile.</p>
         <div class="profile-form-msg" id="avatar-picker-msg" role="status" aria-live="polite" hidden></div>
-        <div class="avatar-picker-grid" id="avatar-picker-grid" role="group" aria-label="Avatar presets">
-          <button type="button" class="avatar-picker-option" data-tone="1" aria-label="Avatar tone 1" aria-pressed="false">
-            <span class="avatar-picker-swatch avatar-tone-1">U</span>
+        <div class="avatar-picker-grid" id="avatar-picker-grid" role="group" aria-label="Anime avatar presets">
+          <button type="button" class="avatar-picker-option" data-tone="1" aria-label="Anime avatar 1" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-1" aria-hidden="true"></span>
           </button>
-          <button type="button" class="avatar-picker-option" data-tone="2" aria-label="Avatar tone 2" aria-pressed="false">
-            <span class="avatar-picker-swatch avatar-tone-2">U</span>
+          <button type="button" class="avatar-picker-option" data-tone="2" aria-label="Anime avatar 2" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-2" aria-hidden="true"></span>
           </button>
-          <button type="button" class="avatar-picker-option" data-tone="3" aria-label="Avatar tone 3" aria-pressed="false">
-            <span class="avatar-picker-swatch avatar-tone-3">U</span>
+          <button type="button" class="avatar-picker-option" data-tone="3" aria-label="Anime avatar 3" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-3" aria-hidden="true"></span>
           </button>
-          <button type="button" class="avatar-picker-option" data-tone="4" aria-label="Avatar tone 4" aria-pressed="false">
-            <span class="avatar-picker-swatch avatar-tone-4">U</span>
+          <button type="button" class="avatar-picker-option" data-tone="4" aria-label="Anime avatar 4" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-4" aria-hidden="true"></span>
           </button>
-          <button type="button" class="avatar-picker-option" data-tone="5" aria-label="Avatar tone 5" aria-pressed="false">
-            <span class="avatar-picker-swatch avatar-tone-5">U</span>
+          <button type="button" class="avatar-picker-option" data-tone="5" aria-label="Anime avatar 5" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-5" aria-hidden="true"></span>
           </button>
-          <button type="button" class="avatar-picker-option" data-tone="6" aria-label="Avatar tone 6" aria-pressed="false">
-            <span class="avatar-picker-swatch avatar-tone-6">U</span>
+          <button type="button" class="avatar-picker-option" data-tone="6" aria-label="Anime avatar 6" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-6" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="7" aria-label="Anime avatar 7" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-7" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="8" aria-label="Anime avatar 8" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-8" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="9" aria-label="Anime avatar 9" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-9" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="10" aria-label="Anime avatar 10" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-10" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="11" aria-label="Anime avatar 11" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-11" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="avatar-picker-option" data-tone="12" aria-label="Anime avatar 12" aria-pressed="false">
+            <span class="avatar-picker-swatch avatar-tone-12" aria-hidden="true"></span>
           </button>
         </div>
       </div>
@@ -302,7 +320,7 @@
     </div>
   </footer>
 
-  <script src="/js/zoro-aizen.js?v=62"></script>
+  <script src="/js/zoro-aizen.js?v=63"></script>
   <script src="/js/cookie-consent.js?v=1"></script>
 </body>
 </html>

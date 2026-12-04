@@ -928,6 +928,7 @@ img.zoro-brand-icon {
   height: 24px;
   flex-shrink: 0;
   border-radius: 50%;
+  overflow: hidden;
   background: var(--zoro-lime);
   color: #000;
   font-weight: 800;
@@ -2388,6 +2389,7 @@ main.grid-is-empty .zoro-empty-state {
   width: 44px;
   height: 44px;
   border-radius: 50%;
+  overflow: hidden;
   background: var(--zoro-lime);
   color: #000;
   font-weight: 800;
@@ -5175,6 +5177,7 @@ body.profile-page-body {
   width: 112px;
   height: 112px;
   border-radius: 50%;
+  overflow: hidden;
   flex-shrink: 0;
   background: rgba(202, 223, 81, 0.14);
   border: 2px solid rgba(202, 223, 81, 0.6);
@@ -6093,6 +6096,45 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
   color: #0A0D13;
   border-color: rgba(249, 115, 22, 0.75);
 }
+.avatar-tone-7 {
+  background: #F472B6;
+  color: #0A0D13;
+  border-color: rgba(244, 114, 182, 0.75);
+}
+.avatar-tone-8 {
+  background: #60A5FA;
+  color: #0A0D13;
+  border-color: rgba(96, 165, 250, 0.75);
+}
+.avatar-tone-9 {
+  background: #EF4444;
+  color: #0A0D13;
+  border-color: rgba(239, 68, 68, 0.75);
+}
+.avatar-tone-10 {
+  background: #2DD4BF;
+  color: #0A0D13;
+  border-color: rgba(45, 212, 191, 0.75);
+}
+.avatar-tone-11 {
+  background: #FACC15;
+  color: #0A0D13;
+  border-color: rgba(250, 204, 21, 0.75);
+}
+.avatar-tone-12 {
+  background: #E879F9;
+  color: #0A0D13;
+  border-color: rgba(232, 121, 249, 0.75);
+}
+
+.user-avatar-circle svg,
+.user-comment-avatar svg,
+.profile-avatar svg,
+.avatar-picker-swatch svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
 
 .user-avatar-circle.avatar-tone-1,
 .user-avatar-circle.avatar-tone-2,
@@ -6100,24 +6142,48 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
 .user-avatar-circle.avatar-tone-4,
 .user-avatar-circle.avatar-tone-5,
 .user-avatar-circle.avatar-tone-6,
+.user-avatar-circle.avatar-tone-7,
+.user-avatar-circle.avatar-tone-8,
+.user-avatar-circle.avatar-tone-9,
+.user-avatar-circle.avatar-tone-10,
+.user-avatar-circle.avatar-tone-11,
+.user-avatar-circle.avatar-tone-12,
 .user-comment-avatar.avatar-tone-1,
 .user-comment-avatar.avatar-tone-2,
 .user-comment-avatar.avatar-tone-3,
 .user-comment-avatar.avatar-tone-4,
 .user-comment-avatar.avatar-tone-5,
 .user-comment-avatar.avatar-tone-6,
+.user-comment-avatar.avatar-tone-7,
+.user-comment-avatar.avatar-tone-8,
+.user-comment-avatar.avatar-tone-9,
+.user-comment-avatar.avatar-tone-10,
+.user-comment-avatar.avatar-tone-11,
+.user-comment-avatar.avatar-tone-12,
 .profile-avatar.avatar-tone-1,
 .profile-avatar.avatar-tone-2,
 .profile-avatar.avatar-tone-3,
 .profile-avatar.avatar-tone-4,
 .profile-avatar.avatar-tone-5,
 .profile-avatar.avatar-tone-6,
+.profile-avatar.avatar-tone-7,
+.profile-avatar.avatar-tone-8,
+.profile-avatar.avatar-tone-9,
+.profile-avatar.avatar-tone-10,
+.profile-avatar.avatar-tone-11,
+.profile-avatar.avatar-tone-12,
 [data-theme="light"] .profile-avatar.avatar-tone-1,
 [data-theme="light"] .profile-avatar.avatar-tone-2,
 [data-theme="light"] .profile-avatar.avatar-tone-3,
 [data-theme="light"] .profile-avatar.avatar-tone-4,
 [data-theme="light"] .profile-avatar.avatar-tone-5,
-[data-theme="light"] .profile-avatar.avatar-tone-6 {
+[data-theme="light"] .profile-avatar.avatar-tone-6,
+[data-theme="light"] .profile-avatar.avatar-tone-7,
+[data-theme="light"] .profile-avatar.avatar-tone-8,
+[data-theme="light"] .profile-avatar.avatar-tone-9,
+[data-theme="light"] .profile-avatar.avatar-tone-10,
+[data-theme="light"] .profile-avatar.avatar-tone-11,
+[data-theme="light"] .profile-avatar.avatar-tone-12 {
   color: #0A0D13;
 }
 
@@ -6127,6 +6193,12 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
 [data-theme="light"] .profile-avatar.avatar-tone-4 { background: #34D399; border-color: rgba(4, 120, 87, 0.45); }
 [data-theme="light"] .profile-avatar.avatar-tone-5 { background: #FBBF24; border-color: rgba(180, 83, 9, 0.45); }
 [data-theme="light"] .profile-avatar.avatar-tone-6 { background: #F97316; border-color: rgba(194, 65, 12, 0.45); }
+[data-theme="light"] .profile-avatar.avatar-tone-7 { background: #F472B6; border-color: rgba(190, 24, 93, 0.45); }
+[data-theme="light"] .profile-avatar.avatar-tone-8 { background: #60A5FA; border-color: rgba(29, 78, 216, 0.45); }
+[data-theme="light"] .profile-avatar.avatar-tone-9 { background: #EF4444; border-color: rgba(185, 28, 28, 0.45); }
+[data-theme="light"] .profile-avatar.avatar-tone-10 { background: #2DD4BF; border-color: rgba(15, 118, 110, 0.45); }
+[data-theme="light"] .profile-avatar.avatar-tone-11 { background: #FACC15; border-color: rgba(161, 98, 7, 0.45); }
+[data-theme="light"] .profile-avatar.avatar-tone-12 { background: #E879F9; border-color: rgba(134, 25, 143, 0.45); }
 
 .profile-avatar-edit-btn {
   position: relative;
@@ -6181,7 +6253,9 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
 }
 .avatar-modal-card {
   width: 100%;
-  max-width: 400px;
+  max-width: 450px;
+  max-height: 90vh;
+  overflow-y: auto;
   background: #171A23;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 16px;
@@ -6202,8 +6276,8 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
 }
 .avatar-picker-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.9rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.85rem;
   justify-items: center;
   margin-top: 0.75rem;
 }
@@ -6226,6 +6300,7 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
   width: 70px;
   height: 70px;
   border-radius: 50%;
+  overflow: hidden;
   border: 2px solid transparent;
   display: flex;
   align-items: center;
@@ -6235,7 +6310,21 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
   user-select: none;
 }
 .avatar-picker-option.is-selected .avatar-picker-swatch {
+  border-color: #CADF51;
   box-shadow: 0 0 0 3px #0A0D13, 0 0 0 5px #CADF51;
+}
+@media (max-width: 480px) {
+  .avatar-modal-card {
+    padding: 1.35rem 1.15rem;
+  }
+  .avatar-picker-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+  .avatar-picker-swatch {
+    width: 60px;
+    height: 60px;
+  }
 }
 
 .profile-inline-edit-row {
@@ -6446,6 +6535,7 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
   color: #3f6212;
 }
 [data-theme="light"] .avatar-picker-option.is-selected .avatar-picker-swatch {
+  border-color: #4d7c0f;
   box-shadow: 0 0 0 3px #ffffff, 0 0 0 5px #4d7c0f;
 }
 

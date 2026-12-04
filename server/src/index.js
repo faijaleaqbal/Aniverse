@@ -358,7 +358,7 @@ app.post("/api/auth/register", async (req, res, next) => {
 
     const passwordHash = await hashPassword(password);
     const now = nowIso();
-    const avatarTone = Math.floor(Math.random() * 6) + 1;
+    const avatarTone = Math.floor(Math.random() * 12) + 1;
 
     const result = db.prepare(`
       INSERT INTO users (email, password_hash, name, avatar_tone, created_at, updated_at)
@@ -523,8 +523,8 @@ app.post("/api/auth/change-password", requireAuth, async (req, res, next) => {
 
 app.post("/api/auth/avatar", requireAuth, (req, res) => {
   const tone = req.body.avatarTone;
-  if (typeof tone !== "number" || !Number.isInteger(tone) || tone < 1 || tone > 6) {
-    throw badRequest("Avatar tone must be an integer between 1 and 6.");
+  if (typeof tone !== "number" || !Number.isInteger(tone) || tone < 1 || tone > 12) {
+    throw badRequest("Avatar tone must be an integer between 1 and 12.");
   }
   const now = nowIso();
   db.prepare("UPDATE users SET avatar_tone = ?, updated_at = ? WHERE id = ?").run(

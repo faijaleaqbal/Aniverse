@@ -136,15 +136,6 @@
       .replace(/'/g, "&#39;");
   }
 
-  function normalizeAvatarTone(tone) {
-    const n = Number(tone);
-    return Number.isInteger(n) && n >= 1 && n <= 6 ? n : 1;
-  }
-
-  function avatarToneClass(tone) {
-    return `avatar-tone-${normalizeAvatarTone(tone)}`;
-  }
-
   const LS_TITLE_LANG_KEY = "aniflick-title-lang";
   const CANONICAL_ORIGIN = "https://aniflick.duckdns.org";
   const titleLangListeners = new Set();
@@ -389,7 +380,104 @@
   }
 
   /* __COMMENT_TEXT_LOGIC_START__ */
-  
+
+  function normalizeAvatarTone(tone) {
+    const n = Number(tone);
+    return Number.isInteger(n) && n >= 1 && n <= 12 ? n : 1;
+  }
+
+  function avatarToneClass(tone) {
+    return `avatar-tone-${normalizeAvatarTone(tone)}`;
+  }
+
+  const ANIME_AVATAR_SPECS = [
+    { bg: "#1E293B", aura: "#CADF51", hair: "#1B2234", hi: "#475569", skin: "#FDE2C8", shadow: "#F3C39D", eye: "#A3E635", collar: "#0F172A", trim: "#CADF51", hairStyle: "spiky", eyeStyle: "sharp", mouth: "smirk", acc: "headphones", accA: "#CADF51", accB: "#334155" },
+    { bg: "#0F2942", aura: "#38BDF8", hair: "#DCE8F7", hi: "#FFFFFF", skin: "#FCE5D8", shadow: "#EABFB0", eye: "#38BDF8", collar: "#1E3A5F", trim: "#7DD3FC", hairStyle: "bob", eyeStyle: "bright", mouth: "smile", acc: "star_pin", accA: "#FACC15", accB: "#FEF08A" },
+    { bg: "#261844", aura: "#A78BFA", hair: "#7C3AED", hi: "#C4B5FD", skin: "#FCDFD3", shadow: "#E8B7A7", eye: "#C084FC", collar: "#1E1B4B", trim: "#F472B6", hairStyle: "twintail", eyeStyle: "wink", mouth: "cheer", acc: "cat_ears", accA: "#7C3AED", accB: "#F472B6" },
+    { bg: "#0D332B", aura: "#34D399", hair: "#16302B", hi: "#2D6A5B", skin: "#E8B996", shadow: "#CE966E", eye: "#34D399", collar: "#114232", trim: "#6EE7B7", hairStyle: "wavy", eyeStyle: "gentle", mouth: "smile", acc: "glasses", accA: "#E2E8F0", accB: "#A7F3D0" },
+    { bg: "#3B230A", aura: "#FBBF24", hair: "#EA580C", hi: "#FB923C", skin: "#DDA87A", shadow: "#BE8454", eye: "#F59E0B", collar: "#1F2937", trim: "#FBBF24", hairStyle: "tousled", eyeStyle: "sharp", mouth: "cheer", acc: "cap", accA: "#1F2937", accB: "#FBBF24" },
+    { bg: "#3B1810", aura: "#F97316", hair: "#5C2D1E", hi: "#9A523B", skin: "#FBD7C4", shadow: "#E5AF96", eye: "#FB7185", collar: "#2A1817", trim: "#FB7185", hairStyle: "hime", eyeStyle: "bright", mouth: "smile", acc: "bow", accA: "#F43F5E", accB: "#FDA4AF" },
+    { bg: "#3D162E", aura: "#F472B6", hair: "#F472B6", hi: "#FBCFE8", skin: "#FFE4DC", shadow: "#F0BCC0", eye: "#EC4899", collar: "#2E1025", trim: "#F9A8D4", hairStyle: "braid_bob", eyeStyle: "bright", mouth: "cheer", acc: "bunny_ribbon", accA: "#FDF2F8", accB: "#EC4899" },
+    { bg: "#131D3B", aura: "#60A5FA", hair: "#1E3A8A", hi: "#3B82F6", skin: "#F9DEC9", shadow: "#E0B99C", eye: "#FACC15", collar: "#111827", trim: "#EF4444", hairStyle: "windswept", eyeStyle: "cool", mouth: "calm", acc: "kitsune_mask", accA: "#F8FAFC", accB: "#EF4444" },
+    { bg: "#331118", aura: "#EF4444", hair: "#E2E8F0", hi: "#FFFFFF", skin: "#C68B63", shadow: "#A46B46", eye: "#EF4444", collar: "#18181B", trim: "#DC2626", hairStyle: "messy", eyeStyle: "sharp", mouth: "smirk", acc: "headband", accA: "#991B1B", accB: "#FCA5A5" },
+    { bg: "#0D2B33", aura: "#2DD4BF", hair: "#0F766E", hi: "#2DD4BF", skin: "#8D5534", shadow: "#6E3E22", eye: "#2DD4BF", collar: "#0F172A", trim: "#FDE047", hairStyle: "flowing", eyeStyle: "gentle", mouth: "smile", acc: "crescent", accA: "#FDE047", accB: "#FEF9C3" },
+    { bg: "#2B220A", aura: "#FACC15", hair: "#EAB308", hi: "#FEF08A", skin: "#FAD9C1", shadow: "#DFB293", eye: "#3B82F6", collar: "#1E293B", trim: "#38BDF8", hairStyle: "sidepart", eyeStyle: "bright", mouth: "smirk", acc: "goggles", accA: "#334155", accB: "#38BDF8" },
+    { bg: "#321127", aura: "#E879F9", hair: "#9D174D", hi: "#F472B6", skin: "#A56947", shadow: "#854F31", eye: "#E879F9", collar: "#1F2937", trim: "#F472B6", hairStyle: "undercut", eyeStyle: "cool", mouth: "calm", acc: "beanie", accA: "#1F2937", accB: "#F472B6" }
+  ];
+
+  function buildStaticAnimeAvatarSvg(p) {
+    const backHair = {
+      spiky: `<path d="M20 52 L14 34 L25 32 L28 16 L44 20 L54 12 L64 21 L77 18 L76 34 L86 38 L78 54 Z" fill="${p.hair}"/>`,
+      bob: `<path d="M22 46 C20 20 80 20 78 46 L81 74 C72 78 65 76 62 72 L38 72 C35 76 28 78 19 74 Z" fill="${p.hair}"/>`,
+      twintail: `<path d="M24 44 C22 18 78 18 76 44 Z M18 36 C9 44 10 68 18 82 C25 74 26 56 26 42 Z M82 36 C91 44 90 68 82 82 C75 74 74 56 74 42 Z" fill="${p.hair}"/>`,
+      wavy: `<path d="M22 48 C18 18 82 18 78 48 C83 62 78 78 72 86 L28 86 C22 78 17 62 22 48 Z" fill="${p.hair}"/>`,
+      tousled: `<path d="M22 50 C20 22 80 22 78 50 L74 62 L26 62 Z" fill="${p.hair}"/>`,
+      hime: `<path d="M22 44 C22 18 78 18 78 44 L80 90 L20 90 Z" fill="${p.hair}"/>`,
+      braid_bob: `<path d="M22 48 C22 20 78 20 78 48 L76 68 L24 68 Z M21 56 C16 66 17 78 22 84 C26 78 27 66 26 56 Z M79 56 C84 66 83 78 78 84 C74 78 73 66 74 56 Z" fill="${p.hair}"/>`,
+      windswept: `<path d="M16 48 L24 22 L46 16 L72 20 L86 36 L76 54 L24 56 Z" fill="${p.hair}"/>`,
+      messy: `<path d="M18 48 L16 32 L28 24 L36 14 L52 18 L66 14 L75 26 L84 36 L78 52 Z" fill="${p.hair}"/>`,
+      flowing: `<path d="M20 46 C18 16 82 16 80 46 C86 64 82 84 74 92 L26 92 C18 84 14 64 20 46 Z" fill="${p.hair}"/>`,
+      sidepart: `<path d="M23 48 C22 20 78 20 78 48 L75 64 L25 64 Z" fill="${p.hair}"/>`,
+      undercut: `<path d="M25 46 C24 20 76 20 75 46 L72 58 L28 58 Z" fill="${p.hair}"/>`
+    }[p.hairStyle];
+
+    const bangs = {
+      spiky: `<path d="M25 42 C25 22 75 22 75 42 L68 35 L60 47 L52 34 L43 49 L35 35 Z" fill="${p.hair}"/><path d="M36 27 Q50 23 64 27" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.65"/>`,
+      bob: `<path d="M25 43 C25 22 75 22 75 43 C69 40 64 41 60 44 L54 35 L47 45 L40 36 L33 44 Z" fill="${p.hair}"/><path d="M34 29 Q50 26 66 29" stroke="${p.hi}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="0.75"/>`,
+      twintail: `<path d="M26 42 C26 21 74 21 74 42 L65 36 L58 46 L50 35 L42 46 L35 36 Z" fill="${p.hair}"/><path d="M36 28 Q50 25 64 28" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.7"/>`,
+      wavy: `<path d="M25 44 C26 20 74 20 75 44 C68 37 59 35 51 44 C43 34 33 36 25 44 Z" fill="${p.hair}"/><path d="M35 28 Q50 24 65 28" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.55"/>`,
+      tousled: `<path d="M25 43 C26 22 74 22 75 43 L67 36 L61 46 L50 34 L40 46 L33 37 Z" fill="${p.hair}"/>`,
+      hime: `<path d="M24 62 L24 38 C26 21 74 21 76 38 L76 62 L70 58 L70 39 L30 39 L30 58 Z" fill="${p.hair}"/><path d="M36 28 Q50 25 64 28" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.5"/>`,
+      braid_bob: `<path d="M26 42 C27 21 73 21 74 42 L64 38 L55 45 L49 36 L41 45 L34 38 Z" fill="${p.hair}"/><path d="M35 28 Q50 25 65 28" stroke="${p.hi}" stroke-width="2.2" fill="none" stroke-linecap="round" opacity="0.75"/>`,
+      windswept: `<path d="M24 42 C26 20 76 20 76 42 C66 33 56 34 45 46 L40 34 L28 44 Z" fill="${p.hair}"/><path d="M38 26 Q54 24 68 30" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.6"/>`,
+      messy: `<path d="M24 44 L31 24 L42 36 L52 21 L60 39 L69 25 L76 44 L66 37 L58 47 L49 36 L39 48 L32 37 Z" fill="${p.hair}"/>`,
+      flowing: `<path d="M25 43 C27 20 73 20 75 43 C66 35 58 34 50 42 C42 34 34 35 25 43 Z" fill="${p.hair}"/><path d="M35 27 Q50 24 65 27" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.6"/>`,
+      sidepart: `<path d="M25 44 C26 21 74 21 75 44 C64 33 48 30 33 43 L28 36 Z" fill="${p.hair}"/><path d="M38 27 Q54 24 67 29" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.7"/>`,
+      undercut: `<path d="M26 40 C28 21 72 21 74 40 L63 34 L53 43 L44 33 L33 42 Z" fill="${p.hair}"/><path d="M37 27 Q52 24 64 28" stroke="${p.hi}" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.6"/>`
+    }[p.hairStyle];
+
+    const leftEye = `<ellipse cx="40" cy="49" rx="5" ry="5.8" fill="#FFFFFF"/><ellipse cx="40.5" cy="49.5" rx="4" ry="4.8" fill="${p.eye}"/><circle cx="40.5" cy="49.5" r="2.2" fill="#0F172A"/><circle cx="38.8" cy="47.4" r="1.6" fill="#FFFFFF"/><circle cx="42" cy="51.6" r="0.8" fill="#FFFFFF"/><path d="M34 45 Q40 41.5 46 45" stroke="#141824" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+    const rightEyeOpen = `<ellipse cx="60" cy="49" rx="5" ry="5.8" fill="#FFFFFF"/><ellipse cx="59.5" cy="49.5" rx="4" ry="4.8" fill="${p.eye}"/><circle cx="59.5" cy="49.5" r="2.2" fill="#0F172A"/><circle cx="57.8" cy="47.4" r="1.6" fill="#FFFFFF"/><circle cx="61" cy="51.6" r="0.8" fill="#FFFFFF"/><path d="M54 45 Q60 41.5 66 45" stroke="#141824" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+    const rightEyeWink = `<path d="M54.5 49.5 Q60 44.5 65.5 49.5" stroke="#141824" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
+    const coolOverlay = p.eyeStyle === "cool"
+      ? `<path d="M34 44 L46 46 L46 48 L34 47 Z M54 46 L66 44 L66 47 L54 48 Z" fill="${p.shadow}" opacity="0.55"/>`
+      : "";
+    const brows = p.eyeStyle === "sharp"
+      ? `<path d="M34 41 L46 43 M54 43 L66 41" stroke="#141824" stroke-width="1.9" stroke-linecap="round"/>`
+      : `<path d="M34 41.5 Q40 39.5 45.5 41.5 M54.5 41.5 Q60 39.5 66 41.5" stroke="#141824" stroke-width="1.6" fill="none" stroke-linecap="round"/>`;
+    const eyes = `${leftEye}${p.eyeStyle === "wink" ? rightEyeWink : rightEyeOpen}${coolOverlay}${brows}`;
+
+    const mouth = {
+      smile: `<path d="M44.5 63 Q50 67 55.5 63" stroke="#9A3412" stroke-width="2" fill="none" stroke-linecap="round"/>`,
+      cheer: `<path d="M44 62 Q50 69 56 62 Z" fill="#991B1B"/><path d="M46.5 65.5 Q50 67.5 53.5 65.5" fill="#FB7185"/>`,
+      smirk: `<path d="M45 64 Q51 65 56 61.5" stroke="#9A3412" stroke-width="2" fill="none" stroke-linecap="round"/>`,
+      calm: `<path d="M46 64 L54 63.5" stroke="#9A3412" stroke-width="1.9" fill="none" stroke-linecap="round"/>`
+    }[p.mouth];
+
+    const accessory = {
+      headphones: `<path d="M23 48 C23 21 77 21 77 48" stroke="${p.accB}" stroke-width="4.5" fill="none"/><rect x="17" y="42" width="8" height="17" rx="4" fill="${p.accB}" stroke="${p.accA}" stroke-width="1.8"/><rect x="75" y="42" width="8" height="17" rx="4" fill="${p.accB}" stroke="${p.accA}" stroke-width="1.8"/>`,
+      star_pin: `<polygon points="68,26 70,31 75,31 71,34 72.5,39 68,36 63.5,39 65,34 61,31 66,31" fill="${p.accA}" stroke="#1E293B" stroke-width="1"/>`,
+      cat_ears: `<path d="M25 32 L21 12 L38 22 Z" fill="${p.accA}"/><path d="M26 28 L24 17 L34 23 Z" fill="${p.accB}"/><path d="M75 32 L79 12 L62 22 Z" fill="${p.accA}"/><path d="M74 28 L76 17 L66 23 Z" fill="${p.accB}"/>`,
+      glasses: `<circle cx="40" cy="49" r="7.5" fill="${p.accB}" fill-opacity="0.18" stroke="${p.accA}" stroke-width="2"/><circle cx="60" cy="49" r="7.5" fill="${p.accB}" fill-opacity="0.18" stroke="${p.accA}" stroke-width="2"/><line x1="47.5" y1="49" x2="52.5" y2="49" stroke="${p.accA}" stroke-width="2"/>`,
+      cap: `<path d="M23 34 C25 14 75 14 77 34 Z" fill="${p.accA}"/><path d="M22 33 Q52 28 84 35 Q68 38 42 36 Z" fill="${p.accB}"/><rect x="61" y="55" width="7" height="3.2" rx="1.2" fill="#FEF3C7" transform="rotate(-14 64 56)"/>`,
+      bow: `<path d="M68 25 L58 20 L60 31 Z M68 25 L79 21 L76 32 Z" fill="${p.accA}"/><circle cx="68" cy="26" r="3" fill="${p.accB}"/>`,
+      bunny_ribbon: `<path d="M35 24 C30 10 40 10 42 23 Z M65 24 C70 10 60 10 58 23 Z" fill="${p.accA}" stroke="${p.accB}" stroke-width="1.5"/>`,
+      kitsune_mask: `<path d="M62 15 L68 5 L74 16 L84 12 L81 24 C80 31 74 35 67 34 C61 32 59 23 62 15 Z" fill="${p.accA}" stroke="#1E293B" stroke-width="1.2"/><path d="M65 22 L70 24 M74 25 L79 23" stroke="${p.accB}" stroke-width="2" stroke-linecap="round"/><path d="M66 13 L68 9 L71 14" fill="${p.accB}"/>`,
+      headband: `<path d="M24 34 Q50 28 76 34 L75 40 Q50 34 25 40 Z" fill="${p.accA}"/><rect x="42" y="31" width="16" height="6" rx="2" fill="#E2E8F0" stroke="${p.accB}" stroke-width="1.2"/>`,
+      crescent: `<path d="M70 18 A7 7 0 1 0 77 28 A5.5 5.5 0 1 1 70 18 Z" fill="${p.accA}" stroke="#0F172A" stroke-width="0.9"/>`,
+      goggles: `<path d="M24 29 L76 29" stroke="${p.accA}" stroke-width="3"/><rect x="30" y="22" width="16" height="11" rx="4" fill="${p.accB}" stroke="${p.accA}" stroke-width="2.2"/><rect x="54" y="22" width="16" height="11" rx="4" fill="${p.accB}" stroke="${p.accA}" stroke-width="2.2"/>`,
+      beanie: `<path d="M23 34 C25 11 75 11 77 34 Z" fill="${p.accA}"/><path d="M22 31 Q50 26 78 31 L77 37 Q50 32 23 37 Z" fill="${p.accB}"/><circle cx="72" cy="54" r="2.2" fill="${p.accB}"/>`
+    }[p.acc];
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true" focusable="false"><circle cx="50" cy="50" r="50" fill="${p.bg}"/><circle cx="50" cy="46" r="36" fill="${p.aura}" opacity="0.28"/><circle cx="19" cy="24" r="2" fill="${p.aura}" opacity="0.6"/><circle cx="82" cy="28" r="1.6" fill="${p.aura}" opacity="0.55"/>${backHair}<path d="M22 100 C24 80 35 74 50 74 C65 74 76 80 78 100 Z" fill="${p.collar}"/><path d="M39 74 L50 88 L61 74 Z" fill="#F8FAFC"/><path d="M39 74 L50 88 L61 74" stroke="${p.trim}" stroke-width="2.5" fill="none" stroke-linejoin="round"/><rect x="43" y="65" width="14" height="14" rx="5" fill="${p.shadow}"/><circle cx="27" cy="51" r="4.5" fill="${p.skin}"/><circle cx="73" cy="51" r="4.5" fill="${p.skin}"/><path d="M28 42 C28 24 72 24 72 42 C72 58 62 71 50 73 C38 71 28 58 28 42 Z" fill="${p.skin}"/><ellipse cx="35" cy="56" rx="4" ry="2.2" fill="#FB7185" opacity="0.32"/><ellipse cx="65" cy="56" rx="4" ry="2.2" fill="#FB7185" opacity="0.32"/>${eyes}<path d="M49.2 55.5 L50.8 57.5" stroke="${p.shadow}" stroke-width="1.6" stroke-linecap="round"/>${mouth}${bangs}${accessory}</svg>`;
+  }
+
+  const ANIME_AVATAR_SVGS = ANIME_AVATAR_SPECS.map(buildStaticAnimeAvatarSvg);
+
+  function animeAvatarSvg(tone) {
+    return ANIME_AVATAR_SVGS[normalizeAvatarTone(tone) - 1];
+  }
+
   function decodeHtml(value) {
     if (value == null) return "";
     return String(value)
@@ -407,11 +495,13 @@
     const name = decodeHtml(c && c.user_name) || "";
     const body = decodeHtml(c && c.content) || "";
 
+    const tone = normalizeAvatarTone(c && c.avatar_tone);
     const avatar = document.createElement("div");
-    avatar.className = c && c.avatar_tone != null
-      ? `user-comment-avatar ${avatarToneClass(c.avatar_tone)}`
-      : "user-comment-avatar";
-    avatar.textContent = (name || "U").charAt(0).toUpperCase();
+    avatar.className = `user-comment-avatar ${avatarToneClass(tone)}`;
+    if (typeof avatar.setAttribute === "function") {
+      avatar.setAttribute("aria-hidden", "true");
+    }
+    avatar.innerHTML = animeAvatarSvg(tone);
 
     const main = document.createElement("div");
     main.style.flex = "1";
@@ -1865,14 +1955,14 @@
     slot.removeAttribute("aria-busy");
 
     if (currentUser) {
-      const initial = escapeHtml((currentUser.name || "U").charAt(0).toUpperCase());
       const toneCls = avatarToneClass(currentUser.avatarTone);
+      const avatarSvg = animeAvatarSvg(currentUser.avatarTone);
       const safeName = escapeHtml(currentUser.name || "User");
       const safeEmail = escapeHtml(visibleUserEmail(currentUser.email));
 
       slot.innerHTML = `
         <button class="user-badge-btn" id="btn-user-profile" type="button" aria-haspopup="true" aria-expanded="false" aria-label="User Profile Menu">
-          <span class="user-avatar-circle ${toneCls}">${initial}</span>
+          <span class="user-avatar-circle ${toneCls}" aria-hidden="true">${avatarSvg}</span>
           <span>${safeName}</span>
           <span class="user-caret">▼</span>
         </button>
@@ -7209,6 +7299,15 @@
       input.disabled = false;
       input.placeholder = "Join the discussion... Share your thoughts about this episode!";
       if (submitBtn) submitBtn.textContent = "Post Comment";
+      const formAvatar = form.querySelector(".user-comment-avatar");
+      if (formAvatar) {
+        const tone = normalizeAvatarTone(currentUser && currentUser.avatarTone);
+        formAvatar.className = `user-comment-avatar ${avatarToneClass(tone)}`;
+        if (typeof formAvatar.setAttribute === "function") {
+          formAvatar.setAttribute("aria-hidden", "true");
+        }
+        formAvatar.innerHTML = animeAvatarSvg(tone);
+      }
       renderCommentTurnstile();
     }
     applyCommentAuthState();
@@ -8309,11 +8408,10 @@
 
     function renderProfileUser(u) {
       activeUser = u;
-      const initial = (u.name || "U").charAt(0).toUpperCase();
       const tone = normalizeAvatarTone(u.avatarTone);
       if (greetingNameEl) greetingNameEl.textContent = u.name || "Member";
       if (avatarEl) {
-        avatarEl.textContent = initial;
+        avatarEl.innerHTML = animeAvatarSvg(tone);
         avatarEl.className = `profile-avatar ${avatarToneClass(tone)}`;
       }
       if (nameInput) nameInput.value = u.name || "";
@@ -8324,7 +8422,9 @@
           opt.classList.toggle("is-selected", isMatch);
           opt.setAttribute("aria-pressed", isMatch ? "true" : "false");
           const swatch = opt.querySelector(".avatar-picker-swatch");
-          if (swatch) swatch.textContent = initial;
+          if (swatch) {
+            swatch.innerHTML = animeAvatarSvg(optTone);
+          }
         });
       }
     }

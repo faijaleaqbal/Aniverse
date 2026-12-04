@@ -5530,8 +5530,8 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44|45)\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62|63)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5652,7 +5652,7 @@ async function runTests() {
       const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
 
       try {
-        for (const badTone of [0, 7, -1, 2.5, "3", null]) {
+        for (const badTone of [0, 13, -1, 2.5, "3", null]) {
           const badRes = await fetch(`${baseUrl}/api/auth/avatar`, {
             method: "POST",
             headers: { "Content-Type": "application/json", Cookie: cookie },
@@ -5671,8 +5671,17 @@ async function runTests() {
         assert.equal(okData.ok, true);
         assert.equal(okData.user.avatarTone, 5);
 
+        const maxRes = await fetch(`${baseUrl}/api/auth/avatar`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ avatarTone: 12 }),
+        });
+        assert.equal(maxRes.status, 200, "avatarTone=12 must succeed");
+        const maxData = await maxRes.json();
+        assert.equal(maxData.user.avatarTone, 12);
+
         const meData = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } })).json();
-        assert.equal(meData.user.avatarTone, 5, "/api/auth/me reflects updated avatarTone");
+        assert.equal(meData.user.avatarTone, 12, "/api/auth/me reflects updated avatarTone 12");
       } finally {
         db.prepare("DELETE FROM users WHERE email = ?").run(email);
       }
@@ -5818,12 +5827,12 @@ async function runTests() {
       assert.ok(js.includes('id="menu-item-settings"') && js.includes('href="/settings"'), "user dropdown includes Settings link");
       assert.ok(js.includes("initSettingsPage") && js.includes("/api/settings") && js.includes("/api/auth/avatar") && js.includes("/api/auth/username"), "zoro-aizen.js wires Batch C endpoints");
       assert.ok(js.includes("LS_TITLE_LANG_KEY") && js.includes("/login?next=/settings"), "zoro-aizen.js syncs aniflick-title-lang and auth-gates /settings");
-      for (let t = 1; t <= 6; t++) {
+      for (let t = 1; t <= 12; t++) {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44|45)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62|63)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44|45)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62|63)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5914,7 +5923,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62|63)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6094,15 +6103,15 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=62"), `${file} bumped zoro-aizen.js to v=62`);
-        assert.ok(!html.includes("zoro-aizen.js?v=60"), `${file} has no stale zoro-aizen.js?v=60`);
-        assert.ok(html.includes("zoro-aizen.css?v=44"), `${file} bumped zoro-aizen.css to v=44`);
-        assert.ok(!html.includes("zoro-aizen.css?v=43"), `${file} has no stale zoro-aizen.css?v=43`);
+        assert.ok(html.includes("zoro-aizen.js?v=63"), `${file} bumped zoro-aizen.js to v=63`);
+        assert.ok(!html.includes("zoro-aizen.js?v=62"), `${file} has no stale zoro-aizen.js?v=62`);
+        assert.ok(html.includes("zoro-aizen.css?v=45"), `${file} bumped zoro-aizen.css to v=45`);
+        assert.ok(!html.includes("zoro-aizen.css?v=44"), `${file} has no stale zoro-aizen.css?v=44`);
       }
       for (const cssOnlyFile of ["404.html", "reset-password.html"]) {
         const html = readFileSync(`${pagesDir}/${cssOnlyFile}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.css?v=44"), `${cssOnlyFile} bumped zoro-aizen.css to v=44`);
-        assert.ok(!html.includes("zoro-aizen.css?v=43"), `${cssOnlyFile} has no stale zoro-aizen.css?v=43`);
+        assert.ok(html.includes("zoro-aizen.css?v=45"), `${cssOnlyFile} bumped zoro-aizen.css to v=45`);
+        assert.ok(!html.includes("zoro-aizen.css?v=44"), `${cssOnlyFile} has no stale zoro-aizen.css?v=44`);
       }
     });
 
@@ -6590,6 +6599,86 @@ async function runTests() {
       } finally {
         db.prepare("DELETE FROM users WHERE email = ?").run(email);
       }
+    });
+
+    await test("Anime avatars: 12 inline SVG presets, picker HTML, comment/header/profile rendering, and CSS clipping", async () => {
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const profileHtml = readFileSync(`${pagesDir}/profile.html`, "utf8");
+      const watchHtml = readFileSync(`${pagesDir}/watch.html`, "utf8");
+      const css = readFileSync(`${pagesDir}/css/zoro-aizen.css`, "utf8");
+      const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+
+      // 1. profile.html has 12 picker options, anime avatar subtitle, and no plain "U" initial
+      for (let t = 1; t <= 12; t++) {
+        assert.ok(profileHtml.includes(`data-tone="${t}"`), `profile.html includes avatar option data-tone="${t}"`);
+      }
+      assert.ok(!profileHtml.includes('data-tone="13"'), "profile.html has exactly 12 avatar options");
+      assert.ok(/choose an anime avatar/i.test(profileHtml), "profile.html subtitle mentions anime avatar");
+      assert.ok(!/color tone/i.test(profileHtml), "profile.html no longer says color tone");
+      assert.ok(profileHtml.includes('id="profile-avatar" aria-hidden="true"></span>'), "profile.html #profile-avatar does not render plain U");
+      assert.ok(!/<span class="avatar-picker-swatch[^"]*">U<\/span>/.test(profileHtml), "profile.html swatches do not render plain U");
+      assert.ok(watchHtml.includes('id="comment-form-avatar"') && !watchHtml.includes('<div class="user-comment-avatar">U</div>'), "watch.html comment composer avatar does not render plain U");
+
+      // 2. JS helper animeAvatarSvg & integration sites
+      assert.ok(js.includes("function animeAvatarSvg("), "zoro-aizen.js defines animeAvatarSvg(tone)");
+      assert.ok(js.includes("animeAvatarSvg(currentUser.avatarTone)"), "updateHeaderUser uses animeAvatarSvg");
+      assert.ok(js.includes("avatarEl.innerHTML = animeAvatarSvg(tone)"), "renderProfileUser injects animeAvatarSvg into profile avatar");
+      assert.ok(js.includes("swatch.innerHTML = animeAvatarSvg(optTone)"), "renderProfileUser injects animeAvatarSvg into swatches");
+      assert.ok(js.includes("avatar.innerHTML = animeAvatarSvg(tone)"), "buildCommentNode injects animeAvatarSvg");
+      assert.ok(js.includes("formAvatar.innerHTML = animeAvatarSvg(tone)"), "applyCommentAuthState updates comment composer anime avatar");
+
+      // 3. Evaluate animeAvatarSvg & buildCommentNode directly
+      const { animeAvatarSvg, normalizeAvatarTone, buildCommentNode } = evalZoroBlock(
+        "COMMENT_TEXT_LOGIC",
+        ["animeAvatarSvg", "normalizeAvatarTone", "buildCommentNode"]
+      );
+      const svgs = [];
+      for (let t = 1; t <= 12; t++) {
+        assert.equal(normalizeAvatarTone(t), t);
+        const svg = animeAvatarSvg(t);
+        assert.ok(svg.startsWith("<svg ") && svg.includes("</svg>"), `tone ${t} produces inline SVG`);
+        assert.ok(!svg.includes("<script") && !svg.includes("<img"), `tone ${t} SVG is clean`);
+        svgs.push(svg);
+      }
+      assert.equal(new Set(svgs).size, 12, "all 12 anime avatar SVGs are distinct");
+      assert.equal(animeAvatarSvg(null), svgs[0], "null tone falls back to default anime avatar 1");
+      assert.equal(animeAvatarSvg(0), svgs[0], "tone 0 falls back to default anime avatar 1");
+      assert.equal(animeAvatarSvg(13), svgs[0], "tone 13 falls back to default anime avatar 1");
+      assert.equal(animeAvatarSvg("<script>"), svgs[0], "string tone falls back safely to default anime avatar 1");
+
+      class AvNode {
+        constructor(tag) {
+          this.tagName = String(tag).toUpperCase();
+          this.children = [];
+          this.attributes = {};
+          this.style = {};
+          this._text = "";
+          this.innerHTML = "";
+        }
+        set textContent(v) { this._text = String(v); }
+        get textContent() { return this._text; }
+        set className(v) { this.attributes.class = v; }
+        get className() { return this.attributes.class; }
+        setAttribute(k, v) { this.attributes[k] = String(v); }
+        appendChild(c) { this.children.push(c); return c; }
+      }
+      const prevDoc = globalThis.document;
+      globalThis.document = { createElement: (tag) => new AvNode(tag) };
+      try {
+        const guestNode = buildCommentNode({ user_name: "Guest", content: "hi", avatar_tone: null, is_guest: true, created_at: Date.now() });
+        assert.equal(guestNode.children[0].className, "user-comment-avatar avatar-tone-1");
+        assert.equal(guestNode.children[0].innerHTML, svgs[0], "guest comment gets default anime avatar 1");
+        const memberNode = buildCommentNode({ user_name: "Member", content: "hey", avatar_tone: 12, is_guest: false, created_at: Date.now() });
+        assert.equal(memberNode.children[0].className, "user-comment-avatar avatar-tone-12");
+        assert.equal(memberNode.children[0].innerHTML, svgs[11], "member comment gets anime avatar 12");
+      } finally {
+        globalThis.document = prevDoc;
+      }
+
+      // 4. CSS clipping & 12-option grid styles
+      assert.ok(css.includes(".user-avatar-circle svg") && css.includes(".avatar-picker-swatch svg"), "CSS sizes inline avatar SVGs");
+      assert.ok(css.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "CSS uses 4-column desktop picker grid for 12 options");
+      assert.ok(css.includes("overflow: hidden;"), "CSS clips avatar circles");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
