@@ -5531,7 +5531,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5822,8 +5822,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5914,7 +5914,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6094,7 +6094,7 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=61"), `${file} bumped zoro-aizen.js to v=61`);
+        assert.ok(html.includes("zoro-aizen.js?v=62"), `${file} bumped zoro-aizen.js to v=62`);
         assert.ok(!html.includes("zoro-aizen.js?v=60"), `${file} has no stale zoro-aizen.js?v=60`);
         assert.ok(html.includes("zoro-aizen.css?v=44"), `${file} bumped zoro-aizen.css to v=44`);
         assert.ok(!html.includes("zoro-aizen.css?v=43"), `${file} has no stale zoro-aizen.css?v=43`);
@@ -6290,6 +6290,306 @@ async function runTests() {
       }
       assert.ok(js.includes("relatedSearchTerms"), "zoro-aizen.js includes relatedSearchTerms helper");
       assert.ok(js.includes("aria-pressed"), "zoro-aizen.js sets aria-pressed on filter chips");
+    });
+
+    await test("Profile, Settings, Header Dropdown & Mobile Drawer: API shapes, CSS guards, and DOM handler behavior", async () => {
+      const email = `profile-fix-${Date.now()}@example.com`;
+      const reg = await postJson("/api/auth/register", {
+        email,
+        password: "password123",
+        name: "ProfileFixUser",
+      }, "198.51.100.145");
+      assert.equal(reg.status, 201);
+      const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+
+      try {
+        // Backdate user.created_at > 30 days while keeping session.created_at fresh
+        // to ensure session middleware does not collide u.created_at with s.created_at
+        const oldDate = "2024-01-01T00:00:00.000Z";
+        db.prepare("UPDATE users SET created_at = ? WHERE email = ?").run(oldDate, email);
+        const meRes = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } });
+        assert.equal(meRes.status, 200);
+        const meData = await meRes.json();
+        assert.equal(meData.user.createdAt, oldDate, "/api/auth/me preserves user.createdAt separately from session.created_at");
+
+        // Seed progress & watchlist to verify profile API response shapes
+        const wlRes = await fetch(`${baseUrl}/api/watchlist/ronin-of-the-neon-ward`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ status: "watching", isPublic: true }),
+        });
+        assert.equal(wlRes.status, 200);
+
+        const progRes = await fetch(`${baseUrl}/api/progress`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ slug: "ronin-of-the-neon-ward", episode: 2, positionSec: 240, durationSec: 1440 }),
+        });
+        assert.equal(progRes.status, 200);
+
+        const contData = await (await fetch(`${baseUrl}/api/progress/continue`, { headers: { Cookie: cookie } })).json();
+        assert.equal(contData.ok, true);
+        assert.equal(contData.items.length, 1);
+        const contItem = contData.items[0];
+        assert.equal(contItem.slug, "ronin-of-the-neon-ward");
+        assert.ok(typeof contItem.episodes === "number" && contItem.episodes > 0, "/api/progress/continue includes episodes for subBadge");
+        assert.equal(typeof contItem.dubCount, "number", "/api/progress/continue includes dubCount for dubBadge");
+        assert.ok("romajiTitle" in contItem && "nativeTitle" in contItem, "/api/progress/continue includes EN/JP title fields");
+
+        const histData = await (await fetch(`${baseUrl}/api/history`, { headers: { Cookie: cookie } })).json();
+        assert.equal(histData.ok, true);
+        assert.equal(histData.history.length, 1);
+        assert.ok("romaji_title" in histData.history[0] && "native_title" in histData.history[0], "/api/history includes EN/JP title fields");
+
+        const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+        const css = readFileSync(`${pagesDir}/css/zoro-aizen.css`, "utf8");
+        const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+        const profileHtml = readFileSync(`${pagesDir}/profile.html`, "utf8");
+        const settingsHtml = readFileSync(`${pagesDir}/settings.html`, "utf8");
+
+        // CSS guards against display overrides defeating [hidden], dropdown layering, and mobile avatar squishing
+        for (const selector of [
+          "#profile-shell[hidden]",
+          "#settings-shell[hidden]",
+          ".profile-panel[hidden]",
+          ".profile-password-block[hidden]",
+          ".mobile-drawer-account[hidden]",
+          ".user-dropdown-menu",
+        ]) {
+          assert.ok(css.includes(selector), `zoro-aizen.css includes ${selector}`);
+        }
+        assert.ok(css.includes("z-index: 10001"), "user-dropdown-menu sits above mobile search wrapper");
+
+        // JS handlers & safety guards
+        for (const token of [
+          "updateMobileDrawerUser",
+          "mobile-drawer-account",
+          "visibleUserEmail",
+          "rootAssetSrc",
+          "wlFilterToken",
+          "initProfilePage",
+          "initSettingsPage",
+          "updateHeaderUser",
+        ]) {
+          assert.ok(js.includes(token), `zoro-aizen.js includes ${token}`);
+        }
+
+        // Simulate initProfilePage in Node VM to verify no throws, shell unhides, tabs switch, modal & cp toggle work
+        function runPageSim(html, pathname, hash) {
+          const ids = [...html.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+          const byId = new Map();
+          function makeEl(tag, id) {
+            const cls = new Set();
+            const attrs = {};
+            const elListeners = {};
+            const el = {
+              tagName: (tag || "DIV").toUpperCase(),
+              id: id || "",
+              hidden: false,
+              disabled: false,
+              value: "",
+              checked: false,
+              textContent: "",
+              innerHTML: "",
+              className: "",
+              style: {},
+              dataset: {},
+              children: [],
+              parentElement: null,
+              classList: {
+                add: (...c) => c.forEach((x) => cls.add(x)),
+                remove: (...c) => c.forEach((x) => cls.delete(x)),
+                toggle: (x, force) => {
+                  if (force === undefined) {
+                    if (cls.has(x)) cls.delete(x);
+                    else cls.add(x);
+                  } else if (force) cls.add(x);
+                  else cls.delete(x);
+                },
+                contains: (x) => cls.has(x),
+              },
+              setAttribute: (k, v) => { attrs[k] = String(v); },
+              getAttribute: (k) => attrs[k] ?? null,
+              removeAttribute: (k) => { delete attrs[k]; },
+              hasAttribute: (k) => k in attrs,
+              addEventListener: (ev, fn) => { (elListeners[ev] = elListeners[ev] || []).push(fn); },
+              removeEventListener: () => {},
+              dispatchEvent: (ev) => { (elListeners[ev.type] || []).forEach((f) => f(ev)); },
+              querySelector: (sel) => {
+                if (sel.startsWith("#")) {
+                  const sid = sel.slice(1);
+                  if (!byId.has(sid)) byId.set(sid, makeEl("div", sid));
+                  return byId.get(sid);
+                }
+                return makeEl("div", "");
+              },
+              querySelectorAll: (sel) => {
+                if (sel === ".profile-tab-btn[data-tab]") {
+                  return ["profile", "continue", "watchlist", "history"].map((t) => {
+                    const b = byId.get(`profile-tab-${t}`);
+                    b.dataset.tab = t;
+                    return b;
+                  });
+                }
+                return [];
+              },
+              appendChild: (c) => { el.children.push(c); c.parentElement = el; return c; },
+              remove: () => {},
+              closest: () => null,
+              contains: () => false,
+              focus: () => {},
+              reset: () => {},
+            };
+            return el;
+          }
+          for (const id of ids) byId.set(id, makeEl("div", id));
+          for (const hiddenId of [
+            "profile-shell",
+            "settings-shell",
+            "profile-password-block",
+            "avatar-picker-modal",
+            "profile-panel-continue",
+            "watchlist",
+            "profile-panel-history",
+          ]) {
+            if (byId.has(hiddenId)) byId.get(hiddenId).hidden = true;
+          }
+          const docListeners = {};
+          const winListeners = {};
+          const vmTimeouts = new Set();
+          const vmIntervals = new Set();
+          const sandbox = {
+            console,
+            setTimeout: (fn, ms, ...a) => {
+              const id = setTimeout(fn, ms, ...a);
+              vmTimeouts.add(id);
+              return id;
+            },
+            clearTimeout: (id) => {
+              vmTimeouts.delete(id);
+              clearTimeout(id);
+            },
+            setInterval: (fn, ms, ...a) => {
+              const id = setInterval(fn, ms, ...a);
+              vmIntervals.add(id);
+              return id;
+            },
+            clearInterval: (id) => {
+              vmIntervals.delete(id);
+              clearInterval(id);
+            },
+            URL,
+            URLSearchParams,
+            CustomEvent: class CustomEvent { constructor(t, o) { this.type = t; this.detail = o?.detail; } },
+            navigator: { maxTouchPoints: 0 },
+            localStorage: { getItem: () => null, setItem: () => {} },
+            sessionStorage: { getItem: () => null, setItem: () => {} },
+            fetch: async (url) => {
+              if (url === "/api/auth/me") return { ok: true, status: 200, json: async () => meData };
+              if (url === "/api/progress/continue") return { ok: true, status: 200, json: async () => contData };
+              if (url.startsWith("/api/watchlist")) return { ok: true, status: 200, json: async () => ({ ok: true, items: [] }) };
+              if (url === "/api/history") return { ok: true, status: 200, json: async () => histData };
+              if (url === "/api/settings") {
+                return {
+                  ok: true,
+                  status: 200,
+                  json: async () => ({
+                    ok: true,
+                    settings: {
+                      auto_next: 1,
+                      auto_play: 1,
+                      auto_skip_intro: 1,
+                      enable_dub: 1,
+                      play_original_audio: 0,
+                      title_lang: "en",
+                      public_watchlist: 1,
+                      public_activities: 1,
+                      public_friends: 1,
+                    },
+                  }),
+                };
+              }
+              return { ok: true, status: 200, json: async () => ({ ok: true }) };
+            },
+            AbortController: class { constructor() { this.signal = {}; } abort() {} },
+            document: {
+              readyState: "complete",
+              body: makeEl("body", ""),
+              documentElement: makeEl("html", ""),
+              head: makeEl("head", ""),
+              activeElement: null,
+              getElementById: (id) => byId.get(id) || null,
+              querySelector: (sel) => (sel === ".zoro-header" ? makeEl("header", "") : null),
+              querySelectorAll: () => [],
+              createElement: (tag) => makeEl(tag, ""),
+              addEventListener: (ev, fn) => { (docListeners[ev] = docListeners[ev] || []).push(fn); },
+              removeEventListener: () => {},
+            },
+          };
+          sandbox.window = sandbox;
+          sandbox.location = { pathname, search: "", hash, href: `${baseUrl}${pathname}${hash}`, replace: () => {}, assign: () => {} };
+          sandbox.history = { replaceState: (_a, _b, h) => { sandbox.location.hash = h; } };
+          sandbox.matchMedia = () => ({ matches: false });
+          sandbox.outerWidth = 1280;
+          sandbox.innerWidth = 1280;
+          sandbox.outerHeight = 800;
+          sandbox.innerHeight = 800;
+          sandbox.scrollY = 0;
+          sandbox.addEventListener = (ev, fn) => { (winListeners[ev] = winListeners[ev] || []).push(fn); };
+          sandbox.removeEventListener = () => {};
+          sandbox.dispatchEvent = (ev) => { (winListeners[ev.type] || []).forEach((f) => f(ev)); };
+          vm.runInNewContext(js, sandbox);
+          for (const fn of (docListeners.DOMContentLoaded || [])) fn();
+          const cleanup = () => {
+            for (const id of vmTimeouts) clearTimeout(id);
+            for (const id of vmIntervals) clearInterval(id);
+          };
+          return { byId, sandbox, cleanup };
+        }
+
+        const profSim = runPageSim(profileHtml, "/profile", "#watchlist");
+        try {
+          await new Promise((r) => setTimeout(r, 80));
+
+          assert.equal(profSim.byId.get("profile-shell").hidden, false, "initProfilePage unhides #profile-shell");
+          assert.equal(profSim.byId.get("profile-loading").hidden, true, "initProfilePage hides #profile-loading");
+          assert.equal(profSim.byId.get("watchlist").hidden, false, "hash #watchlist opens watchlist panel");
+          assert.equal(profSim.byId.get("profile-panel-profile").hidden, true, "hash #watchlist hides profile panel");
+          assert.ok(profSim.byId.get("profile-continue-grid").innerHTML.includes("One Piece"), "continue grid renders title");
+          assert.ok(profSim.byId.get("profile-history-list").innerHTML.includes("One Piece"), "history list renders title");
+
+          profSim.byId.get("profile-tab-continue").dispatchEvent({ type: "click" });
+          assert.equal(profSim.byId.get("profile-panel-continue").hidden, false, "clicking Continue tab opens continue panel");
+          assert.equal(profSim.byId.get("watchlist").hidden, true, "clicking Continue tab hides watchlist panel");
+
+          profSim.byId.get("profile-tab-history").dispatchEvent({ type: "click" });
+          assert.equal(profSim.byId.get("profile-panel-history").hidden, false, "clicking History tab opens history panel");
+
+          profSim.byId.get("profile-cp-toggle").dispatchEvent({ type: "click" });
+          assert.equal(profSim.byId.get("profile-password-block").hidden, false, "clicking Change password opens password block");
+
+          profSim.byId.get("profile-avatar-edit-btn").dispatchEvent({ type: "click" });
+          assert.equal(profSim.byId.get("avatar-picker-modal").hidden, false, "clicking avatar edit opens avatar modal");
+
+          // Header dropdown open/close
+          profSim.byId.get("btn-user-profile").dispatchEvent({ type: "click", stopPropagation: () => {} });
+          assert.equal(profSim.byId.get("user-dropdown-menu").classList.contains("is-open"), true, "clicking user badge opens dropdown");
+        } finally {
+          profSim.cleanup();
+        }
+
+        const setSim = runPageSim(settingsHtml, "/settings", "");
+        try {
+          await new Promise((r) => setTimeout(r, 80));
+          assert.equal(setSim.byId.get("settings-shell").hidden, false, "initSettingsPage unhides #settings-shell");
+          assert.equal(setSim.byId.get("settings-loading").hidden, true, "initSettingsPage hides #settings-loading");
+          assert.equal(setSim.byId.get("setting-public_watchlist").checked, true, "public_watchlist toggle reflects API state");
+        } finally {
+          setSim.cleanup();
+        }
+      } finally {
+        db.prepare("DELETE FROM users WHERE email = ?").run(email);
+      }
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

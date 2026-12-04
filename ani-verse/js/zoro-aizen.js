@@ -120,6 +120,12 @@
     }
   }
 
+  function visibleUserEmail(email) {
+    const raw = String(email || "").trim();
+    if (!raw || raw.endsWith("@aniflick.invalid")) return "";
+    return raw;
+  }
+
   function escapeHtml(str) {
     if (str == null) return "";
     return String(str)
@@ -1512,6 +1518,7 @@
             <a class="mobile-drawer-link" href="az-list">A-Z List</a>
             <a class="mobile-drawer-link" href="/login">Sign In</a>
           </nav>
+          <div class="mobile-drawer-account" id="mobile-drawer-account" hidden></div>
           <div class="mobile-drawer-actions">
             <button class="mobile-drawer-action" id="drawer-search-trigger" type="button">Search Anime</button>
             <button class="mobile-drawer-action" id="drawer-random-anime" type="button">Random Anime</button>
@@ -1564,6 +1571,10 @@
           setDrawer(false);
         }
       });
+    }
+
+    if (typeof updateMobileDrawerUser === "function") {
+      updateMobileDrawerUser();
     }
 
     toggleBtns.forEach((btn) => {
@@ -1800,19 +1811,64 @@
     block.style.display = "block";
   }
 
+  function updateMobileDrawerUser() {
+    const acctEl = document.getElementById("mobile-drawer-account");
+    if (!acctEl) return;
+    if (!currentUser) {
+      acctEl.hidden = true;
+      acctEl.innerHTML = "";
+      return;
+    }
+    const safeName = escapeHtml(currentUser.name || "User");
+    acctEl.innerHTML = `
+      <div class="mobile-drawer-account-user">${safeName}</div>
+      <a class="mobile-drawer-link" href="/profile">Profile</a>
+      <a class="mobile-drawer-link" href="/profile#continue">Continue Watching</a>
+      <a class="mobile-drawer-link" href="/profile#watchlist">Watch List</a>
+      <a class="mobile-drawer-link" href="/profile#history">History</a>
+      <a class="mobile-drawer-link" href="/settings">Settings</a>
+      <button type="button" class="mobile-drawer-link mobile-drawer-logout" id="drawer-logout-btn">Log Out</button>
+    `;
+    acctEl.hidden = false;
+
+    const closeDrawer = () => {
+      const backdrop = document.querySelector(".mobile-nav-backdrop");
+      if (backdrop) backdrop.classList.remove("is-open");
+      document.body.classList.remove("drawer-open");
+    };
+
+    acctEl.querySelectorAll("a.mobile-drawer-link").forEach((link) => {
+      link.addEventListener("click", closeDrawer);
+    });
+
+    const drawerLogoutBtn = acctEl.querySelector("#drawer-logout-btn");
+    if (drawerLogoutBtn) {
+      drawerLogoutBtn.addEventListener("click", async () => {
+        drawerLogoutBtn.disabled = true;
+        closeDrawer();
+        await api("/api/auth/logout", { method: "POST" });
+        currentUser = null;
+        updateHeaderUser();
+        showToast("Signed out successfully.");
+        window.dispatchEvent(new CustomEvent("zoro:auth", { detail: null }));
+      });
+    }
+  }
+
   function updateHeaderUser() {
     const slot = document.getElementById("header-user-slot");
     document.querySelectorAll('.header-nav a[href="/login"], .mobile-drawer-links a[href="/login"]').forEach((a) => {
       a.hidden = Boolean(currentUser);
     });
+    updateMobileDrawerUser();
     if (!slot) return;
     slot.removeAttribute("aria-busy");
 
     if (currentUser) {
-      const initial = (currentUser.name || "U")[0].toUpperCase();
+      const initial = escapeHtml((currentUser.name || "U").charAt(0).toUpperCase());
       const toneCls = avatarToneClass(currentUser.avatarTone);
       const safeName = escapeHtml(currentUser.name || "User");
-      const safeEmail = escapeHtml(currentUser.email || "");
+      const safeEmail = escapeHtml(visibleUserEmail(currentUser.email));
 
       slot.innerHTML = `
         <button class="user-badge-btn" id="btn-user-profile" type="button" aria-haspopup="true" aria-expanded="false" aria-label="User Profile Menu">
@@ -1823,7 +1879,7 @@
         <div class="user-dropdown-menu" id="user-dropdown-menu" role="menu">
           <div class="user-dropdown-header">
             <div class="user-dropdown-name">${safeName}</div>
-            <div class="user-dropdown-email">${safeEmail}</div>
+            ${safeEmail ? `<div class="user-dropdown-email">${safeEmail}</div>` : ""}
           </div>
           <div class="user-dropdown-divider"></div>
           <a href="/profile" class="user-dropdown-item" id="menu-item-profile" role="menuitem">
@@ -1858,13 +1914,22 @@
       const dropdown = slot.querySelector("#user-dropdown-menu");
 
       function openMenu() {
-        if (!dropdown) return;
+        if (!dropdown || !btnProfile) return;
+        const header = document.querySelector(".zoro-header");
+        if (header) header.classList.remove("mobile-search-open");
+        const mobileSearchBtn = document.getElementById("btn-mobile-search");
+        if (mobileSearchBtn) mobileSearchBtn.setAttribute("aria-expanded", "false");
+        const searchDropdown = document.getElementById("zoro-search-dropdown");
+        if (searchDropdown) searchDropdown.classList.remove("is-open");
+        const drawerBackdrop = document.querySelector(".mobile-nav-backdrop");
+        if (drawerBackdrop) drawerBackdrop.classList.remove("is-open");
+        document.body.classList.remove("drawer-open");
         dropdown.classList.add("is-open");
         btnProfile.setAttribute("aria-expanded", "true");
       }
 
       function closeMenu() {
-        if (!dropdown) return;
+        if (!dropdown || !btnProfile) return;
         dropdown.classList.remove("is-open");
         btnProfile.setAttribute("aria-expanded", "false");
       }
@@ -1878,7 +1943,7 @@
         }
       }
 
-      btnProfile.addEventListener("click", toggleMenu);
+      if (btnProfile) btnProfile.addEventListener("click", toggleMenu);
 
       const profileItem = slot.querySelector("#menu-item-profile");
       if (profileItem) {
@@ -8199,6 +8264,13 @@
     return `${m}:${rem < 10 ? "0" : ""}${rem}`;
   }
 
+  function rootAssetSrc(raw) {
+    const val = String(raw || "").trim();
+    if (!val) return "/img/banner.jpg";
+    if (/^https?:\/\//i.test(val) || val.startsWith("/") || val.startsWith("data:")) return val;
+    return `/${val}`;
+  }
+
   async function initProfilePage(authRes) {
     const root = document.getElementById("profile-page-root");
     if (!root) return;
@@ -8206,8 +8278,22 @@
     const loadingEl = document.getElementById("profile-loading");
     const shellEl = document.getElementById("profile-shell");
 
+    if (authRes && !authRes.ok && authRes.status !== 401 && (!authRes.data || !authRes.data.user)) {
+      if (loadingEl) {
+        loadingEl.textContent = "Could not load your profile right now. Please refresh and try again.";
+        loadingEl.hidden = false;
+      }
+      markContentReady();
+      return;
+    }
+
     if (!authRes || authRes.status === 401 || !authRes.ok || !authRes.data || !authRes.data.user) {
-      window.location.replace("/login?next=/profile");
+      const nextTarget = window.location.hash ? `/profile${window.location.hash}` : "/profile";
+      window.location.replace(
+        nextTarget === "/profile"
+          ? "/login?next=/profile"
+          : `/login?next=${encodeURIComponent(nextTarget)}`
+      );
       return;
     }
 
@@ -8244,7 +8330,7 @@
     }
 
     renderProfileUser(activeUser);
-    if (emailInput) emailInput.value = activeUser.email || "";
+    if (emailInput) emailInput.value = visibleUserEmail(activeUser.email);
     if (joinedInput) joinedInput.value = formatProfileDate(activeUser.createdAt) || "-";
 
     const nameForm = document.getElementById("profile-name-form");
@@ -8288,17 +8374,30 @@
     const avatarModal = document.getElementById("avatar-picker-modal");
     const avatarCloseBtn = document.getElementById("avatar-picker-close");
     const avatarMsg = document.getElementById("avatar-picker-msg");
+    let lastAvatarFocus = null;
 
     function closeAvatarModal() {
       if (!avatarModal) return;
       avatarModal.hidden = true;
+      if (lastAvatarFocus && typeof lastAvatarFocus.focus === "function") {
+        lastAvatarFocus.focus();
+      } else if (avatarEditBtn) {
+        avatarEditBtn.focus();
+      }
+      lastAvatarFocus = null;
     }
 
     function openAvatarModal() {
       if (!avatarModal) return;
+      lastAvatarFocus = document.activeElement || avatarEditBtn || null;
       renderProfileUser(activeUser);
       if (avatarMsg) avatarMsg.hidden = true;
       avatarModal.hidden = false;
+      const selectedOpt = avatarGrid ? avatarGrid.querySelector(".avatar-picker-option.is-selected") : null;
+      const focusTarget = selectedOpt || avatarCloseBtn;
+      if (focusTarget && typeof focusTarget.focus === "function") {
+        focusTarget.focus();
+      }
     }
 
     if (avatarEditBtn && avatarModal) {
@@ -8435,6 +8534,9 @@
         const willOpen = cpBlock.hidden;
         cpBlock.hidden = !willOpen;
         cpToggle.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        if (!willOpen && cpMsg) {
+          cpMsg.hidden = true;
+        }
         if (willOpen && cpCurrent) {
           cpCurrent.focus();
         }
@@ -8505,17 +8607,32 @@
         : [];
     setTabCount("continue", continueItems.length);
     if (continueGrid) {
-      if (continueItems.length === 0) {
+      if (!continueRes.ok) {
         continueGrid.innerHTML = "";
-        if (continueEmpty) continueEmpty.hidden = false;
+        if (continueEmpty) {
+          continueEmpty.textContent = "Could not load continue watching right now.";
+          continueEmpty.hidden = false;
+        }
+      } else if (continueItems.length === 0) {
+        continueGrid.innerHTML = "";
+        if (continueEmpty) {
+          continueEmpty.textContent = "No in-progress episodes yet. Start watching any anime to resume here.";
+          continueEmpty.hidden = false;
+        }
       } else {
         if (continueEmpty) continueEmpty.hidden = true;
         continueGrid.innerHTML = continueItems
           .map((item) => {
             const epNum = item.episodeNum || 1;
             const href = `/${watchHref(item.slug, epNum)}`;
-            const safeName = escapeHtml(item.titleName || item.slug);
-            const poster = escapeHtml(item.cover || COVER_FALLBACK);
+            const titleObj = {
+              name: item.titleName || item.slug,
+              romajiTitle: item.romajiTitle,
+              nativeTitle: item.nativeTitle,
+            };
+            const displayName = displayTitleName(titleObj);
+            const safeName = escapeHtml(displayName);
+            const poster = escapeHtml(rootAssetSrc(coverOf(item)));
             const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
             const timeLabel = item.durationSec > 0
               ? `${formatProfileSec(item.positionSec)} / ${formatProfileSec(item.durationSec)}`
@@ -8528,7 +8645,7 @@
             return `
               <div class="zoro-card" data-slug="${escapeHtml(item.slug)}">
                 <a class="zoro-card-poster" href="${href}">
-                  <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async">
+                  <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" data-fallback-src="/img/banner.jpg">
                   <div class="zoro-play-overlay">
                     <div class="zoro-play-circle">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
@@ -8537,7 +8654,7 @@
                   ${badgesBlock}
                 </a>
                 <div class="zoro-card-info">
-                  <a class="zoro-card-title" href="${href}" title="${safeName}">${safeName}</a>
+                  <a class="zoro-card-title" href="${href}" title="${safeName}" ${titleDataAttrs(titleObj)}>${safeName}</a>
                   <div class="zoro-card-submeta continue-card-submeta">
                     <span>EP ${escapeHtml(String(epNum))}</span>
                     <span class="continue-time-label">${escapeHtml(timeLabel)}</span>
@@ -8568,8 +8685,16 @@
         : [];
     setTabCount("watchlist", initialWatchlistItems.length);
 
-    function renderWatchlistItems(items, activeStatus) {
+    function renderWatchlistItems(items, activeStatus, hadError = false) {
       if (!watchlistGrid) return;
+      if (hadError) {
+        watchlistGrid.innerHTML = "";
+        if (watchlistEmpty) {
+          watchlistEmpty.textContent = "Could not load your watch list right now.";
+          watchlistEmpty.hidden = false;
+        }
+        return;
+      }
       if (!items.length) {
         watchlistGrid.innerHTML = "";
         if (watchlistEmpty) {
@@ -8585,10 +8710,13 @@
         .map((t) => {
           const itemStatus = t.status || "watching";
           const isPriv = t.isPublic === false;
+          const displayName = displayTitleName(t);
+          const safeName = escapeHtml(displayName);
+          const poster = escapeHtml(rootAssetSrc(coverOf(t)));
           return `
-            <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(t.name)}">
+            <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${safeName}">
               <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-                <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(t.name)}" loading="lazy" decoding="async">
+                <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" data-fallback-src="/img/banner.jpg">
                 <div class="zoro-play-overlay">
                   <div class="zoro-play-circle">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
@@ -8600,7 +8728,7 @@
                 </div>
               </a>
               <div class="zoro-card-info">
-                <a class="zoro-card-title" href="${detailHref(t.slug)}">${escapeHtml(t.name)}</a>
+                <a class="zoro-card-title" href="${detailHref(t.slug)}" title="${safeName}" ${titleDataAttrs(t)}>${safeName}</a>
                 <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
                 <div class="wl-card-badges">
                   <span class="wl-card-status wl-status-${escapeHtml(itemStatus)}">${escapeHtml(watchlistStatusLabel(itemStatus))}</span>
@@ -8612,13 +8740,15 @@
         .join("");
     }
 
-    renderWatchlistItems(initialWatchlistItems, "");
+    renderWatchlistItems(initialWatchlistItems, "", !watchlistRes.ok);
 
     if (watchlistFilters) {
       const filterPills = Array.from(watchlistFilters.querySelectorAll(".wl-filter-pill[data-status]"));
+      let wlFilterToken = 0;
       filterPills.forEach((pill) => {
         pill.addEventListener("click", async () => {
           const nextStatus = pill.dataset.status || "";
+          const reqToken = ++wlFilterToken;
           filterPills.forEach((p) => {
             const match = p === pill;
             p.classList.toggle("is-active", match);
@@ -8628,8 +8758,9 @@
             ? `/api/watchlist?status=${encodeURIComponent(nextStatus)}`
             : "/api/watchlist";
           const res = await api(url);
+          if (reqToken !== wlFilterToken) return;
           if (res.ok && res.data && Array.isArray(res.data.items)) {
-            renderWatchlistItems(res.data.items, nextStatus);
+            renderWatchlistItems(res.data.items, nextStatus, false);
             if (!nextStatus) setTabCount("watchlist", res.data.items.length);
           } else {
             showToast("Could not filter your watch list.", "!");
@@ -8646,21 +8777,35 @@
         : [];
     setTabCount("history", historyItems.length);
     if (historyList) {
-      if (historyItems.length === 0) {
+      if (!historyRes.ok) {
         historyList.innerHTML = "";
-        if (historyEmpty) historyEmpty.hidden = false;
+        if (historyEmpty) {
+          historyEmpty.textContent = "Could not load your watch history right now.";
+          historyEmpty.hidden = false;
+        }
+      } else if (historyItems.length === 0) {
+        historyList.innerHTML = "";
+        if (historyEmpty) {
+          historyEmpty.textContent = "No watch history recorded yet.";
+          historyEmpty.hidden = false;
+        }
       } else {
         if (historyEmpty) historyEmpty.hidden = true;
         historyList.innerHTML = historyItems
           .map((item) => {
             const epNum = item.episode_num || 1;
             const href = `/${watchHref(item.title_slug, epNum)}`;
-            const safeTitle = escapeHtml(item.title_name || item.title_slug);
+            const titleObj = {
+              name: item.title_name || item.title_slug,
+              romajiTitle: item.romaji_title,
+              nativeTitle: item.native_title,
+            };
+            const safeTitle = escapeHtml(displayTitleName(titleObj));
             const watchedLabel = formatProfileDate(item.watched_at);
             return `
               <a class="profile-history-item" href="${href}">
                 <div class="profile-history-main">
-                  <div class="profile-history-title">${safeTitle}</div>
+                  <div class="profile-history-title" ${titleDataAttrs(titleObj)}>${safeTitle}</div>
                   <div class="profile-history-ep">Episode ${escapeHtml(String(epNum))}</div>
                 </div>
                 <div class="profile-history-meta">
@@ -8681,6 +8826,15 @@
 
     const loadingEl = document.getElementById("settings-loading");
     const shellEl = document.getElementById("settings-shell");
+
+    if (authRes && !authRes.ok && authRes.status !== 401 && (!authRes.data || !authRes.data.user)) {
+      if (loadingEl) {
+        loadingEl.textContent = "Could not load your settings right now. Please refresh and try again.";
+        loadingEl.hidden = false;
+      }
+      markContentReady();
+      return;
+    }
 
     if (!authRes || authRes.status === 401 || !authRes.ok || !authRes.data || !authRes.data.user) {
       window.location.replace("/login?next=/settings");
@@ -8717,6 +8871,13 @@
     }
 
     const res = await api("/api/settings");
+    if (res.status === 401) {
+      window.location.replace("/login?next=/settings");
+      return;
+    }
+    if (!res.ok) {
+      showSettingsMsg("Could not load your saved settings. Showing defaults.", true);
+    }
     const settings =
       res.ok && res.data && res.data.settings
         ? res.data.settings
@@ -9000,11 +9161,26 @@
     initDetailPage();
     initAzList();
 
-    authReady.then((authRes) => {
-      initContinueWatchingRail();
-      initProfilePage(authRes);
-      initSettingsPage(authRes);
-    });
+    authReady
+      .then((authRes) => {
+        try {
+          initContinueWatchingRail();
+        } catch (err) {
+          console.error("Continue rail init failed:", err);
+        }
+        Promise.resolve(initProfilePage(authRes)).catch((err) => {
+          console.error("Profile init failed:", err);
+          markContentReady();
+        });
+        Promise.resolve(initSettingsPage(authRes)).catch((err) => {
+          console.error("Settings init failed:", err);
+          markContentReady();
+        });
+      })
+      .catch((err) => {
+        console.error("Auth bootstrap failed:", err);
+        markContentReady();
+      });
 
     const hasDynamicContent = !!(
       document.getElementById("zoro-main-grid") ||
