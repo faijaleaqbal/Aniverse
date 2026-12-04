@@ -497,8 +497,8 @@ test("search ranking ranks exact > prefix > substring and highlights the match",
   /* highlightSearchMatch uses escapeHtml, which lives outside the block. */
   const escapeHtml = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  const { searchMatchTier, rankSearchResults, highlightSearchMatch } = eval(
-    `${block}\n({ searchMatchTier, rankSearchResults, highlightSearchMatch });`
+  const { searchMatchTier, rankSearchResults, highlightSearchMatch, relatedSearchTerms } = eval(
+    `${block}\n({ searchMatchTier, rankSearchResults, highlightSearchMatch, relatedSearchTerms });`
   );
   assert.equal(searchMatchTier({ name: "Naruto" }, "naruto"), 3, "exact match is tier 3");
   assert.equal(searchMatchTier({ name: "Naruto: Shippuden" }, "naruto"), 2, "prefix match is tier 2");
@@ -512,6 +512,51 @@ test("search ranking ranks exact > prefix > substring and highlights the match",
   assert.deepEqual(ranked, ["Naruto", "Naruto: Shippuden", "Boruto: Naruto Next Generations"]);
   assert.equal(highlightSearchMatch("Naruto: Shippuden", "naruto"), "<mark>Naruto</mark>: Shippuden");
   assert.equal(highlightSearchMatch("One Piece", "naruto"), "One Piece");
+
+  // Recency: same-tier newer beats older; exact old beats prefix new
+  const recencyRanked = rankSearchResults(
+    [
+      { name: "Bleach: Thousand-Year Blood War", year: 2024, popularity: 50000 },
+      { name: "Bleach: Memories of Nobody", year: 2006, popularity: 200000 },
+      { name: "Bleach", year: 2004, popularity: 300000 },
+    ],
+    "bleach",
+    2026
+  ).map((t) => t.name);
+  assert.deepEqual(recencyRanked, [
+    "Bleach",
+    "Bleach: Thousand-Year Blood War",
+    "Bleach: Memories of Nobody",
+  ]);
+
+  // Token match ordering: all-token / fuzzy token-prefix > partial token > unrelated
+  const tokenRanked = rankSearchResults(
+    [
+      { name: "Cosmic Fantasy", year: 2026, popularity: 999999 },
+      { name: "Netsuzou Trap", year: 2025, popularity: 50000 },
+      { name: "Trapped in a Dating Sim", year: 2022, popularity: 80000 },
+    ],
+    "trap in a dating",
+    2026
+  ).map((t) => t.name);
+  assert.deepEqual(tokenRanked, [
+    "Trapped in a Dating Sim",
+    "Netsuzou Trap",
+    "Cosmic Fantasy",
+  ]);
+
+  // relatedSearchTerms derives top genres from real results and excludes query itself
+  const related = relatedSearchTerms(
+    [
+      { genres: ["Action", "Fantasy", "Adventure"] },
+      { genres: ["Action", "Drama"] },
+      { genres: ["Fantasy", "Romance", "Comedy", "Sci-Fi", "Mystery", "Thriller"] },
+    ],
+    "action"
+  );
+  assert.ok(!related.some((g) => g.toLowerCase() === "action"), "relatedSearchTerms excludes query itself");
+  assert.equal(related[0], "Fantasy", "most frequent non-query genre comes first");
+  assert.ok(related.length <= 6, "relatedSearchTerms caps at 6");
 });
 
 test("isBlakiteUnavailableHtml detects CFG errors and visible unavailable markers without false positives on JS templates", () => {

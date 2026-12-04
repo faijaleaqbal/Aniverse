@@ -1936,8 +1936,8 @@ async function runTests() {
         "the view's status preset must be NOT_YET_RELEASED"
       );
       assert.ok(
-        src.includes('viewIsTopAiring || viewIsTopUpcoming || viewIsAll) ? "popular"'),
-        "the view's default sort must be popular"
+        src.includes('sort: explicitSortParam || "trending"'),
+        "browse default sort must be trending"
       );
       assert.ok(
         src.includes('href="browse?view=top-upcoming&sort=popular"'),
@@ -1992,7 +1992,7 @@ async function runTests() {
         resetAniListMock();
       }
 
-      /* all and legacy subbed = full catalog (unfiltered popular default). */
+      /* all and legacy subbed = full catalog (trending default, explicit sort=popular still works). */
       for (const v of ["all", "subbed"]) {
         mockAniList({ mediaList: [fakeMedia()] });
         const allRes = await fetch(`${baseUrl}/api/browse?view=${v}`);
@@ -2008,11 +2008,19 @@ async function runTests() {
           `view=${v} sets no status preset`
         );
         assert.ok(
-          anilistRequests[0].query.includes("sort: POPULARITY_DESC"),
-          `view=${v} defaults to popular sort`
+          anilistRequests[0].query.includes("sort: TRENDING_DESC"),
+          `view=${v} defaults to trending sort`
         );
         resetAniListMock();
       }
+      mockAniList({ mediaList: [fakeMedia()] });
+      const popAllRes = await fetch(`${baseUrl}/api/browse?view=all&sort=popular`);
+      assert.equal(popAllRes.status, 200);
+      assert.ok(
+        anilistRequests[0].query.includes("sort: POPULARITY_DESC"),
+        "explicit sort=popular still sorts by popularity"
+      );
+      resetAniListMock();
     });
 
     // 47. The DUBBED shelf is catalog-only: live titles have NO dub data, so
@@ -5522,8 +5530,8 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44)\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5814,8 +5822,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5906,7 +5914,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6086,15 +6094,15 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=60"), `${file} bumped zoro-aizen.js to v=60`);
-        assert.ok(!html.includes("zoro-aizen.js?v=59"), `${file} has no stale zoro-aizen.js?v=59`);
-        assert.ok(html.includes("zoro-aizen.css?v=43"), `${file} bumped zoro-aizen.css to v=43`);
-        assert.ok(!html.includes("zoro-aizen.css?v=42"), `${file} has no stale zoro-aizen.css?v=42`);
+        assert.ok(html.includes("zoro-aizen.js?v=61"), `${file} bumped zoro-aizen.js to v=61`);
+        assert.ok(!html.includes("zoro-aizen.js?v=60"), `${file} has no stale zoro-aizen.js?v=60`);
+        assert.ok(html.includes("zoro-aizen.css?v=44"), `${file} bumped zoro-aizen.css to v=44`);
+        assert.ok(!html.includes("zoro-aizen.css?v=43"), `${file} has no stale zoro-aizen.css?v=43`);
       }
       for (const cssOnlyFile of ["404.html", "reset-password.html"]) {
         const html = readFileSync(`${pagesDir}/${cssOnlyFile}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.css?v=43"), `${cssOnlyFile} bumped zoro-aizen.css to v=43`);
-        assert.ok(!html.includes("zoro-aizen.css?v=42"), `${cssOnlyFile} has no stale zoro-aizen.css?v=42`);
+        assert.ok(html.includes("zoro-aizen.css?v=44"), `${cssOnlyFile} bumped zoro-aizen.css to v=44`);
+        assert.ok(!html.includes("zoro-aizen.css?v=43"), `${cssOnlyFile} has no stale zoro-aizen.css?v=43`);
       }
     });
 
@@ -6176,7 +6184,7 @@ async function runTests() {
       }
 
       const browseHtml = readFileSync(`${pagesDir}/browse.html`, "utf8");
-      assert.ok(browseHtml.includes("js/browse-boot.js?v=5"), "browse.html bumped browse-boot.js to v=5");
+      assert.ok(browseHtml.includes("js/browse-boot.js?v=6"), "browse.html bumped browse-boot.js to v=6");
 
       const bootJs = readFileSync(`${pagesDir}/js/browse-boot.js`, "utf8");
       assert.ok(bootJs.includes('view === "all" || view === "subbed"'), "browse-boot.js maps view=all and legacy view=subbed to mode all");
@@ -6205,6 +6213,83 @@ async function runTests() {
       assert.ok(homeHtml.includes("Loading trending anime…"), "home.html includes neutral loading description");
       assert.ok(homeHtml.includes('<span class="spotlight-rank">Spotlight</span>'), "home.html includes neutral Spotlight rank");
       assert.ok(zoroJs.includes("Trending spotlight is temporarily unavailable"), "zoro-aizen.js failure fallback stays neutral");
+    });
+
+    await test("Search relevance ranking, /api/search related genres, and modern browse filter UI", async () => {
+      const { rankSearchItems, relatedSearchTerms } = await import("../src/anilist.js");
+      const ranked = rankSearchItems(
+        [
+          { name: "Solo Leveling: Unrelated", year: 2026, popularity: 500000 },
+          { name: "Solo Leveling: Arise", year: 2025, popularity: 90000 },
+          { name: "Solo Leveling: Legacy", year: 2020, popularity: 400000 },
+          { name: "Solo Leveling", year: 2024, popularity: 300000 },
+          { name: "Another Show", year: 2026, popularity: 999999 },
+        ],
+        "solo leveling",
+        2026
+      ).map((t) => t.name);
+      assert.deepEqual(ranked, [
+        "Solo Leveling",
+        "Solo Leveling: Unrelated",
+        "Solo Leveling: Arise",
+        "Solo Leveling: Legacy",
+        "Another Show",
+      ]);
+
+      const terms = relatedSearchTerms(
+        [
+          { genres: ["Action", "Fantasy"] },
+          { genres: ["Action", "Adventure"] },
+          { genres: ["Fantasy", "Drama"] },
+        ],
+        "action"
+      );
+      assert.deepEqual(terms, ["Fantasy", "Adventure", "Drama"]);
+
+      // Empty query includes related: []
+      const emptyRes = await fetch(`${baseUrl}/api/search?q=`);
+      assert.equal(emptyRes.status, 200);
+      const emptyJson = await emptyRes.json();
+      assert.deepEqual(emptyJson.related, []);
+
+      // Normal mode includes related array derived from results
+      mockAniList({
+        mediaList: [
+          fakeMedia({ id: 777001, title: { romaji: "Test Quest", english: "Test Quest", native: null }, genres: ["Fantasy", "Adventure"] }),
+          fakeMedia({ id: 777002, title: { romaji: "Test Blade", english: "Test Blade", native: null }, genres: ["Fantasy", "Action"] }),
+        ],
+      });
+      const normalRes = await fetch(`${baseUrl}/api/search?q=test-related-query`);
+      assert.equal(normalRes.status, 200);
+      const normalJson = await normalRes.json();
+      assert.ok(Array.isArray(normalJson.related), "/api/search normal response includes related array");
+      assert.equal(normalJson.related[0], "Fantasy", "most common genre leads related");
+      resetAniListMock();
+
+      // Degraded local-only mode includes related array derived from local genres
+      clearAniListCache();
+      mockAniList({ fail: true });
+      const degradedRes = await fetch(`${baseUrl}/api/search?q=solo`);
+      assert.equal(degradedRes.status, 200);
+      const degradedJson = await degradedRes.json();
+      assert.equal(degradedJson.liveAvailable, false);
+      assert.ok(Array.isArray(degradedJson.related), "/api/search degraded response includes related array");
+      assert.ok(degradedJson.related.length > 0, "degraded response derives related genres from local titles");
+      resetAniListMock();
+
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const browseHtml = readFileSync(`${pagesDir}/browse.html`, "utf8");
+      const css = readFileSync(`${pagesDir}/css/zoro-aizen.css`, "utf8");
+      const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+
+      for (const id of ["active-filters-bar", "browse-result-count", "active-filter-chips", "filters-clear-all", "related-search-bar"]) {
+        assert.ok(browseHtml.includes(`id="${id}"`), `browse.html includes #${id}`);
+      }
+      for (const cls of [".active-filters-bar", ".active-filter-chip", ".browse-result-count", ".filters-clear-all", ".search-related-chip", ".related-search-bar", ".related-search-chip"]) {
+        assert.ok(css.includes(cls), `zoro-aizen.css defines ${cls}`);
+      }
+      assert.ok(js.includes("relatedSearchTerms"), "zoro-aizen.js includes relatedSearchTerms helper");
+      assert.ok(js.includes("aria-pressed"), "zoro-aizen.js sets aria-pressed on filter chips");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

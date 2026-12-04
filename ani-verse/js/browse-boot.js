@@ -27,8 +27,8 @@
   ]);
   if (el && ["trending", "popular", "top", "newest", "az", "name", "episodes", "updated", "favourites", "completed"].indexOf(s) >= 0) {
     el.value = s;
-  } else if (el && !s && (genreParam || viewParam === "all" || viewParam === "subbed" || viewParam === "top-airing" || viewParam === "top-upcoming")) {
-    el.value = "popular";
+  } else if (el) {
+    el.value = "trending";
   }
 
   var fmt = document.getElementById("browse-format-select");
@@ -110,21 +110,21 @@
       if (sub) sub.textContent = "Television series in the live catalog.";
     } else if (mode === "all") {
       h.innerHTML = "All Anime";
-      if (sub) sub.textContent = "Popular titles across the full catalog. No subtitle-availability filter is applied.";
+      if (sub) sub.textContent = "Trending titles across the full catalog. No subtitle-availability filter is applied.";
     } else if (mode === "dubbed") {
       h.innerHTML = "Dubbed";
       if (sub) sub.textContent = "Catalog titles with a verified English dub.";
     } else if (mode === "topairing") {
       h.innerHTML = "Top <span class=\"accent\">Airing</span>";
-      if (sub) sub.textContent = "Currently airing anime, ranked by popularity.";
+      if (sub) sub.textContent = "Currently airing anime, trending first.";
     } else if (mode === "topupcoming") {
       h.innerHTML = "Top <span class=\"accent\">Upcoming</span>";
-      if (sub) sub.textContent = "The most anticipated unreleased anime, ranked by popularity.";
+      if (sub) sub.textContent = "Upcoming unreleased anime, trending first.";
     }
   }
   var note = document.getElementById("browse-view-note");
   if (note) {
-    if (mode === "all") { note.textContent = "Showing the full catalog sorted by popularity; no subtitle-availability filter is applied."; note.hidden = false; }
+    if (mode === "all") { note.textContent = "Showing the full catalog; no subtitle-availability filter is applied."; note.hidden = false; }
     else if (mode === "dubbed") { note.textContent = "Dub status is verified for catalog titles only."; note.hidden = false; }
     else { note.textContent = ""; note.hidden = true; }
   }

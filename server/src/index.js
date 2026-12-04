@@ -61,6 +61,7 @@ import {
 import {
   AniListBusyError,
   searchAniList,
+  relatedSearchTerms,
   SEARCH_PAGE_SIZE,
   browseAniList,
   withRealYearTotal,
@@ -234,8 +235,8 @@ app.use((req, res, next) => {
   try {
     const session = db
       .prepare(`
-        SELECT s.id, s.user_id, s.expires_at, s.created_at,
-               u.id as u_id, u.email, u.name, u.avatar_tone, u.created_at, u.updated_at
+        SELECT s.id, s.user_id, s.expires_at, s.created_at AS session_created_at,
+               u.id as u_id, u.email, u.name, u.avatar_tone, u.created_at AS user_created_at, u.updated_at
         FROM sessions s
         JOIN users u ON s.user_id = u.id
         WHERE s.id = ?
@@ -260,7 +261,7 @@ app.use((req, res, next) => {
       email: session.email,
       name: session.name,
       avatarTone: session.avatar_tone,
-      createdAt: session.created_at,
+      createdAt: session.user_created_at,
       updatedAt: session.updated_at,
     };
 
@@ -268,7 +269,7 @@ app.use((req, res, next) => {
     // lifetime cap (created_at + SESSION_TTL_DAYS), so an actively-used
     // session still eventually expires instead of living forever (audit C3).
     if (expiresTime - Date.now() < SESSION_REFRESH_BELOW_MS) {
-      const absoluteMax = Date.parse(session.created_at) + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
+      const absoluteMax = Date.parse(session.session_created_at) + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
       if (absoluteMax <= Date.now()) {
         db.prepare("DELETE FROM sessions WHERE id = ?").run(token);
         clearSessionCookie(res);
@@ -1023,6 +1024,7 @@ app.get("/api/search", async (req, res, next) => {
         query: "",
         local: [],
         results: [],
+        related: [],
         liveAvailable: true,
         pageInfo: { total: 0, currentPage: 1, lastPage: 1, hasNextPage: false },
       });
@@ -1058,6 +1060,7 @@ app.get("/api/search", async (req, res, next) => {
         page: safePage,
         local: safePage === 1 ? views.slice(0, 12) : [],
         results: views.slice(start, start + SEARCH_PAGE_SIZE),
+        related: relatedSearchTerms(views, q),
         liveAvailable: false,
         pageInfo: { total, currentPage: safePage, lastPage, hasNextPage: safePage < lastPage },
       });
@@ -1102,6 +1105,10 @@ app.get("/api/search", async (req, res, next) => {
     /* The curated shelf ("On AniFlick") belongs to the FIRST page only —
        repeating it on every page would show the same titles twice. */
     const local = safePage === 1 ? localRows.slice(0, 12).map((row) => withDubCount(titleView(row))) : [];
+    const related = relatedSearchTerms(
+      allResults.length ? allResults : localRows.map((row) => titleView(row)),
+      q
+    );
 
     res.json({
       ok: true,
@@ -1109,6 +1116,7 @@ app.get("/api/search", async (req, res, next) => {
       page: safePage,
       local,
       results,
+      related,
       liveAvailable: true,
       pageInfo: {
         total,
@@ -1210,7 +1218,7 @@ app.get("/api/browse", async (req, res, next) => {
     const viewFormat = browseViewFormat(view);
     const isAllView = view === "all" || view === "subbed";
     const browseArgs = {
-      sort: req.query.sort || (isAllView ? "popular" : undefined),
+      sort: req.query.sort || undefined,
       genre: req.query.genre,
       format: viewFormat || req.query.format,
       status: req.query.status,
@@ -1770,7 +1778,7 @@ app.get("/api/progress/continue", (req, res) => {
   const rows = db
     .prepare(`
       SELECT p.title_slug, p.episode_num, p.position_sec, p.duration_sec, p.updated_at,
-             t.name as title_name, t.kind, t.tone, t.mal_id, t.anilist_id, e.title as episode_title,
+             t.name as title_name, t.romaji_title, t.native_title, t.kind, t.tone, t.episodes, t.mal_id, t.anilist_id, e.title as episode_title,
              t.cover_local, t.cover_remote, t.banner_local, t.banner_remote
       FROM watch_progress p
       JOIN titles t ON p.title_slug = t.slug
@@ -1783,11 +1791,14 @@ app.get("/api/progress/continue", (req, res) => {
 
   res.json({
     ok: true,
-    items: rows.map((r) => ({
+    items: rows.map((r) => withDubCount({
       slug: r.title_slug,
       titleName: r.title_name,
+      romajiTitle: r.romaji_title || null,
+      nativeTitle: r.native_title || null,
       kind: r.kind,
       tone: r.tone,
+      episodes: r.episodes != null ? Number(r.episodes) : null,
       episodeNum: r.episode_num,
       episodeTitle: r.episode_title || `Episode ${r.episode_num}`,
       positionSec: r.position_sec,
@@ -1885,7 +1896,7 @@ app.get("/api/history", requireAuth, (req, res) => {
   const rows = db
     .prepare(`
       SELECT h.id, h.title_slug, h.episode_num, h.position_sec, h.completed, h.watched_at,
-             t.name as title_name
+             t.name as title_name, t.romaji_title, t.native_title
       FROM history h
       JOIN titles t ON h.title_slug = t.slug
       WHERE h.user_id = ?

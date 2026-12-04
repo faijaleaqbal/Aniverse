@@ -507,22 +507,235 @@ async function buildSearchSnapshot(q) {
     seen.add(media.id);
     items.push(mediaView(media));
   }
-  return items;
+  return rankSearchItems(items, q);
 }
 
 /* Token fallback for empty searches: AniList's SEARCH_MATCH is phrase-ish —
    "Trap in a dating" matches NOTHING even though "Trapped in a Dating Sim"
    exists ("Trap" is not a word in the title). When the full-query snapshot
    is empty and the query has 2+ significant words, search each word on its
-   own (1 page each), merge + de-duplicate, and rank by prefix-aware token
-   overlap with the full query. "Trap in a dating" -> tokens [trap, dating]:
-   "Trapped..." scores 2/2 (trap~trapped prefix + dating) and surfaces first.
+   own (1 page each), merge + de-duplicate, and rank with rankSearchItems.
    Bounded: at most 4 tokens x 1 page, only on empty snapshots, cached like
    any other snapshot under the original query key. */
 const SEARCH_STOPWORDS = new Set([
   "a", "an", "the", "in", "on", "of", "to", "and", "or", "for", "with",
   "is", "at", "by", "from", "no", "wa", "ga", "wo", "ni", "season",
 ]);
+
+function normalizeSearchText(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function tokenizeSearchText(text) {
+  const norm = normalizeSearchText(text);
+  return norm ? norm.split(/\s+/).filter(Boolean) : [];
+}
+
+function significantQueryTokens(query) {
+  const all = tokenizeSearchText(query);
+  const sig = [];
+  for (const w of all) {
+    if (!SEARCH_STOPWORDS.has(w) && !sig.includes(w)) sig.push(w);
+  }
+  return sig.length ? sig : [...new Set(all)];
+}
+
+function itemTitleCandidates(item) {
+  if (!item || typeof item !== "object") return [];
+  const rawTitle = item.title && typeof item.title === "object" ? item.title : {};
+  const fields = [
+    item.name,
+    item.englishTitle,
+    item.romajiTitle,
+    item.nativeTitle,
+    item.realTitle,
+    item.english,
+    item.romaji,
+    item.native,
+    rawTitle.english,
+    rawTitle.romaji,
+    rawTitle.native,
+  ];
+  const out = [];
+  const seen = new Set();
+  for (const f of fields) {
+    if (typeof f === "string") {
+      const s = f.trim();
+      if (s && !seen.has(s)) {
+        seen.add(s);
+        out.push(s);
+      }
+    }
+  }
+  return out;
+}
+
+function extractItemYear(item) {
+  if (!item || typeof item !== "object") return 0;
+  const raw = item.year ?? item.seasonYear ?? (item.startDate && item.startDate.year);
+  const y = Number(raw);
+  return Number.isFinite(y) && y > 1800 && y < 2200 ? Math.floor(y) : 0;
+}
+
+function scoreCandidateMatch(candidate, qRawLower, qNorm, qSigTokens, qAllTokens) {
+  const candLower = candidate.toLowerCase().trim();
+  const candNorm = normalizeSearchText(candidate);
+
+  if (candLower === qRawLower) return 10000;
+  if (qNorm && candNorm === qNorm) return 9500;
+
+  let best = 0;
+  if (candLower.startsWith(qRawLower)) {
+    const nextCh = candLower[qRawLower.length];
+    const boundary = !nextCh || /[\s:;\-–—/(\[]/.test(nextCh);
+    best = Math.max(best, boundary ? 7400 : 7000);
+  } else if (qNorm && candNorm.startsWith(qNorm)) {
+    const nextCh = candNorm[qNorm.length];
+    const boundary = !nextCh || nextCh === " ";
+    best = Math.max(best, boundary ? 7200 : 6900);
+  }
+  if (best >= 6900) return best;
+
+  if (qNorm && (` ${candNorm} `).includes(` ${qNorm} `)) {
+    best = Math.max(best, 4800);
+  } else if (candLower.includes(qRawLower)) {
+    best = Math.max(best, 4400);
+  } else if (qNorm && candNorm.includes(qNorm)) {
+    best = Math.max(best, 4300);
+  }
+
+  const candTokens = tokenizeSearchText(candidate);
+  const tokensToScore = qSigTokens.length ? qSigTokens : qAllTokens;
+  if (tokensToScore.length && candTokens.length) {
+    let exactHits = 0;
+    let strongHits = 0;
+    let weightSum = 0;
+    for (const qt of tokensToScore) {
+      let tokBest = 0;
+      for (const ct of candTokens) {
+        if (ct === qt) {
+          tokBest = 1;
+          break;
+        }
+        if (ct.startsWith(qt) || (qt.length >= 3 && ct.length >= 3 && qt.startsWith(ct))) {
+          if (tokBest < 0.85) tokBest = 0.85;
+        } else if (qt.length >= 3 && ct.includes(qt)) {
+          if (tokBest < 0.5) tokBest = 0.5;
+        }
+      }
+      if (tokBest === 1) exactHits++;
+      if (tokBest >= 0.85) strongHits++;
+      weightSum += tokBest;
+    }
+    if (strongHits === tokensToScore.length) {
+      best = Math.max(best, exactHits === tokensToScore.length ? 4200 : 4000);
+    } else if (weightSum > 0) {
+      const partial = 1000 + Math.round((weightSum / tokensToScore.length) * 2000);
+      best = Math.max(best, partial);
+    }
+  }
+
+  return best;
+}
+
+function searchSecondaryBoost(item, refYear) {
+  const itemYear = extractItemYear(item);
+  const status = String((item && item.status) || "").toUpperCase();
+  let recencyBoost = 0;
+  if (itemYear) {
+    const diff = refYear - itemYear;
+    if (itemYear > refYear) {
+      recencyBoost = Math.max(10, 45 - (itemYear - refYear - 1) * 15);
+    } else if (diff === 0 && status === "NOT_YET_RELEASED") {
+      recencyBoost = 50;
+    } else if (diff >= 0) {
+      recencyBoost = Math.round(120 * Math.max(0, 1 - diff / 6));
+    }
+  }
+  const pop = Number(item && item.popularity);
+  const popBoost = Number.isFinite(pop) && pop > 0
+    ? Math.min(25, Math.round(Math.log10(pop + 1) * 4))
+    : 0;
+  const statusBoost = status === "RELEASING" ? 25 : 0;
+  return recencyBoost + popBoost + statusBoost;
+}
+
+/* Pure search ranking: exact > prefix > phrase/all-token > partial/fuzzy token,
+   with capped recency, log popularity, and RELEASING boosts on relevant matches. */
+export function rankSearchItems(items, query, nowYear) {
+  if (!Array.isArray(items)) return [];
+  const qRawLower = String(query || "").trim().toLowerCase();
+  if (!qRawLower || items.length <= 1) return items.slice();
+
+  const refYear = Number.isFinite(Number(nowYear))
+    ? Math.floor(Number(nowYear))
+    : new Date().getFullYear();
+  const qNorm = normalizeSearchText(qRawLower);
+  const qAllTokens = tokenizeSearchText(qRawLower);
+  const qSigTokens = significantQueryTokens(qRawLower);
+
+  return items
+    .map((item, idx) => {
+      const candidates = itemTitleCandidates(item);
+      let matchScore = 0;
+      for (const cand of candidates) {
+        const s = scoreCandidateMatch(cand, qRawLower, qNorm, qSigTokens, qAllTokens);
+        if (s > matchScore) matchScore = s;
+      }
+      const boost = matchScore > 0 ? searchSecondaryBoost(item, refYear) : 0;
+      const year = extractItemYear(item);
+      const popRaw = Number(item && item.popularity);
+      const popularity = Number.isFinite(popRaw) && popRaw > 0 ? popRaw : 0;
+      return {
+        item,
+        idx,
+        score: matchScore + boost,
+        year,
+        popularity,
+      };
+    })
+    .sort((a, b) =>
+      b.score - a.score ||
+      b.year - a.year ||
+      b.popularity - a.popularity ||
+      a.idx - b.idx
+    )
+    .map((entry) => entry.item);
+}
+
+/* Derive up to 6 related genre strings from real result data only. */
+export function relatedSearchTerms(items, query) {
+  if (!Array.isArray(items) || !items.length) return [];
+  const qLower = String(query || "").trim().toLowerCase();
+  const qNorm = normalizeSearchText(qLower);
+  const counts = new Map();
+  for (const item of items.slice(0, 24)) {
+    if (!item || typeof item !== "object") continue;
+    const rawGenres = (Array.isArray(item.anilistGenres) && item.anilistGenres.length)
+      ? item.anilistGenres
+      : (Array.isArray(item.genres) ? item.genres : []);
+    const seenForItem = new Set();
+    for (const raw of rawGenres) {
+      if (typeof raw !== "string") continue;
+      const canon = canonicalGenre(raw);
+      if (!canon || ADULT_GENRES.has(canon)) continue;
+      const key = canon.toLowerCase();
+      if (key === qLower || (qNorm && normalizeSearchText(canon) === qNorm)) continue;
+      if (seenForItem.has(key)) continue;
+      seenForItem.add(key);
+      const hit = counts.get(key);
+      if (hit) hit.count += 1;
+      else counts.set(key, { label: canon, count: 1 });
+    }
+  }
+  return Array.from(counts.values())
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+    .slice(0, 6)
+    .map((entry) => entry.label);
+}
 
 function searchTokens(q) {
   const words = String(q || "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -550,7 +763,7 @@ function tokenOverlapScore(item, tokens) {
   return score;
 }
 
-async function buildTokenFallbackSnapshot(tokens) {
+async function buildTokenFallbackSnapshot(tokens, q = "") {
   const query = `query ($search: String, $page: Int, $perPage: Int) {
     Page(page: $page, perPage: $perPage) {
       media(search: $search, type: ANIME, sort: SEARCH_MATCH, isAdult: false, format_not: MUSIC) { ${MEDIA_FIELDS} }
@@ -577,11 +790,11 @@ async function buildTokenFallbackSnapshot(tokens) {
     seen.add(media.id);
     items.push(mediaView(media));
   }
-  items.sort((a, b) => tokenOverlapScore(b, tokens) - tokenOverlapScore(a, tokens));
   /* Drop titles matching NONE of the query's words — AniList's fuzzy match
      can return unrelated titles for a token (page 2 of 'trap in a dating'
      showed titles with neither word). A result must match at least one word. */
-  return items.filter((item) => tokenOverlapScore(item, tokens) > 0).slice(0, SEARCH_SNAPSHOT_PER_PAGE);
+  const matched = items.filter((item) => tokenOverlapScore(item, tokens) > 0);
+  return rankSearchItems(matched, q || tokens.join(" ")).slice(0, SEARCH_SNAPSHOT_PER_PAGE);
 }
 
 /* One snapshot of a search: the raw media list, de-duplicated by id and
@@ -601,7 +814,7 @@ async function searchSnapshot(q) {
       if (items.length === 0) {
         const tokens = searchTokens(q);
         if (tokens.length >= 2) {
-          items = await buildTokenFallbackSnapshot(tokens);
+          items = await buildTokenFallbackSnapshot(tokens, q);
         }
       }
       cacheSet(key, items, SEARCH_SNAPSHOT_TTL_MS);

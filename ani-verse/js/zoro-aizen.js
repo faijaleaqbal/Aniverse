@@ -994,8 +994,58 @@
   }
 
   /* __SEARCH_RANKING_LOGIC_START__ */
+  const SEARCH_RANK_STOPWORDS = new Set([
+    "a", "an", "the", "in", "on", "of", "to", "and", "or", "for", "with",
+    "is", "at", "by", "from", "no", "wa", "ga", "wo", "ni", "season",
+  ]);
+
+  const SEARCH_GENRE_CANONICAL = {
+    action: "Action",
+    adventure: "Adventure",
+    comedy: "Comedy",
+    drama: "Drama",
+    ecchi: "Ecchi",
+    fantasy: "Fantasy",
+    horror: "Horror",
+    "mahou shoujo": "Mahou Shoujo",
+    mecha: "Mecha",
+    music: "Music",
+    mystery: "Mystery",
+    romance: "Romance",
+    "sci-fi": "Sci-Fi",
+    "science fiction": "Sci-Fi",
+    "slice of life": "Slice of Life",
+    "slice-of-life": "Slice of Life",
+    life: "Slice of Life",
+    sports: "Sports",
+    supernatural: "Supernatural",
+    thriller: "Thriller",
+  };
+
+  function normalizeSearchText(text) {
+    return String(text || "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  }
+
+  function tokenizeSearchText(text) {
+    const norm = normalizeSearchText(text);
+    return norm ? norm.split(/\s+/).filter(Boolean) : [];
+  }
+
+  function significantQueryTokens(query) {
+    const all = tokenizeSearchText(query);
+    const sig = [];
+    for (const w of all) {
+      if (!SEARCH_RANK_STOPWORDS.has(w) && !sig.includes(w)) sig.push(w);
+    }
+    return sig.length ? sig : Array.from(new Set(all));
+  }
+
   function searchTitleCandidates(t) {
     if (!t || typeof t !== "object") return [];
+    const rawTitle = t.title && typeof t.title === "object" ? t.title : {};
     const fields = [
       t.name,
       t.englishTitle,
@@ -1005,15 +1055,29 @@
       t.english,
       t.romaji,
       t.native,
+      rawTitle.english,
+      rawTitle.romaji,
+      rawTitle.native,
     ];
     const out = [];
+    const seen = new Set();
     for (const f of fields) {
       if (typeof f === "string") {
         const s = f.trim();
-        if (s) out.push(s);
+        if (s && !seen.has(s)) {
+          seen.add(s);
+          out.push(s);
+        }
       }
     }
     return out;
+  }
+
+  function extractSearchItemYear(item) {
+    if (!item || typeof item !== "object") return 0;
+    const raw = item.year ?? item.seasonYear ?? (item.startDate && item.startDate.year);
+    const y = Number(raw);
+    return Number.isFinite(y) && y > 1800 && y < 2200 ? Math.floor(y) : 0;
   }
 
   function searchMatchTier(t, query) {
@@ -1029,14 +1093,154 @@
     return best;
   }
 
-  function rankSearchResults(items, query) {
+  function scoreSearchCandidate(candidate, qRawLower, qNorm, qSigTokens, qAllTokens) {
+    const candLower = candidate.toLowerCase().trim();
+    const candNorm = normalizeSearchText(candidate);
+
+    if (candLower === qRawLower) return 10000;
+    if (qNorm && candNorm === qNorm) return 9500;
+
+    let best = 0;
+    if (candLower.startsWith(qRawLower)) {
+      const nextCh = candLower[qRawLower.length];
+      const boundary = !nextCh || /[\s:;\-–—/(\[]/.test(nextCh);
+      best = Math.max(best, boundary ? 7400 : 7000);
+    } else if (qNorm && candNorm.startsWith(qNorm)) {
+      const nextCh = candNorm[qNorm.length];
+      const boundary = !nextCh || nextCh === " ";
+      best = Math.max(best, boundary ? 7200 : 6900);
+    }
+    if (best >= 6900) return best;
+
+    if (qNorm && (` ${candNorm} `).includes(` ${qNorm} `)) {
+      best = Math.max(best, 4800);
+    } else if (candLower.includes(qRawLower)) {
+      best = Math.max(best, 4400);
+    } else if (qNorm && candNorm.includes(qNorm)) {
+      best = Math.max(best, 4300);
+    }
+
+    const candTokens = tokenizeSearchText(candidate);
+    const tokensToScore = qSigTokens.length ? qSigTokens : qAllTokens;
+    if (tokensToScore.length && candTokens.length) {
+      let exactHits = 0;
+      let strongHits = 0;
+      let weightSum = 0;
+      for (const qt of tokensToScore) {
+        let tokBest = 0;
+        for (const ct of candTokens) {
+          if (ct === qt) {
+            tokBest = 1;
+            break;
+          }
+          if (ct.startsWith(qt) || (qt.length >= 3 && ct.length >= 3 && qt.startsWith(ct))) {
+            if (tokBest < 0.85) tokBest = 0.85;
+          } else if (qt.length >= 3 && ct.includes(qt)) {
+            if (tokBest < 0.5) tokBest = 0.5;
+          }
+        }
+        if (tokBest === 1) exactHits++;
+        if (tokBest >= 0.85) strongHits++;
+        weightSum += tokBest;
+      }
+      if (strongHits === tokensToScore.length) {
+        best = Math.max(best, exactHits === tokensToScore.length ? 4200 : 4000);
+      } else if (weightSum > 0) {
+        const partial = 1000 + Math.round((weightSum / tokensToScore.length) * 2000);
+        best = Math.max(best, partial);
+      }
+    }
+    return best;
+  }
+
+  function searchSecondaryBoost(item, refYear) {
+    const itemYear = extractSearchItemYear(item);
+    const status = String((item && item.status) || "").toUpperCase();
+    let recencyBoost = 0;
+    if (itemYear) {
+      const diff = refYear - itemYear;
+      if (itemYear > refYear) {
+        recencyBoost = Math.max(10, 45 - (itemYear - refYear - 1) * 15);
+      } else if (diff === 0 && status === "NOT_YET_RELEASED") {
+        recencyBoost = 50;
+      } else if (diff >= 0) {
+        recencyBoost = Math.round(120 * Math.max(0, 1 - diff / 6));
+      }
+    }
+    const pop = Number(item && item.popularity);
+    const popBoost = Number.isFinite(pop) && pop > 0
+      ? Math.min(25, Math.round(Math.log10(pop + 1) * 4))
+      : 0;
+    const statusBoost = status === "RELEASING" ? 25 : 0;
+    return recencyBoost + popBoost + statusBoost;
+  }
+
+  function rankSearchResults(items, query, nowYear) {
     if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? items.slice() : [];
-    const q = String(query || "").trim();
-    if (!q) return items.slice();
+    const qRawLower = String(query || "").trim().toLowerCase();
+    if (!qRawLower) return items.slice();
+
+    const refYear = Number.isFinite(Number(nowYear))
+      ? Math.floor(Number(nowYear))
+      : new Date().getFullYear();
+    const qNorm = normalizeSearchText(qRawLower);
+    const qAllTokens = tokenizeSearchText(qRawLower);
+    const qSigTokens = significantQueryTokens(qRawLower);
+
     return items
-      .map((item, idx) => ({ item, idx, tier: searchMatchTier(item, q) }))
-      .sort((a, b) => b.tier - a.tier || a.idx - b.idx)
+      .map((item, idx) => {
+        const candidates = searchTitleCandidates(item);
+        let matchScore = 0;
+        for (const cand of candidates) {
+          const s = scoreSearchCandidate(cand, qRawLower, qNorm, qSigTokens, qAllTokens);
+          if (s > matchScore) matchScore = s;
+        }
+        const boost = matchScore > 0 ? searchSecondaryBoost(item, refYear) : 0;
+        const year = extractSearchItemYear(item);
+        const popRaw = Number(item && item.popularity);
+        const popularity = Number.isFinite(popRaw) && popRaw > 0 ? popRaw : 0;
+        return { item, idx, score: matchScore + boost, year, popularity };
+      })
+      .sort((a, b) =>
+        b.score - a.score ||
+        b.year - a.year ||
+        b.popularity - a.popularity ||
+        a.idx - b.idx
+      )
       .map((entry) => entry.item);
+  }
+
+  function relatedSearchTerms(items, query) {
+    if (!Array.isArray(items) || !items.length) return [];
+    const qLower = String(query || "").trim().toLowerCase();
+    const qNorm = normalizeSearchText(qLower);
+    const counts = new Map();
+    for (const item of items.slice(0, 24)) {
+      if (!item || typeof item !== "object") continue;
+      const rawGenres = (Array.isArray(item.anilistGenres) && item.anilistGenres.length)
+        ? item.anilistGenres
+        : (Array.isArray(item.genres) ? item.genres : []);
+      const seenForItem = new Set();
+      for (const raw of rawGenres) {
+        if (typeof raw !== "string") continue;
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        const lower = trimmed.toLowerCase();
+        if (lower === "hentai" || lower === "isekai") continue;
+        const label = SEARCH_GENRE_CANONICAL[lower] || (trimmed.charAt(0).toUpperCase() + trimmed.slice(1));
+        const key = label.toLowerCase();
+        if (key === qLower || (qNorm && normalizeSearchText(label) === qNorm)) continue;
+        if (seenForItem.has(key)) continue;
+        seenForItem.add(key);
+        const hit = counts.get(key);
+        if (hit) hit.count += 1;
+        else counts.set(key, { label, count: 1 });
+      }
+    }
+    return Array.from(counts.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+      .slice(0, 6)
+      .map((entry) => entry.label);
   }
 
   function highlightSearchMatch(text, query) {
@@ -1866,18 +2070,29 @@
           if (token !== searchToken) return;
           const rawFallback = (localRes.ok && localRes.data && Array.isArray(localRes.data.titles))
             ? localRes.data.titles : [];
-          const localTitles = rankSearchResults(rawFallback, q);
+          const localTitles = rankSearchResults(rawFallback, q).slice(0, 4);
+          const fallbackRelated = relatedSearchTerms(localTitles, q);
+          const relatedHtml = fallbackRelated.length
+            ? `<div class="search-related-row" aria-label="Related genres"><span class="search-related-label">Related</span><div class="search-related-chips">${fallbackRelated.map((term) => `<a class="search-related-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div></div>`
+            : "";
           dropdown.innerHTML = localTitles.length
             ? `<div class="search-dropdown-busy">${escapeHtml(LIVE_BUSY_MESSAGE)}</div>` +
-              localTitles.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("")
+              localTitles.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("") +
+              relatedHtml
             : `<div class="search-dropdown-msg search-dropdown-busy">${escapeHtml(LIVE_BUSY_MESSAGE)}</div>`;
           activeIndex = -1;
           dropdown.classList.add("is-open");
           return;
         }
 
-        const local = rankSearchResults(rawLocal, q);
-        const more = rankSearchResults(rawMore, q);
+        const local = rankSearchResults(rawLocal, q).slice(0, 4);
+        const more = rankSearchResults(rawMore, q).slice(0, 6);
+        const apiRelated = (res.data && Array.isArray(res.data.related))
+          ? res.data.related.filter((g) => typeof g === "string" && g.trim()).slice(0, 6)
+          : null;
+        const relatedGenres = (apiRelated && apiRelated.length)
+          ? apiRelated
+          : relatedSearchTerms([...local, ...more], q);
 
         if (!local.length && !more.length) {
           dropdown.innerHTML = `<div class="search-dropdown-msg search-dropdown-empty">No anime found for "${escapeHtml(q)}"</div>`;
@@ -1886,13 +2101,18 @@
           return;
         }
 
+        const relatedHtml = relatedGenres.length
+          ? `<div class="search-related-row" aria-label="Related genres"><span class="search-related-label">Related</span><div class="search-related-chips">${relatedGenres.map((term) => `<a class="search-related-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div></div>`
+          : "";
+
         dropdown.innerHTML =
           (local.length
             ? `<div class="search-group-label">On AniFlick</div>` + local.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("")
             : "") +
           (more.length
             ? `<div class="search-group-label">More results</div>` + more.map((t) => searchRowHtml(t, liveDetailHref(t), q)).join("")
-            : "");
+            : "") +
+          relatedHtml;
         activeIndex = -1;
         dropdown.classList.add("is-open");
       }, 300);
@@ -2491,18 +2711,22 @@
       if (list && list.length) {
         const keys = list.map((g) => String(g).toLowerCase()).sort((a, b) => a.localeCompare(b));
         chipsWrap.innerHTML =
-          `<button class="genre-chip-zoro active" data-genre="all" type="button">All</button>` +
+          `<button class="genre-chip-zoro active" data-genre="all" type="button" aria-pressed="true">All</button>` +
           keys
             .map((k) => {
               const label = (GENRE_META[k] && GENRE_META[k].label) || k.charAt(0).toUpperCase() + k.slice(1);
-              return `<button class="genre-chip-zoro" data-genre="${encodeURIComponent(k)}" type="button">${escapeHtml(label)}</button>`;
+              return `<button class="genre-chip-zoro" data-genre="${encodeURIComponent(k)}" type="button" aria-pressed="false">${escapeHtml(label)}</button>`;
             })
             .join("");
         if (currentGenre !== "all") {
           const match = chipsWrap.querySelector(`[data-genre="${currentGenre}"]`);
           if (match) {
-            chipsWrap.querySelectorAll(".genre-chip-zoro").forEach((c) => c.classList.remove("active"));
+            chipsWrap.querySelectorAll(".genre-chip-zoro").forEach((c) => {
+              c.classList.remove("active");
+              c.setAttribute("aria-pressed", "false");
+            });
             match.classList.add("active");
+            match.setAttribute("aria-pressed", "true");
           }
         }
       }
@@ -2645,8 +2869,12 @@
       chipsWrap.addEventListener("click", (e) => {
         const chip = e.target.closest(".genre-chip-zoro");
         if (!chip) return;
-        chipsWrap.querySelectorAll(".genre-chip-zoro").forEach((c) => c.classList.remove("active"));
+        chipsWrap.querySelectorAll(".genre-chip-zoro").forEach((c) => {
+          c.classList.remove("active");
+          c.setAttribute("aria-pressed", "false");
+        });
         chip.classList.add("active");
+        chip.setAttribute("aria-pressed", "true");
         currentGenre = (chip.dataset.genre || "all").toLowerCase();
         applyFilterAndSort();
       });
@@ -2731,6 +2959,11 @@
     const tagChipsWrap = document.getElementById("browse-tag-chips");
     const filtersApply = document.getElementById("filters-apply");
     const filtersReset = document.getElementById("filters-reset");
+    const activeFiltersBar = document.getElementById("active-filters-bar");
+    const activeFilterChipsEl = document.getElementById("active-filter-chips");
+    const resultCountEl = document.getElementById("browse-result-count");
+    const filtersClearAll = document.getElementById("filters-clear-all");
+    const relatedSearchBar = document.getElementById("related-search-bar");
 
     const params = new URLSearchParams(window.location.search);
     const view = (params.get("view") || "").toLowerCase();
@@ -2743,6 +2976,9 @@
     const viewIsDubbed = view === "dubbed";
     const VIEW_FORMAT = { movie: "MOVIE", ona: "ONA", special: "SPECIAL", tv: "TV" };
     const VIEW_LABEL = { movie: "Movies", ona: "ONAs", special: "Specials", tv: "TV" };
+    const FORMAT_LABELS = { TV: "TV", MOVIE: "Movie", OVA: "OVA", ONA: "ONA", SPECIAL: "Special" };
+    const STATUS_LABELS = { RELEASING: "Airing", FINISHED: "Finished", NOT_YET_RELEASED: "Upcoming", HIATUS: "Hiatus", CANCELLED: "Cancelled" };
+    const SEASON_LABELS = { WINTER: "Winter", SPRING: "Spring", SUMMER: "Summer", FALL: "Fall" };
     const viewFormat = VIEW_FORMAT[view] || "";
     const viewIsMovie = view === "movie" || kind === "film";
 
@@ -2758,7 +2994,7 @@
 
     const state = {
       q: (params.get("q") || "").trim(),
-      sort: explicitSortParam || ((viewIsTopAiring || viewIsTopUpcoming || viewIsAll || initialGenre) ? "popular" : "trending"),
+      sort: explicitSortParam || "trending",
       genre: initialGenre,
       format: params.get("format") || viewFormat || (kind === "film" ? "MOVIE" : ""),
       status: params.get("status") || (viewIsTopAiring ? "RELEASING" : viewIsTopUpcoming ? "NOT_YET_RELEASED" : ""),
@@ -2779,7 +3015,7 @@
     if (!["WINTER", "SPRING", "SUMMER", "FALL"].includes(state.season)) state.season = "";
 
     function defaultSortForState() {
-      return (state.genre || viewIsTopAiring || viewIsTopUpcoming || viewIsAll) ? "popular" : "trending";
+      return "trending";
     }
 
     function isSearch() { return !!state.q; }
@@ -2801,10 +3037,10 @@
     function renderChips() {
       if (!chipsWrap) return;
       chipsWrap.innerHTML =
-        `<button class="genre-chip-zoro${state.genre ? "" : " active"}" data-genre="" type="button">All</button>` +
+        `<button class="genre-chip-zoro${state.genre ? "" : " active"}" data-genre="" type="button" aria-pressed="${state.genre ? "false" : "true"}">All</button>` +
         chipGenres.map((g) => {
           const active = state.genre && state.genre.toLowerCase() === g.toLowerCase();
-          return `<button class="genre-chip-zoro${active ? " active" : ""}" data-genre="${encodeURIComponent(g)}" type="button">${escapeHtml(g)}</button>`;
+          return `<button class="genre-chip-zoro${active ? " active" : ""}" data-genre="${encodeURIComponent(g)}" type="button" aria-pressed="${active ? "true" : "false"}">${escapeHtml(g)}</button>`;
         }).join("");
     }
     renderChips();
@@ -2843,7 +3079,7 @@
       if (!tagChipsWrap) return;
       tagChipsWrap.innerHTML = BROWSE_TAGS.map((tag) => {
         const active = state.tags.some((t) => t.toLowerCase() === tag.toLowerCase());
-        return `<button class="filter-tag-chip${active ? " active" : ""}" type="button" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`;
+        return `<button class="filter-tag-chip${active ? " active" : ""}" type="button" data-tag="${escapeHtml(tag)}" aria-pressed="${active ? "true" : "false"}">${escapeHtml(tag)}</button>`;
       }).join("");
     }
 
@@ -2891,6 +3127,152 @@
     }
 
 
+    let lastCountLabel = "";
+    function buildActiveFilterChips() {
+      const list = [];
+      if (state.q) list.push({ key: "q", label: `Search: "${state.q}"` });
+      if (state.genre) list.push({ key: "genre", label: `Genre: ${state.genre}` });
+      if (state.format) {
+        const fmtKey = String(state.format).toUpperCase();
+        list.push({ key: "format", label: `Format: ${FORMAT_LABELS[fmtKey] || state.format}` });
+      }
+      if (state.status) {
+        const stKey = String(state.status).toUpperCase();
+        list.push({ key: "status", label: `Status: ${STATUS_LABELS[stKey] || state.status}` });
+      }
+      if (state.year) list.push({ key: "year", label: `Year: ${state.year}` });
+      if (state.season) {
+        list.push({ key: "season", label: `Season: ${SEASON_LABELS[state.season] || state.season}` });
+      }
+      if (state.minScore || state.maxScore) {
+        let scoreLabel;
+        if (state.minScore && state.maxScore) scoreLabel = `Score: ${state.minScore}–${state.maxScore}`;
+        else if (state.minScore) scoreLabel = `Score: ${state.minScore}+`;
+        else scoreLabel = `Score: ≤ ${state.maxScore}`;
+        list.push({ key: "score", label: scoreLabel });
+      }
+      for (const tag of state.tags) {
+        list.push({ key: "tag", value: tag, label: `Tag: ${tag}` });
+      }
+      if (state.startAfter || state.startBefore) {
+        list.push({
+          key: "range",
+          label: `Years: ${state.startAfter || "Any"} – ${state.startBefore || "Any"}`,
+        });
+      }
+      return list;
+    }
+
+    function renderActiveFilters(countLabel) {
+      if (countLabel !== undefined) lastCountLabel = countLabel || "";
+      if (!activeFiltersBar) return;
+      const chips = buildActiveFilterChips();
+      if (activeFilterChipsEl) {
+        activeFilterChipsEl.innerHTML = chips.map((chip) => `
+          <span class="active-filter-chip">
+            <span class="active-filter-chip-label">${escapeHtml(chip.label)}</span>
+            <button class="active-filter-chip-remove" type="button" data-filter-key="${escapeHtml(chip.key)}"${chip.value != null ? ` data-filter-value="${escapeHtml(chip.value)}"` : ""} aria-label="Remove ${escapeHtml(chip.label)} filter">×</button>
+          </span>`).join("");
+      }
+      if (resultCountEl) {
+        resultCountEl.textContent = lastCountLabel;
+        resultCountEl.hidden = !lastCountLabel;
+      }
+      if (filtersClearAll) {
+        filtersClearAll.hidden = chips.length === 0;
+      }
+      activeFiltersBar.hidden = chips.length === 0 && !lastCountLabel;
+    }
+
+    function renderRelatedSearchBar(terms) {
+      if (!relatedSearchBar) return;
+      if (!Array.isArray(terms) || !terms.length) {
+        relatedSearchBar.hidden = true;
+        relatedSearchBar.innerHTML = "";
+        return;
+      }
+      relatedSearchBar.innerHTML =
+        `<span class="related-search-label">Related genres</span>` +
+        `<div class="related-search-chips">${terms.map((term) => `<a class="related-search-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div>`;
+      relatedSearchBar.hidden = false;
+    }
+
+    function clearSingleFilter(key, value) {
+      if (key === "q") {
+        state.q = "";
+        if (searchInput) searchInput.value = "";
+        if (filterRow) filterRow.hidden = false;
+        if (filtersPanel) filtersPanel.hidden = false;
+      } else if (key === "genre") {
+        state.genre = "";
+        renderChips();
+        if (!sortExplicitlyChosen) {
+          state.sort = defaultSortForState();
+          if (sortSelect) sortSelect.value = state.sort;
+        }
+      } else if (key === "format") {
+        state.format = "";
+        if (formatSelect) formatSelect.value = "";
+      } else if (key === "status") {
+        state.status = "";
+        if (statusSelect) statusSelect.value = "";
+      } else if (key === "year") {
+        state.year = "";
+        syncYearUI();
+      } else if (key === "season") {
+        state.season = "";
+        if (seasonSelect) seasonSelect.value = "";
+      } else if (key === "score") {
+        state.minScore = "";
+        state.maxScore = "";
+        if (scoreSelect) scoreSelect.value = "";
+      } else if (key === "tag") {
+        const target = String(value || "").toLowerCase();
+        state.tags = state.tags.filter((t) => t.toLowerCase() !== target);
+        renderTagChips();
+      } else if (key === "range") {
+        state.startAfter = "";
+        state.startBefore = "";
+        if (startYearSelect) startYearSelect.value = "";
+        if (endYearSelect) endYearSelect.value = "";
+      }
+      state.page = 1;
+      renderActiveFilters();
+      updateUrl();
+      load();
+    }
+
+    function clearAllFilters() {
+      state.q = "";
+      state.genre = "";
+      state.format = "";
+      state.status = "";
+      state.year = "";
+      state.season = "";
+      state.minScore = "";
+      state.maxScore = "";
+      state.tags = [];
+      state.startAfter = "";
+      state.startBefore = "";
+      state.page = 1;
+      if (!sortExplicitlyChosen) {
+        state.sort = defaultSortForState();
+      }
+      if (searchInput) searchInput.value = "";
+      if (filterRow) filterRow.hidden = false;
+      if (filtersPanel) filtersPanel.hidden = false;
+      renderChips();
+      if (sortSelect) sortSelect.value = state.sort;
+      if (formatSelect) formatSelect.value = "";
+      if (statusSelect) statusSelect.value = "";
+      syncYearUI();
+      syncFilterUI();
+      renderRelatedSearchBar([]);
+      renderActiveFilters("");
+      updateUrl();
+      load();
+    }
+
     function syncYearUI() {
       if (yearSelect) yearSelect.value = state.year || "";
     }
@@ -2918,9 +3300,9 @@
     }
 
     function updateHeading(count, pageInfo) {
-      if (!headingEl) return;
-      
       const countLabel = browseCountLabel(pageInfo, count, isSearch());
+      renderActiveFilters(countLabel);
+      if (!headingEl) return;
 
       if (isSearch()) {
         const countPart = countLabel ? ` (${countLabel})` : "";
@@ -2951,7 +3333,7 @@
       } else if (viewIsTopUpcoming) {
         title = `Top <span class="accent">Upcoming</span>`;
       } else if (viewIsAll) {
-        title = `All Anime <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Popular")}</span>`;
+        title = `All Anime <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsDubbed) {
         title = `Dubbed <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsMovie) {
@@ -2968,7 +3350,7 @@
 
       if (subheadingEl) {
         if (viewIsAll) {
-          subheadingEl.textContent = "Popular titles across the full catalog. No subtitle-availability filter is applied.";
+          subheadingEl.textContent = "Trending titles across the full catalog. No subtitle-availability filter is applied.";
         } else {
           const bits = [];
           if (chips.length > 1) bits.push(chips.slice(1).join(" · "));
@@ -2982,7 +3364,7 @@
       const note = document.getElementById("browse-view-note");
       if (!note) return;
       let text = "";
-      if (viewIsAll) text = "Showing the full catalog sorted by popularity; no subtitle-availability filter is applied.";
+      if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
       else if (viewIsDubbed) text = "Dub status is verified for catalog titles only.";
       if (!text) {
         note.hidden = true;
@@ -3116,6 +3498,7 @@
       const token = ++loadToken;
       
       renderGridSkeleton();
+      renderRelatedSearchBar([]);
       updateHeading(null, null);
       let path;
       if (isSearch()) {
@@ -3164,8 +3547,10 @@
       const pageInfo = data.pageInfo || {};
 
       if (isSearch()) {
-        const local = Array.isArray(data.local) ? data.local : [];
-        const more = Array.isArray(data.results) ? data.results : [];
+        const rawLocal = Array.isArray(data.local) ? data.local : [];
+        const rawMore = Array.isArray(data.results) ? data.results : [];
+        const local = rankSearchResults(rawLocal, state.q);
+        const more = rankSearchResults(rawMore, state.q);
         /* Degraded mode (user order 2026-11-29): the live catalog was busy
            and the server answered from the local catalog instead
            (liveAvailable: false). Show those matches with a busy notice —
@@ -3177,6 +3562,7 @@
           : more;
 
         if (!local.length && !filtered.length) {
+          renderRelatedSearchBar([]);
           if (!liveAvailable) {
             renderSearchError();
             updateHeading(null, null);
@@ -3186,6 +3572,14 @@
           updateHeading(0, pageInfo);
           return;
         }
+
+        const apiRelated = Array.isArray(data.related)
+          ? data.related.filter((g) => typeof g === "string" && g.trim()).slice(0, 6)
+          : null;
+        const relatedGenres = (apiRelated && apiRelated.length)
+          ? apiRelated
+          : relatedSearchTerms([...local, ...filtered], state.q);
+        renderRelatedSearchBar(relatedGenres);
         
         const total = Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : filtered.length;
         const availableTotal = total;
@@ -3223,6 +3617,7 @@
         return;
       }
       const results = Array.isArray(data.results) ? data.results : [];
+      renderRelatedSearchBar([]);
       if (!results.length) {
         renderEmptyState();
         updateHeading(0, pageInfo);
@@ -3247,8 +3642,12 @@
       chipsWrap.addEventListener("click", (e) => {
         const chip = e.target.closest(".genre-chip-zoro");
         if (!chip) return;
-        chipsWrap.querySelectorAll(".genre-chip-zoro").forEach((c) => c.classList.remove("active"));
+        chipsWrap.querySelectorAll(".genre-chip-zoro").forEach((c) => {
+          c.classList.remove("active");
+          c.setAttribute("aria-pressed", "false");
+        });
         chip.classList.add("active");
+        chip.setAttribute("aria-pressed", "true");
         state.genre = decodeURIComponent(chip.dataset.genre || "");
         if (!sortExplicitlyChosen) {
           state.sort = defaultSortForState();
@@ -3321,11 +3720,21 @@
         const idx = state.tags.findIndex((t) => t.toLowerCase() === tag.toLowerCase());
         if (idx >= 0) state.tags.splice(idx, 1);
         else state.tags.push(tag);
-        chip.classList.toggle("active", idx < 0);
+        const isActive = idx < 0;
+        chip.classList.toggle("active", isActive);
+        chip.setAttribute("aria-pressed", isActive ? "true" : "false");
       });
     }
     if (filtersApply) filtersApply.addEventListener("click", applyFilters);
     if (filtersReset) filtersReset.addEventListener("click", resetFilters);
+    if (activeFilterChipsEl) {
+      activeFilterChipsEl.addEventListener("click", (e) => {
+        const btn = e.target.closest(".active-filter-chip-remove");
+        if (!btn) return;
+        clearSingleFilter(btn.dataset.filterKey || "", btn.dataset.filterValue || "");
+      });
+    }
+    if (filtersClearAll) filtersClearAll.addEventListener("click", clearAllFilters);
 
     window.__onSearchLiveFilter = (q) => {
       state.q = (q || "").trim();
@@ -3610,6 +4019,7 @@
       const data = res.data || {};
       const pageInfo = data.pageInfo || {};
       const results = Array.isArray(data.results) ? data.results : [];
+      renderRelatedSearchBar([]);
 
       if (!results.length) {
         renderEmpty();
