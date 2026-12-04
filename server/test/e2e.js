@@ -4646,6 +4646,13 @@ async function runTests() {
               this.children.push(child);
               return child;
             },
+            remove() {
+              if (this.parentNode && Array.isArray(this.parentNode.children)) {
+                const idx = this.parentNode.children.indexOf(this);
+                if (idx >= 0) this.parentNode.children.splice(idx, 1);
+              }
+              if (this.id && byId.get(this.id) === this) byId.delete(this.id);
+            },
             replaceChild(next, prev) {
               next.parentNode = this;
               const idx = this.children.indexOf(prev);
@@ -4924,7 +4931,26 @@ async function runTests() {
           assert.equal(epBtns.length, 12, "live title episode list must render all 12 episodes");
           assert.ok(healthyRun.rangeTabs.innerHTML.includes("001 - 012"), "range tab reflects 12 episodes");
           assert.ok(epBtns[0].className.includes("active"), "episode 1 button is active");
+          assert.equal(epBtns[0].textContent, "1", "episode 1 button shows compact number only");
+          assert.equal(epBtns[11].textContent, "12", "episode 12 button shows compact number only");
+          assert.ok(epGrid.innerHTML.includes('aria-label="Episode 1"'), "episode button keeps aria-label");
+          assert.ok(!epGrid.innerHTML.includes("ep-btn-title"), "episode button omits visible title row text");
           assert.ok(!epGrid.innerHTML.includes("Loading episodes"), "episode grid must not stay stuck on Loading episodes");
+
+          // Search show/hide uses "" (grid-compatible) instead of "flex"
+          const epSearch = healthyRun.byId.get("ep-search-input");
+          const onInput = (epSearch._listeners.get("input") || [])[0];
+          assert.ok(onInput, "ep-search-input binds input listener");
+          epSearch.value = "5";
+          onInput();
+          assert.equal(epBtns[4].classList.contains("is-ep-jump-match"), true, "numeric search highlights episode 5");
+          assert.equal(epBtns[0].style.display, "", "numeric search resets display to empty string (not flex)");
+          epSearch.value = "999";
+          onInput();
+          assert.equal(epBtns[0].style.display, "none", "out-of-range search hides buttons");
+          epSearch.value = "";
+          onInput();
+          assert.equal(epBtns[0].style.display, "", "clearing search restores display with empty string (not flex)");
 
           assert.ok(healthyRun.getVidstream3ProbeCalls() >= 1, "Vidstream-3 availability is probed automatically on title load");
           assert.equal(healthyRun.vidstream3Pill.hidden, false, "Vidstream-3 (Hindi) button is visible on load without clicking Play");
@@ -5454,8 +5480,8 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43)\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5746,8 +5772,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59)\b/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -5838,7 +5864,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6018,15 +6044,15 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=58"), `${file} bumped zoro-aizen.js to v=58`);
-        assert.ok(!html.includes("zoro-aizen.js?v=56"), `${file} has no stale zoro-aizen.js?v=56`);
-        assert.ok(html.includes("zoro-aizen.css?v=42"), `${file} bumped zoro-aizen.css to v=42`);
-        assert.ok(!html.includes("zoro-aizen.css?v=41"), `${file} has no stale zoro-aizen.css?v=41`);
+        assert.ok(html.includes("zoro-aizen.js?v=59"), `${file} bumped zoro-aizen.js to v=59`);
+        assert.ok(!html.includes("zoro-aizen.js?v=58"), `${file} has no stale zoro-aizen.js?v=58`);
+        assert.ok(html.includes("zoro-aizen.css?v=43"), `${file} bumped zoro-aizen.css to v=43`);
+        assert.ok(!html.includes("zoro-aizen.css?v=42"), `${file} has no stale zoro-aizen.css?v=42`);
       }
       for (const cssOnlyFile of ["404.html", "reset-password.html"]) {
         const html = readFileSync(`${pagesDir}/${cssOnlyFile}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.css?v=42"), `${cssOnlyFile} bumped zoro-aizen.css to v=42`);
-        assert.ok(!html.includes("zoro-aizen.css?v=41"), `${cssOnlyFile} has no stale zoro-aizen.css?v=41`);
+        assert.ok(html.includes("zoro-aizen.css?v=43"), `${cssOnlyFile} bumped zoro-aizen.css to v=43`);
+        assert.ok(!html.includes("zoro-aizen.css?v=42"), `${cssOnlyFile} has no stale zoro-aizen.css?v=42`);
       }
     });
 
@@ -6044,6 +6070,51 @@ async function runTests() {
         const html = readFileSync(`${pagesDir}/${excluded}`, "utf8");
         assert.ok(!html.includes("cookie-consent.js"), `${excluded} must not include cookie-consent.js`);
       }
+    });
+
+    await test("Watch page layout order, compact square episode grid, and preserved details hooks", async () => {
+      const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
+      const watchHtml = readFileSync(`${pagesDir}/watch.html`, "utf8");
+      const css = readFileSync(`${pagesDir}/css/zoro-aizen.css`, "utf8");
+      const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
+
+      const orderedMarkers = [
+        'class="watch-controls"',
+        'class="watch-about-card"',
+        'class="episodes-card-zoro"',
+        'id="watch-vote-widget"',
+        "Anime Details",
+        'id="watch-discussion"',
+        'id="watch-recommendations-section"',
+      ];
+      let prevIdx = -1;
+      for (const marker of orderedMarkers) {
+        const idx = watchHtml.indexOf(marker);
+        assert.ok(idx > prevIdx, `watch.html places ${marker} in the expected DOM order`);
+        prevIdx = idx;
+      }
+
+      const mainStart = watchHtml.indexOf('<main class="container-main" id="zoro-video-stage">');
+      const mainEnd = watchHtml.indexOf("</main>");
+      const sidebarIdx = watchHtml.indexOf('class="watch-sidebar"');
+      const discussionIdx = watchHtml.indexOf('id="watch-discussion"');
+      const recsIdx = watchHtml.indexOf('id="watch-recommendations-section"');
+      assert.ok(mainStart >= 0 && mainEnd > recsIdx, "bottom sections stay inside main container");
+      assert.ok(discussionIdx > sidebarIdx && recsIdx > discussionIdx, "Discussion and More Like This follow .watch-layout");
+
+      for (const detailId of [
+        "watch-detail-status", "watch-detail-studios", "watch-detail-aired",
+        "watch-detail-season", "watch-detail-year", "watch-detail-score",
+        "watch-detail-episodes", "watch-detail-duration", "watch-detail-next",
+        "watch-detail-link", "track-label", "ep-search-input", "zoro-episodes-grid",
+      ]) {
+        assert.ok(watchHtml.includes(`id="${detailId}"`), `watch.html preserves #${detailId}`);
+      }
+
+      assert.ok(css.includes("grid-template-columns: repeat(auto-fill, minmax(46px, 1fr))"), "zoro-aizen.css uses wrapping square grid for episodes");
+      assert.ok(css.includes("aspect-ratio: 1 / 1"), "zoro-aizen.css sizes episode buttons as square boxes");
+      assert.ok(css.includes(".ep-no-search-match"), "zoro-aizen.css spans no-search-match across grid columns");
+      assert.ok(!js.includes("ep-btn-title"), "zoro-aizen.js no longer renders .ep-btn-title text rows");
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

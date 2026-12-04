@@ -5101,11 +5101,11 @@
       if (!epGrid) return;
       let html = "";
       for (let i = startEp; i <= endEp; i++) {
-        const epPadded = String(i).padStart(3, "0");
         const isActive = i === currentEp;
         const rawTitle = cachedEpMap.get(i) || `Episode ${i}`;
         const safeTitle = escapeHtml(rawTitle);
-        html += `<button class="ep-btn ${isActive ? "active" : ""}" data-ep="${i}" data-title="${safeTitle.toLowerCase()}" type="button" title="Episode ${i}: ${safeTitle}"><span class="ep-btn-num">${epPadded}</span><span class="ep-btn-title">${safeTitle}</span></button>`;
+        const tooltip = rawTitle === `Episode ${i}` ? `Episode ${i}` : `Episode ${i}: ${safeTitle}`;
+        html += `<button class="ep-btn ${isActive ? "active" : ""}" data-ep="${i}" data-title="${safeTitle.toLowerCase()}" type="button" aria-label="Episode ${i}" title="${tooltip}">${i}</button>`;
       }
       epGrid.innerHTML = html;
     }
@@ -5131,7 +5131,7 @@
           
           epGrid.innerHTML = `
             <p class="ep-grid-status">Episode list unavailable for this title.</p>
-            <button class="ep-btn" data-ep="1" type="button" title="Episode 1"><span class="ep-btn-num">001</span><span class="ep-btn-title">Episode 1</span></button>`;
+            <button class="ep-btn" data-ep="1" type="button" aria-label="Episode 1" title="Episode 1">1</button>`;
         } else {
           epGrid.innerHTML = `<p class="ep-grid-status">No episodes available for this title.</p>`;
         }
@@ -5200,7 +5200,7 @@
 
           if (!q) {
             epGrid.querySelectorAll(".ep-btn").forEach((btn) => {
-              btn.style.display = "flex";
+              btn.style.display = "";
             });
             clearNoMatch();
             return;
@@ -5218,7 +5218,7 @@
               clearNoMatch();
               const buttons = Array.from(epGrid.querySelectorAll(".ep-btn"));
               buttons.forEach((btn) => {
-                btn.style.display = "flex";
+                btn.style.display = "";
               });
               const matchBtn = buttons.find((btn) => parseInt(btn.dataset.ep, 10) === targetEp);
               if (matchBtn) {
@@ -5242,7 +5242,7 @@
             const epNum = btn.dataset.ep;
             const epTitle = btn.dataset.title || "";
             const match = epNum === q || epNum.padStart(3, "0") === q || epTitle.includes(q);
-            btn.style.display = match ? "flex" : "none";
+            btn.style.display = match ? "" : "none";
             if (match) visibleCount++;
           });
           if (visibleCount === 0) {
@@ -5500,7 +5500,7 @@
       }
       if (epGrid) {
         epGrid.querySelectorAll(".ep-btn").forEach((btn) => {
-          btn.style.display = "flex";
+          btn.style.display = "";
           btn.classList.remove("is-ep-jump-match");
         });
         const noMatchEl = epGrid.querySelector(".ep-no-search-match");
