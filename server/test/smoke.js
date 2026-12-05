@@ -18,6 +18,13 @@ import { buildDetailSeo, truncateDescription } from "../src/seo.js";
 import { extractTmdbFromExternalLinks, resolveTmdbInfo } from "../src/tmdb.js";
 import { isBlakiteUnavailableHtml, withHindiAvailability, clearHindiCaches } from "../src/hindi.js";
 import { resolveProbeUrl } from "../src/dub-check.js";
+import {
+  isScannerPath,
+  isAllowlistedBot,
+  isBadUserAgent,
+  isLoopbackIp,
+  isApiOrAuthPath,
+} from "../src/botguard.js";
 
 console.log("=== Running ZokoAnime Unit / Smoke Tests ===");
 
@@ -651,6 +658,74 @@ test("AUDIT run-2 P1: resolveProbeUrl rejects IPv6 loopback/link-local/mapped ho
     "https://wts.itsnitrox.tech/x.m3u8",
     "a legit Nitro host still passes"
   );
+});
+
+test("botguard helpers classify scanner paths, UAs, allowlisted bots, and loopback IPs", () => {
+  for (const p of [
+    "/index.php",
+    "/WP-LOGIN.PHP",
+    "/%2eenv",
+    "/.env.production",
+    "/sub/.env.local",
+    "/.git/config",
+    "/.svn/entries",
+    "/.aws/credentials",
+    "/.ssh/id_rsa",
+    "/wp-admin/install.php",
+    "/wp-content/x",
+    "/wp-includes/y",
+    "/xmlrpc",
+    "/phpmyadmin",
+    "/adminer",
+    "/vendor/phpunit",
+    "/cgi-bin/test",
+    "/dump.sql",
+    "/db.bak",
+    "/shell.asp",
+    "/default.aspx",
+    "/panel.jsp",
+    "/test.cgi",
+  ]) {
+    assert.equal(isScannerPath(p), true, `expected scanner path blocked: ${p}`);
+  }
+
+  for (const p of [
+    "/",
+    "/home",
+    "/watch",
+    "/anime/my-vendor-story",
+    "/anime/one-piece",
+    "/google6cd0b735e15bd00c.html",
+    "/.well-known/security.txt",
+    "/.well-known/acme-challenge/abc",
+    "/sitemap.xml",
+    "/robots.txt",
+    "/llms.txt",
+    "/api/titles",
+    "/auth/google",
+    "/..%2faudit-traversal-probe",
+  ]) {
+    assert.equal(isScannerPath(p), false, `expected legit path allowed: ${p}`);
+  }
+
+  assert.equal(isAllowlistedBot("Mozilla/5.0 (compatible; Googlebot/2.1)"), true);
+  assert.equal(isAllowlistedBot("Discordbot/2.0"), true);
+  assert.equal(isBadUserAgent("sqlmap/1.7"), true);
+  assert.equal(isBadUserAgent("ZmEu"), true);
+  assert.equal(isBadUserAgent("Havij"), true);
+  assert.equal(isBadUserAgent("ApacheBench/2.3"), true);
+  assert.equal(isBadUserAgent("SemrushBot/7~bl"), false);
+  assert.equal(isBadUserAgent("Googlebot sqlmap"), false, "allowlist wins first");
+
+  assert.equal(isLoopbackIp("127.0.0.1"), true);
+  assert.equal(isLoopbackIp("::1"), true);
+  assert.equal(isLoopbackIp("::ffff:127.0.0.1"), true);
+  assert.equal(isLoopbackIp("203.0.113.201"), false);
+
+  assert.equal(isApiOrAuthPath("/api/titles"), true);
+  assert.equal(isApiOrAuthPath("/auth/google"), true);
+  assert.equal(isApiOrAuthPath("/home"), false);
+  assert.equal(isApiOrAuthPath("/anime/auth-story"), false);
 });
 
 console.log(`\nAll ${passed} smoke / unit tests passed successfully!\n`);

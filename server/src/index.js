@@ -48,6 +48,7 @@ import { buildEmbedUrl, ZOKO_SOURCES, ZOKO_TRACKS } from "./zoko.js";
 import { checkDubAvailability } from "./dub-check.js";
 import { resolveAnimegg } from "./animegg.js";
 import { createRateLimiter } from "./ratelimit.js";
+import { createBotGuard } from "./botguard.js";
 import { mountOAuthRoutes } from "./oauth.js";
 import { isPlaceholderEmail } from "./oauth-providers.js";
 import { isMailConfigured, sendPasswordEmail } from "./mailer.js";
@@ -168,8 +169,11 @@ const animeggLimiter = createRateLimiter({ max: ANIME_GG_MAX_ATTEMPTS, windowMs:
 const dubCheckLimiter = createRateLimiter({ max: DUB_CHECK_MAX_ATTEMPTS, windowMs: DUB_CHECK_WINDOW_MS });
 const hindiLimiter = createRateLimiter({ max: HINDI_MAX_ATTEMPTS, windowMs: HINDI_WINDOW_MS });
 
+// Bot protection (scanner paths, bad/empty UA, coarse per-IP limits)
+app.use(createBotGuard({ getIp: clientIp }));
+
 // Body parser (default to {} for non-JSON requests so routes never 500 on req.body.*)
-app.use(express.json());
+app.use(express.json({ limit: "100kb" }));
 app.use((req, res, next) => {
   if (req.body == null || typeof req.body !== "object") {
     req.body = {};
@@ -2488,6 +2492,16 @@ app.use((err, req, res, next) => {
         code: err.code,
         message: err.message,
         fields: err.fields,
+      },
+    });
+  }
+
+  if (err && err.type === "entity.too.large") {
+    return res.status(413).json({
+      ok: false,
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "Request body is too large.",
       },
     });
   }

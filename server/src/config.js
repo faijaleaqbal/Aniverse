@@ -90,6 +90,20 @@ export const DUB_CHECK_WINDOW_MS = 60 * 1000;
 export const HINDI_MAX_ATTEMPTS = 60;
 export const HINDI_WINDOW_MS = 60 * 1000;
 
+function envPositiveInt(name, fallback) {
+  const raw = process.env[name];
+  if (raw == null || raw === "") return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.trunc(n) : fallback;
+}
+
+/* Coarse per-IP bot-protection rate limits (botguard.js). Overridable via
+   environment variables for testing or tuning without code changes. */
+export const API_RATE_MAX = envPositiveInt("ANIVERSE_API_RATE_MAX", 240);
+export const API_RATE_WINDOW_MS = envPositiveInt("ANIVERSE_API_RATE_WINDOW_MS", 60 * 1000);
+export const GLOBAL_RATE_MAX = envPositiveInt("ANIVERSE_GLOBAL_RATE_MAX", 600);
+export const GLOBAL_RATE_WINDOW_MS = envPositiveInt("ANIVERSE_GLOBAL_RATE_WINDOW_MS", 60 * 1000);
+
 /* Password-reset token lifetimes. A reset link is short-lived (1 hour);
    the set-password link for a new social account lives a day, because the
    user may not open it right after signing up. */

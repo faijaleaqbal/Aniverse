@@ -11,6 +11,8 @@ import vm from "node:vm";
    honours X-Forwarded-For when ANIVERSE_TRUST_PROXY is set (config.js). Set
    it BEFORE the first src import so the app boots with trust proxy on. */
 process.env.ANIVERSE_TRUST_PROXY = "1";
+process.env.ANIVERSE_API_RATE_MAX = "30";
+process.env.ANIVERSE_GLOBAL_RATE_MAX = "50";
 const { app, db } = await import("./setup-db.js");
 const { clearAniListCache } = await import("../src/anilist.js");
 /* Dynamic import AFTER setup-db (like anilist.js above): oauth.js pulls in
@@ -6679,6 +6681,125 @@ async function runTests() {
       assert.ok(css.includes(".user-avatar-circle svg") && css.includes(".avatar-picker-swatch svg"), "CSS sizes inline avatar SVGs");
       assert.ok(css.includes("grid-template-columns: repeat(4, minmax(0, 1fr))"), "CSS uses 4-column desktop picker grid for 12 options");
       assert.ok(css.includes("overflow: hidden;"), "CSS clips avatar circles");
+    });
+
+    await test("Bot protection: scanner paths, bad/empty UA, allowlist, rate limits, and 100kb body cap", async () => {
+      // 1. Scanner paths -> 403 { ok: false, error: "forbidden" }
+      for (const badPath of ["/index.php", "/wp-login.php", "/.env", "/.env.local", "/.git/config", "/vendor/phpunit", "/%2eenv"]) {
+        const res = await fetch(`${baseUrl}${badPath}`);
+        assert.equal(res.status, 403, `${badPath} returns 403`);
+        assert.deepEqual(await res.json(), { ok: false, error: "forbidden" }, `${badPath} returns forbidden JSON`);
+      }
+
+      // /.well-known/ is exempt from dotfile block (404 when absent, not 403)
+      const wellKnownRes = await fetch(`${baseUrl}/.well-known/security.txt`);
+      assert.equal(wellKnownRes.status, 404, "/.well-known/security.txt is not blocked with 403");
+
+      // Substring "vendor" inside a slug must not block
+      const vendorSlugRes = await fetch(`${baseUrl}/anime/my-vendor-title`);
+      assert.equal(vendorSlugRes.status, 404, "slug containing vendor substring is not blocked");
+
+      // Google verification HTML and /home remain accessible
+      const googleVerifyRes = await fetch(`${baseUrl}/google6cd0b735e15bd00c.html`);
+      assert.equal(googleVerifyRes.status, 200, "google verification html returns 200");
+      const homeRes = await fetch(`${baseUrl}/home`);
+      assert.equal(homeRes.status, 200, "/home returns 200");
+
+      // 2. Bad UA vs Allowlisted UA vs SEO crawler vs Empty UA
+      const sqlmapRes = await fetch(`${baseUrl}/home`, { headers: { "User-Agent": "sqlmap/1.7" } });
+      assert.equal(sqlmapRes.status, 403, "sqlmap UA blocked on /home");
+      assert.deepEqual(await sqlmapRes.json(), { ok: false, error: "forbidden" });
+
+      const googlebotHome = await fetch(`${baseUrl}/home`, { headers: { "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)" } });
+      assert.equal(googlebotHome.status, 200, "Googlebot UA allowed on /home");
+
+      const googlebotScanner = await fetch(`${baseUrl}/.env`, { headers: { "User-Agent": "Googlebot/2.1" } });
+      assert.equal(googlebotScanner.status, 403, "Googlebot UA still blocked on scanner path /.env");
+
+      const semrushRes = await fetch(`${baseUrl}/home`, { headers: { "User-Agent": "SemrushBot/7~bl" } });
+      assert.equal(semrushRes.status, 200, "SEO crawler SemrushBot is not blocked");
+
+      const rawGetNoUa = (reqPath, headers = {}) =>
+        new Promise((resolve, reject) => {
+          const req = http.request(`${baseUrl}${reqPath}`, { method: "GET", headers }, (res) => {
+            let body = "";
+            res.setEncoding("utf8");
+            res.on("data", (chunk) => { body += chunk; });
+            res.on("end", () => resolve({ status: res.statusCode, body }));
+          });
+          req.on("error", reject);
+          req.end();
+        });
+
+      const emptyUaHome = await rawGetNoUa("/home");
+      assert.equal(emptyUaHome.status, 403, "missing UA on /home returns 403");
+      assert.deepEqual(JSON.parse(emptyUaHome.body), { ok: false, error: "forbidden" });
+
+      const blankUaHome = await rawGetNoUa("/home", { "User-Agent": "   " });
+      assert.equal(blankUaHome.status, 403, "whitespace UA on /home returns 403");
+
+      const emptyUaHealth = await rawGetNoUa("/api/health");
+      assert.equal(emptyUaHealth.status, 200, "missing UA on GET /api/health is exempt and returns 200");
+      assert.equal(JSON.parse(emptyUaHealth.body).ok, true);
+
+      // 3. Per-IP API rate limit (ANIVERSE_API_RATE_MAX=30)
+      const limitedIp = "203.0.113.201";
+      for (let i = 0; i < 30; i++) {
+        const r = await fetch(`${baseUrl}/api/player/config`, {
+          headers: { "X-Forwarded-For": limitedIp },
+        });
+        assert.equal(r.status, 200, `API call ${i + 1}/30 succeeds for ${limitedIp}`);
+      }
+      const overLimit = await fetch(`${baseUrl}/api/player/config`, {
+        headers: { "X-Forwarded-For": limitedIp },
+      });
+      assert.equal(overLimit.status, 429, "31st API call returns 429");
+      assert.deepEqual(await overLimit.json(), { ok: false, error: "too_many_requests" });
+      const retryAfter = Number(overLimit.headers.get("retry-after"));
+      assert.ok(Number.isFinite(retryAfter) && retryAfter >= 1, `Retry-After header >= 1 (got ${retryAfter})`);
+
+      // Exemptions: GET /api/health, allowlisted Googlebot, and another IP all still 200
+      const healthStillOk = await fetch(`${baseUrl}/api/health`, {
+        headers: { "X-Forwarded-For": limitedIp },
+      });
+      assert.equal(healthStillOk.status, 200, "GET /api/health exempt from API rate limit");
+
+      const botStillOk = await fetch(`${baseUrl}/api/player/config`, {
+        headers: { "X-Forwarded-For": limitedIp, "User-Agent": "Googlebot/2.1" },
+      });
+      assert.equal(botStillOk.status, 200, "allowlisted bot exempt from API rate limit");
+
+      const otherIpOk = await fetch(`${baseUrl}/api/player/config`, {
+        headers: { "X-Forwarded-For": "203.0.113.202" },
+      });
+      assert.equal(otherIpOk.status, 200, "different IP still returns 200");
+
+      // Global rate limit (ANIVERSE_GLOBAL_RATE_MAX=50) on pages/static
+      const globalLimitedIp = "203.0.113.203";
+      for (let i = 0; i < 50; i++) {
+        const r = await fetch(`${baseUrl}/robots.txt`, {
+          headers: { "X-Forwarded-For": globalLimitedIp },
+        });
+        assert.equal(r.status, 200, `global call ${i + 1}/50 succeeds for ${globalLimitedIp}`);
+      }
+      const globalOverLimit = await fetch(`${baseUrl}/robots.txt`, {
+        headers: { "X-Forwarded-For": globalLimitedIp },
+      });
+      assert.equal(globalOverLimit.status, 429, "51st global call returns 429");
+      assert.deepEqual(await globalOverLimit.json(), { ok: false, error: "too_many_requests" });
+      const globalRetryAfter = Number(globalOverLimit.headers.get("retry-after"));
+      assert.ok(Number.isFinite(globalRetryAfter) && globalRetryAfter >= 1, `global Retry-After >= 1 (got ${globalRetryAfter})`);
+
+      // 4. Oversized JSON body (>100kb) returns 413 JSON, not 500
+      const bigBody = JSON.stringify({ email: "a@b.com", password: "x".repeat(120 * 1024) });
+      const oversizedRes = await fetch(`${baseUrl}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Forwarded-For": "203.0.113.205" },
+        body: bigBody,
+      });
+      assert.equal(oversizedRes.status, 413, "oversized JSON body returns 413");
+      const oversizedJson = await oversizedRes.json();
+      assert.equal(oversizedJson.ok, false);
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
