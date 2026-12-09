@@ -22,6 +22,50 @@
     else if (mobile.addListener) mobile.addListener(placeEpisodes);
   }
 
+  // Long titles on Detail and Watch remain available without burying the
+  // primary action. Short titles get neither a clamp affordance nor a button.
+  for (const [id, openLabel] of [
+    ["detail-title", "Show full title"],
+    ["watch-anime-title-h1", "Show full title"],
+    ["detail-alt-titles", "Show other titles"],
+  ]) {
+    const heading = document.getElementById(id);
+    if (!heading || !window.ResizeObserver || !window.MutationObserver) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "viewer-title-toggle";
+    button.setAttribute("aria-controls", id);
+    button.setAttribute("aria-expanded", "false");
+    button.textContent = openLabel;
+    button.hidden = true;
+    heading.after(button);
+    heading.classList.add("viewer-title-preview");
+
+    const sync = () => {
+      const lineHeight = parseFloat(getComputedStyle(heading).lineHeight);
+      const hasExtraLines = lineHeight > 0 && heading.scrollHeight > Math.ceil(lineHeight * 3) + 1;
+      button.hidden = heading.hidden || !hasExtraLines;
+      if (!hasExtraLines) {
+        heading.classList.remove("is-expanded");
+        button.setAttribute("aria-expanded", "false");
+        button.textContent = openLabel;
+      }
+    };
+    button.addEventListener("click", () => {
+      const expanded = heading.classList.toggle("is-expanded");
+      button.setAttribute("aria-expanded", String(expanded));
+      button.textContent = expanded ? "Show less" : openLabel;
+    });
+    new ResizeObserver(sync).observe(heading);
+    new MutationObserver(() => {
+      heading.classList.remove("is-expanded");
+      button.setAttribute("aria-expanded", "false");
+      button.textContent = openLabel;
+      sync();
+    }).observe(heading, { childList: true, subtree: true, characterData: true });
+    sync();
+  }
+
   const form = document.getElementById("viewer-report-form");
   if (!form) return;
   const output = document.getElementById("viewer-report-output");
