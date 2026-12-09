@@ -12,11 +12,12 @@
   <meta property="og:image" content="/images/aniflick-logo.png">
   <link rel="canonical" href="https://aniflick.duckdns.org/home">
   <script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","name":"AniFlick","alternateName":["Aniflick","Ani Flick","ani!flick","AniFlick Anime","aniflick.duckdns.org","Aniverse"],"url":"https://aniflick.duckdns.org/","logo":"https://aniflick.duckdns.org/images/aniflick-logo.png","sameAs":["https://www.instagram.com/aniflick.official","https://discord.com/invite/48yKxyar5g"]},{"@type":"WebSite","name":"AniFlick","alternateName":["Aniflick","Ani Flick","ani!flick","AniFlick Anime","aniflick.duckdns.org","Aniverse"],"url":"https://aniflick.duckdns.org/","potentialAction":{"@type":"SearchAction","target":"https://aniflick.duckdns.org/browse?q={search_term_string}","query-input":"required name=search_term_string"}}]}</script>
-  <link rel="preload" href="css/zoro-aizen.css?v=45" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=63" as="script">
+  <link rel="preload" href="css/zoro-aizen.css?v=48" as="style">
+  <link rel="preload" href="js/zoro-aizen.js?v=66" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="css/zoro-aizen.css?v=45">
+  <link rel="stylesheet" href="css/zoro-aizen.css?v=48">
+  <link rel="stylesheet" href="/css/viewer-ux.css?v=1">
 </head>
 <body class="home-page">
 
@@ -82,6 +83,21 @@
   </header>
 
   <main id="main-content">
+    <section class="container-main viewer-home-entry" aria-label="Find or resume anime">
+      <div class="viewer-home-resume" id="viewer-home-resume" hidden></div>
+      <form class="viewer-home-search" method="get" action="/browse" role="search" aria-label="Find anime">
+        <label for="viewer-home-search">Find your next anime</label>
+        <div class="viewer-search-controls">
+          <input id="viewer-home-search" type="search" name="q" placeholder="Search anime, movies, or series">
+          <button class="btn-zoro-primary" type="submit">Search</button>
+        </div>
+      </form>
+      <nav class="viewer-home-shortcuts" aria-label="Discover anime">
+        <a href="#live-trending-section">Trending</a>
+        <a href="#live-latest-episodes-section">Latest Episodes</a>
+      </nav>
+    </section>
+
     <!-- Zoro Spotlight Hero Slider with Aizen Kinetic Transitions -->
     <section class="spotlight-hero" aria-label="Spotlight Carousel">
       <div id="spotlight-slider-container">
@@ -101,11 +117,32 @@
         <div class="spotlight-nav">
           <button class="spotlight-arrow" id="spotlight-prev" type="button" aria-label="Previous Slide">‹</button>
           <button class="spotlight-arrow" id="spotlight-next" type="button" aria-label="Next Slide">›</button>
+          <button class="spotlight-rotation" id="spotlight-rotation" type="button" hidden>Pause slides</button>
         </div>
       </div>
     </section>
 
-    <div id="home-share-bar" class="share-bar-section container-main" hidden></div>
+    <section class="container-main live-rail-section" id="live-trending-section">
+      <div class="section-header-zoro">
+        <div>
+          <h2 class="section-title">Trending <span class="accent">Now</span></h2>
+          <span class="section-subtitle-mono">LIVE FROM ANILIST</span>
+        </div>
+        <a href="browse?sort=trending" class="section-view-all">View All →</a>
+      </div>
+      <div class="cards-grid-zoro" id="live-trending-grid"></div>
+    </section>
+
+    <section class="container-main live-rail-section" id="live-latest-episodes-section">
+      <div class="section-header-zoro">
+        <div>
+          <h2 class="section-title">Latest <span class="accent">Episodes</span></h2>
+          <span class="section-subtitle-mono">AIRED IN THE LAST 7 DAYS</span>
+        </div>
+      </div>
+      <div class="cards-grid-zoro" id="live-latest-episodes-grid"></div>
+    </section>
+
 
     <!-- Continue Watching (local watch progress) -->
     <section class="container-main zoko-continue-section" id="continue-watching-section" hidden>
@@ -199,17 +236,6 @@
       <div class="cards-grid-zoro" id="live-top-upcoming-grid"></div>
     </section>
 
-    <section class="container-main live-rail-section" id="live-trending-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Trending <span class="accent">Now</span></h2>
-          <span class="section-subtitle-mono">LIVE FROM ANILIST</span>
-        </div>
-        <a href="browse?sort=trending" class="section-view-all">View All →</a>
-      </div>
-      <div class="cards-grid-zoro" id="live-trending-grid"></div>
-    </section>
-
     <section class="container-main live-rail-section" id="live-top-rated-section">
       <div class="section-header-zoro">
         <div>
@@ -230,16 +256,6 @@
         <a href="browse?sort=newest" class="section-view-all">View All →</a>
       </div>
       <div class="cards-grid-zoro" id="live-new-on-grid"></div>
-    </section>
-
-    <section class="container-main live-rail-section" id="live-latest-episodes-section">
-      <div class="section-header-zoro">
-        <div>
-          <h2 class="section-title">Latest <span class="accent">Episodes</span></h2>
-          <span class="section-subtitle-mono">AIRED IN THE LAST 7 DAYS</span>
-        </div>
-      </div>
-      <div class="cards-grid-zoro" id="live-latest-episodes-grid"></div>
     </section>
 
     <section class="container-main live-rail-section" id="live-most-favorite-section">
@@ -304,6 +320,7 @@
       <a href="/browse?q=Black%20Clover">Watch Black Clover Online Free</a>
       </div>
     </section>
+    <div id="home-share-bar" class="share-bar-section container-main" hidden></div>
   </main>
 
   <!-- Zoro Footer with Aizen Cyber Accents -->
@@ -343,7 +360,7 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=63"></script>
+  <script src="js/zoro-aizen.js?v=66"></script>
   <script src="/js/cookie-consent.js?v=1"></script>
 </body>
 </html>

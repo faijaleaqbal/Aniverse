@@ -27,7 +27,9 @@ public class SearchActivity extends AppCompatActivity {
     private final List<Title> results = new ArrayList<>();
     private String lastQuery = "";
     private int page = 1;
-    private boolean loadingMore = false;
+    private boolean loadingRequest = false;
+    private boolean hasNextPage = false;
+    private int requestSerial = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -51,51 +53,76 @@ public class SearchActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
             @Override public void afterTextChanged(Editable s) {
                 // Live search with a tiny debounce via postDelayed.
+                ++requestSerial;
+                loadingRequest = false;
+                hasNextPage = false;
+                findViewById(R.id.btn_more).setVisibility(View.GONE);
                 queryBox.removeCallbacks(searchRunnable);
-                queryBox.postDelayed(searchRunnable, 600);
+                if (s.toString().trim().isEmpty()) doSearch();
+                else queryBox.postDelayed(searchRunnable, 600);
             }
         });
 
         Button more = findViewById(R.id.btn_more);
         more.setOnClickListener(v -> {
-            if (!lastQuery.isEmpty() && !loadingMore) {
-                loadingMore = true;
-                page++;
-                runSearch(lastQuery, page, true);
+            if (!lastQuery.isEmpty() && hasNextPage && !loadingRequest) {
+                runSearch(lastQuery, page + 1, true);
             }
         });
     }
 
     private final Runnable searchRunnable = this::doSearch;
 
+    @Override protected void onDestroy() {
+        if (queryBox != null) queryBox.removeCallbacks(searchRunnable);
+        super.onDestroy();
+    }
+
     private void doSearch() {
+        queryBox.removeCallbacks(searchRunnable);
         String q = queryBox.getText().toString().trim();
-        if (q.isEmpty()) return;
         lastQuery = q;
         page = 1;
+        hasNextPage = false;
+        findViewById(R.id.btn_more).setVisibility(View.GONE);
+        if (q.isEmpty()) {
+            ++requestSerial;
+            loadingRequest = false;
+            results.clear();
+            adapter.notifyDataSetChanged();
+            emptyText.setVisibility(View.GONE);
+            loading.setVisibility(View.GONE);
+            return;
+        }
         runSearch(q, 1, false);
     }
 
     private void runSearch(String q, int pg, boolean append) {
+        int request = ++requestSerial;
+        loadingRequest = true;
         loading.setVisibility(View.VISIBLE);
         emptyText.setVisibility(View.GONE);
-        Api.search(q, pg, new Api.Callback<List<Title>>() {
-            @Override public void onResult(List<Title> items) {
+        Api.search(q, pg, new Api.Callback<Api.TitlePage>() {
+            @Override public void onResult(Api.TitlePage result) {
                 runOnUiThread(() -> {
+                    if (request != requestSerial || isFinishing() || isDestroyed()) return;
                     loading.setVisibility(View.GONE);
-                    loadingMore = false;
+                    loadingRequest = false;
                     if (!append) results.clear();
-                    results.addAll(items);
+                    if (!append || result.page >= pg) results.addAll(result.items);
+                    page = result.page;
+                    hasNextPage = result.hasNextPage;
                     adapter.notifyDataSetChanged();
-                    findViewById(R.id.btn_more).setVisibility(items.size() >= 20 ? View.VISIBLE : View.GONE);
+                    findViewById(R.id.btn_more).setVisibility(hasNextPage ? View.VISIBLE : View.GONE);
                     emptyText.setVisibility(results.isEmpty() ? View.VISIBLE : View.GONE);
                     if (results.isEmpty()) emptyText.setText("No results for \"" + q + "\".");
                 });
             }
             @Override public void onError(Exception e) {
                 runOnUiThread(() -> {
+                    if (request != requestSerial || isFinishing() || isDestroyed()) return;
                     loading.setVisibility(View.GONE);
-                    loadingMore = false;
+                    loadingRequest = false;
                     Toast.makeText(SearchActivity.this, "Search failed. Check your connection.", Toast.LENGTH_SHORT).show();
                 });
             }

@@ -34,22 +34,23 @@ public class Players {
         return false;
     }
 
-    /** Zoko embed: https://zokoanime.video/stream/{mal|anilist}/{id}/{ep}/{track}?color=cae962&autoplay=1&autoskip=1&autonext=1 */
+    /** Zoko embed: https://zokoanime.video/stream/mal/{id}/{ep}/{track}?color=cae962&autoplay=1&autoskip=1&autonext=1 */
     public static String zokoUrl(Title t, int ep, String track) {
         String route;
         int id;
         if (t.malId != null) {
             route = "mal";
             id = t.malId;
-        } else if (t.anilistId != null) {
-            route = "anilist";
-            id = t.anilistId;
         } else {
             return null;
         }
         if (track == null) track = "sub";
         return "https://zokoanime.video/stream/" + route + "/" + id + "/" + ep + "/" + track
                 + "?color=cae962&autoplay=1&autoskip=1&autonext=1";
+    }
+
+    public static String defaultPlayer(Title title) {
+        return title.malId == null && title.anilistId != null ? TVPLUS : ZOKO;
     }
 
     /** TVplus embed: https://embed.animetvplus.site/home/embed/{mal|anilist}/{id}/{ep}?accent=cae962 */

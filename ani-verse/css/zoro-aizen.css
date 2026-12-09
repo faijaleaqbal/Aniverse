@@ -6989,3 +6989,22 @@ body.home-page {
     transform: none;
   }
 }
+
+/* Match the existing spotlight controls without hiding the pause affordance. */
+.spotlight-rotation:not([hidden]) {
+  min-height: 44px;
+  padding: 0 .65rem;
+  font: inherit;
+  font-size: .78rem;
+  white-space: nowrap;
+  color: #fff;
+  background: #171b22;
+  border: 1px solid #89909a;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.spotlight-rotation:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  #btn-replay-intro { display: none; }
+}

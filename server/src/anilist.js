@@ -132,28 +132,28 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
 
 async function anilistQueryOnce(query, variables, ttlMs) {
   const key = JSON.stringify({ query, variables });
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  // The deadline covers both response headers and consumption of the body.
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
   let res;
   try {
     res = await fetch(ANILIST_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ query, variables }),
-      signal: ctl.signal,
+      signal,
     });
   } catch {
     throw new AniListBusyError("AniList request failed or timed out");
-  } finally {
-    clearTimeout(timer);
   }
   if (res.status === 429 || res.status >= 500) {
+    if (res.body) await res.body.cancel().catch(() => {});
     throw new AniListBusyError(`AniList responded ${res.status}`);
   }
   let body;
   try {
     body = await res.json();
   } catch {
+    if (signal.aborted) throw new AniListBusyError("AniList response body timed out");
     if (!res.ok) throw new AniListBusyError(`AniList responded ${res.status}`);
     throw new AniListBusyError("AniList returned invalid JSON");
   }

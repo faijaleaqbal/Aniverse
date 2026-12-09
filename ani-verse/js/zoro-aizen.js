@@ -1406,19 +1406,9 @@
   }
 
   function initAizenIntro(force = false) {
-    if (!force && window.matchMedia && window.matchMedia("(max-width: 820px)").matches) {
+    if (!force || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
       return;
     }
-    try {
-      if (!force && (localStorage.getItem("aizen_intro_seen") || sessionStorage.getItem("aizen_intro_seen"))) {
-        return;
-      }
-      localStorage.setItem("aizen_intro_seen", "true");
-      sessionStorage.setItem("aizen_intro_seen", "true");
-    } catch (e) {
-      // ignore storage access errors
-    }
-
     const overlay = document.createElement("div");
     overlay.className = "aizen-intro-overlay";
     overlay.innerHTML = `
@@ -2367,16 +2357,43 @@
     function goToSlide(n) {
       const slides = sliderContainer.querySelectorAll(".spotlight-slide");
       if (!slides.length) return;
-      slides.forEach((s) => s.classList.remove("is-active"));
       currentSlide = ((n % slides.length) + slides.length) % slides.length;
-      slides[currentSlide].classList.add("is-active");
+      slides.forEach((slide, index) => {
+        slide.classList.toggle("is-active", index === currentSlide);
+        slide.inert = index !== currentSlide;
+      });
       applyBackdrop(slides[currentSlide]);
     }
 
+    const carousel = sliderContainer.closest(".spotlight-hero") || sliderContainer;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const playToggle = document.getElementById("spotlight-rotation");
+    let wantsRotation = !reduceMotion?.matches;
     function startAutoRotate() {
-      if (autoInterval) clearInterval(autoInterval);
+      clearInterval(autoInterval);
+      if (!wantsRotation || document.hidden || carousel.matches(":hover") ||
+          carousel.contains(document.activeElement) || sliderContainer.children.length < 2) return;
       autoInterval = setInterval(() => goToSlide(currentSlide + 1), 6000);
     }
+    function syncRotationButton() {
+      if (playToggle) playToggle.textContent = wantsRotation ? "Pause slides" : "Play slides";
+      startAutoRotate();
+    }
+    playToggle?.addEventListener("click", () => {
+      wantsRotation = !wantsRotation;
+      syncRotationButton();
+    });
+    reduceMotion?.addEventListener?.("change", (event) => {
+      if (event.matches) {
+        wantsRotation = false;
+        syncRotationButton();
+      }
+    });
+    document.addEventListener("visibilitychange", startAutoRotate);
+    carousel.addEventListener("mouseenter", startAutoRotate);
+    carousel.addEventListener("mouseleave", startAutoRotate);
+    carousel.addEventListener("focusin", startAutoRotate);
+    carousel.addEventListener("focusout", () => setTimeout(startAutoRotate, 0));
     function manualGoTo(n) {
       goToSlide(n);
       startAutoRotate();
@@ -2399,12 +2416,6 @@
     const nextBtn = document.getElementById("spotlight-next");
     if (prevBtn) prevBtn.addEventListener("click", () => onArrow(-1));
     if (nextBtn) nextBtn.addEventListener("click", () => onArrow(1));
-    sliderContainer.addEventListener("mouseenter", () => {
-      if (autoInterval) clearInterval(autoInterval);
-      autoInterval = null;
-    });
-    sliderContainer.addEventListener("mouseleave", startAutoRotate);
-
     let titles = [];
     const liveRes = await api("/api/browse?sort=trending&perPage=8&page=1");
     if (liveRes.ok && liveRes.data && Array.isArray(liveRes.data.results) && liveRes.data.results.length > 0) {
@@ -2473,10 +2484,41 @@
 
     currentSlide = 0;
     rendered = true;
-    applyBackdrop(sliderContainer.querySelector(".spotlight-slide"));
-    startAutoRotate();
+    goToSlide(0);
+    if (playToggle) playToggle.hidden = titles.length < 2;
+    syncRotationButton();
     
     if (pendingDirs.length) drainTimer = setTimeout(drainPending, 150);
+  }
+
+  let continueRailRequest = 0;
+  function viewerCanResume(position, duration) {
+    const d = Number(duration) > 0 ? Number(duration) : 1440;
+    return Number(position) >= 5 && Number(position) < d - 20 && Number(position) / d < 0.90;
+  }
+
+  function viewerResumeEpisode(key, remote, maxEpisodes) {
+    function valid(ep, position, duration) {
+      return Number.isSafeInteger(ep) && ep > 0 && (!maxEpisodes || ep <= maxEpisodes)
+        && viewerCanResume(position, duration);
+    }
+    if (remote && valid(Number(remote.episode_num), remote.position_sec, remote.duration_sec)) return Number(remote.episode_num);
+    try {
+      const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+      const prefix = key + ":";
+      return Object.entries(entries).filter(([id, record]) => id.startsWith(prefix) && record
+          && valid(Number(id.slice(prefix.length)), record.t, record.d))
+        .sort(([, a], [, b]) => (Number(b.at) || 0) - (Number(a.at) || 0))
+        .map(([id]) => Number(id.slice(prefix.length)))[0] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function viewerSetWatchCta(link, episode, href, resume) {
+    link.href = href;
+    const label = document.getElementById("viewer-detail-cta");
+    if (label) label.textContent = `${resume ? "Resume" : "Watch"} Episode ${episode}`;
   }
 
   async function initContinueWatchingRail() {
@@ -2485,7 +2527,33 @@
     const row = document.getElementById("continue-watching-row");
     if (!row) return;
 
+    const lead = document.getElementById("viewer-home-resume");
+    const ticket = ++continueRailRequest;
+    function hideResumeLead() {
+      if (!lead) return;
+      lead.hidden = true;
+      lead.replaceChildren();
+    }
     if (!currentUser) {
+      hideResumeLead();
+      if (lead) {
+        try {
+          const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+          const latest = Object.entries(entries).filter(([key, record]) =>
+            /^[-a-z0-9]+:[1-9]\d*$/i.test(key) && record && viewerCanResume(record.t, record.d))
+            .sort(([, a], [, b]) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
+          if (latest) {
+            const [key, ep] = latest[0].split(":");
+            const live = key.match(/^live-([1-9]\d*)$/);
+            const link = document.createElement("a");
+            link.className = "btn-zoro-primary";
+            link.href = live ? `watch?live=${live[1]}&ep=${ep}` : watchHref(key, ep);
+            link.textContent = `Resume Episode ${ep}`;
+            lead.append(link);
+            lead.hidden = false;
+          }
+        } catch { /* Local progress can be unavailable in private browsing. */ }
+      }
       section.hidden = true;
       section.style.display = "none";
       row.innerHTML = "";
@@ -2494,7 +2562,9 @@
 
     try {
       const res = await api("/api/progress/continue");
+      if (ticket !== continueRailRequest) return;
       if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
+        hideResumeLead();
         section.hidden = true;
         section.style.display = "none";
         row.innerHTML = "";
@@ -2502,6 +2572,21 @@
       }
 
       const items = res.data.items;
+      const latest = items.find((item) => item.slug && viewerCanResume(item.positionSec, item.durationSec));
+      if (lead) {
+        if (!latest) hideResumeLead();
+        else {
+          const episode = Number(latest.episodeNum) || 1;
+          const link = document.createElement("a");
+          link.className = "btn-zoro-primary";
+          link.href = watchHref(latest.slug, episode);
+          link.textContent = `Resume Episode ${episode}`;
+          const anime = document.createElement("span");
+          anime.textContent = latest.titleName || latest.slug;
+          lead.replaceChildren(link, anime);
+          lead.hidden = false;
+        }
+      }
 
       function formatSec(s) {
         const sec = Math.floor(Math.max(0, s || 0));
@@ -2562,14 +2647,16 @@
         })
         .join("");
 
-      track.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
+      row.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
         el.style.width = `${el.dataset.progress}%`;
       });
 
       section.hidden = false;
       section.style.display = "";
     } catch (err) {
+      if (ticket !== continueRailRequest) return;
       console.error("Failed to load continue watching rail:", err);
+      hideResumeLead();
       section.hidden = true;
       section.style.display = "none";
     }
@@ -3129,6 +3216,7 @@
     
     const viewIsAll = view === "all" || view === "subbed";
     const viewIsDubbed = view === "dubbed";
+    const viewIsHindiDubbed = view === "hindi-dubbed";
     const VIEW_FORMAT = { movie: "MOVIE", ona: "ONA", special: "SPECIAL", tv: "TV" };
     const VIEW_LABEL = { movie: "Movies", ona: "ONAs", special: "Specials", tv: "TV" };
     const FORMAT_LABELS = { TV: "TV", MOVIE: "Movie", OVA: "OVA", ONA: "ONA", SPECIAL: "Special" };
@@ -3489,6 +3577,8 @@
         title = `Top <span class="accent">Upcoming</span>`;
       } else if (viewIsAll) {
         title = `All Anime <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
+      } else if (viewIsHindiDubbed) {
+        title = `Hindi <span class="accent">Dub</span>`;
       } else if (viewIsDubbed) {
         title = `Dubbed <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsMovie) {
@@ -3506,6 +3596,8 @@
       if (subheadingEl) {
         if (viewIsAll) {
           subheadingEl.textContent = "Trending titles across the full catalog. No subtitle-availability filter is applied.";
+        } else if (viewIsDubbed || viewIsHindiDubbed) {
+          subheadingEl.textContent = "Showing AniFlick catalog titles with known dub availability.";
         } else {
           const bits = [];
           if (chips.length > 1) bits.push(chips.slice(1).join(" · "));
@@ -3520,7 +3612,8 @@
       if (!note) return;
       let text = "";
       if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
-      else if (viewIsDubbed) text = "Dub status is verified for catalog titles only.";
+      else if (viewIsHindiDubbed) text = "Hindi audio tracked in AniFlick’s catalog; availability varies by episode.";
+      else if (viewIsDubbed) text = "English dub is verified for catalog titles only.";
       if (!text) {
         note.hidden = true;
         note.textContent = "";
@@ -3690,6 +3783,15 @@
              The library fallback is for browse only. */
           renderSearchError();
           updateHeading(null, null);
+          return;
+        }
+        if (viewIsDubbed || viewIsHindiDubbed) {
+          renderLiveNotice("This audio shelf is unavailable right now.", "busy");
+          grid.innerHTML = '<div class="zoro-empty-state"><button class="btn-zoro-primary" type="button" id="audio-shelf-retry">Retry loading this shelf</button></div>';
+          const retry = document.getElementById("audio-shelf-retry");
+          if (retry) retry.addEventListener("click", load);
+          if (paginationWrap) paginationWrap.hidden = true;
+          markContentReady();
           return;
         }
         await renderLibraryFallback();
@@ -3997,7 +4099,7 @@
 
     const params = new URLSearchParams(window.location.search);
     const state = {
-      letter: normalizeAzLetterParam(params.get("letter")),
+      letter: normalizeAzLetterParam(params.get("letter")) || "all",
       page: (() => {
         const p = Number(params.get("page"));
         return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1;
@@ -4114,10 +4216,20 @@
       }
     }
 
-    async function renderLibraryFallback() {
+    async function renderLibraryFallback(token, letter) {
+      const res = await fetchTitles(18);
+      if (token !== loadToken) return;
       renderLiveNotice(LIVE_LIBRARY_MESSAGE, "library");
-      const res = await api("/api/titles?limit=18");
-      const titles = (res.ok && res.data && Array.isArray(res.data.titles)) ? res.data.titles : [];
+      const allTitles = (res.ok && res.data && Array.isArray(res.data.titles)) ? res.data.titles : [];
+      const sortName = (title) => String(title.romajiTitle || title.name || "").trim();
+      const titles = allTitles.filter((title) => {
+        const name = sortName(title);
+        return letter === "all" || (letter === "0-9" ? /^\d/.test(name) : name.toUpperCase().startsWith(letter));
+      }).sort((left, right) => sortName(left).localeCompare(sortName(right)));
+      if (allTitles.length && !titles.length) {
+        renderEmpty();
+        return;
+      }
       if (!titles.length) {
         grid.innerHTML = `<div class="zoro-empty-state"><h3 class="zoro-empty-state-title">Nothing to show</h3><p class="zoro-empty-state-msg">The catalog could not be reached right now. Please try again in a moment.</p></div>`;
         return;
@@ -4165,8 +4277,7 @@
       if (token !== loadToken) return;
 
       if (!res.ok) {
-        await renderLibraryFallback();
-        updateHeading(null);
+        await renderLibraryFallback(token, state.letter);
         return;
       }
 
@@ -4174,8 +4285,6 @@
       const data = res.data || {};
       const pageInfo = data.pageInfo || {};
       const results = Array.isArray(data.results) ? data.results : [];
-      renderRelatedSearchBar([]);
-
       if (!results.length) {
         renderEmpty();
         updateHeading(pageInfo);
@@ -4620,7 +4729,6 @@
     let megaPlayFrameLoaded = false;
 
     let animeggState = "unknown";
-    let animeggLoadToken = 0;
     let animeggFailTimer = null;
     const ANIMEGG_NO_PLAY_TIMEOUT_MS = 20000;
 
@@ -4631,37 +4739,14 @@
       return (titleData && titleData.anilistId) || null;
     }
 
-    async function resolveAnimeggStreamUrl(epNum) {
-      const id = animeggAniListId();
-      if (!id) {
-        animeggState = "unavailable";
-        return null;
-      }
-      animeggState = "unknown";
-      const url = await probeAnimegg(epNum);
-      return url || null;
-    }
-
     async function probeAnimegg(epNum) {
       const id = animeggAniListId();
-      if (!ANIMEGG_ENABLED) {
-        animeggState = "unavailable";
-        return null;
-      }
-      if (!id) {
-        animeggState = "unavailable";
-        return null;
-      }
+      if (!ANIMEGG_ENABLED || !id) return null;
       try {
-        
         const res = await api(`/api/animegg/${encodeURIComponent(id)}/${encodeURIComponent(epNum)}`, { timeoutMs: 45000 });
         const d = res && res.data;
-        const ok = !!(d && d.available && (d.embedUrl || d.url));
-        animeggState = ok ? "available" : "unavailable";
-        
-        return ok ? (d.embedUrl || d.url) : null;
+        return d && d.available ? (d.embedUrl || d.url || null) : null;
       } catch {
-        animeggState = "unavailable";
         return null;
       }
     }
@@ -4800,6 +4885,7 @@
     
     const MEGAPLAY_NO_PLAY_TIMEOUT_MS = 12000;
     let loadToken = 0;
+    let secondaryProbeTimer = null;
     let zokoFailTimer = null;
     let zokoNoPlayTimer = null; // backstop: ready fired but playback never started
     let zokoNoPlaybackTimer = null; // load-start deadline: no playback evidence at all
@@ -4818,6 +4904,7 @@
     let pendingSwitchWatchdog = false; // consumed by the switch's load
 
     function clearPlayerTimersAndProbes() {
+      if (secondaryProbeTimer !== null) { clearTimeout(secondaryProbeTimer); secondaryProbeTimer = null; }
       if (zokoFailTimer) { clearTimeout(zokoFailTimer); zokoFailTimer = null; }
       if (zokoNoPlayTimer) { clearTimeout(zokoNoPlayTimer); zokoNoPlayTimer = null; }
       if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
@@ -4904,14 +4991,15 @@
 
     function showFallbackOffer() {
       if (!fallbackNote || activeServer !== "zoko") return;
+      const alternativeAvailable = !!getBackupEmbedUrl(currentEp, 0, true);
       fallbackOfferVisible = true;
       fallbackNote.innerHTML = `
-        <span class="zoko-fallback-text">Main player isn't responding — Try TVplus player</span>
-        <button class="btn-zoro-primary" id="fallback-try-btn" type="button">Try TVplus player</button>
+        <span class="zoko-fallback-text">Main player isn't responding.</span>
+        ${alternativeAvailable ? '<button class="btn-zoro-primary" id="fallback-try-btn" type="button">Try another player</button>' : '<button class="genre-chip-zoro" id="fallback-try-btn" type="button">Retry</button>'}
         <button class="fallback-dismiss" id="fallback-dismiss-btn" type="button" aria-label="Dismiss notice">✕</button>`;
       fallbackNote.hidden = false;
       const tryBtn = fallbackNote.querySelector("#fallback-try-btn");
-      if (tryBtn) tryBtn.addEventListener("click", () => switchServer("backup"));
+      if (tryBtn) tryBtn.addEventListener("click", () => alternativeAvailable ? switchServer("backup") : loadEpisode(currentEp));
       const dismissBtn = fallbackNote.querySelector("#fallback-dismiss-btn");
       if (dismissBtn) dismissBtn.addEventListener("click", hideFallbackNote);
     }
@@ -5493,7 +5581,6 @@
       initWatchVoteWidget(t.catalogSlug || progressKey);
       renderEpisodesGrid();
       updateEpisodeNavState();
-      ensureVidstream3Probed(currentEp);
       loadWatchRecommendations();
       markContentReady();
       return true;
@@ -5645,7 +5732,6 @@
       initWatchVoteWidget(titleData.slug || currentSlug);
       renderEpisodesGrid();
       updateEpisodeNavState();
-      ensureVidstream3Probed(currentEp);
       
       loadWatchRecommendations();
       markContentReady();
@@ -5877,7 +5963,7 @@
         const cont = atEnd ? titleContinuation() : null;
         nextBtn.disabled = (atEnd && !cont) || totalEps === 0;
         nextBtn.style.opacity = nextBtn.disabled ? "0.5" : "1";
-        nextBtn.textContent = cont ? `Next: ${cont.short || cont.name} ›` : "Next Ep ›";
+        nextBtn.textContent = cont ? `Next: ${cont.short || cont.name} ›` : "Next Episode ›";
       }
     }
 
@@ -5991,6 +6077,7 @@
       }
       const epChanged = Number(epNum) !== Number(currentEp);
       currentEp = epNum;
+      if (tryPlayer) tryPlayer.hidden = !alternativePlayer();
       activeEpisode = epNum;
       loadInFlight = true;
       loadToken++;
@@ -6014,7 +6101,6 @@
       playerSettled = false;
       
       animeggState = "unknown";
-      animeggLoadToken++;
 
       if (iframe && iframe.src && iframe.src !== "about:blank") {
         iframe.src = "about:blank";
@@ -6051,16 +6137,10 @@
         updateTrackLabel();
       }
 
-      const probePromise = activeServer === "zoko" && !isLive ? probeDubAvailability(epNum) : null;
-
-      ensureVidstream3Probed(epNum);
-
-      if (activeServer !== ANIMEGG_SERVER_ID) {
-        const bgToken = animeggLoadToken;
-        probeAnimegg(epNum).then(() => {
-          if (bgToken === animeggLoadToken) applyAnimeggPill();
-        }).catch(() => {});
-      }
+      const probePromise = activeServer === "zoko" && !isLive &&
+        preferredTrack === "dub" && typeof knownAvail !== "boolean"
+        ? waitForStartupDub(probeDubAvailability(epNum))
+        : null;
 
       const epSearchInput = document.getElementById("ep-search-input");
       if (epSearchInput && epSearchInput.value) {
@@ -6183,9 +6263,13 @@
           applyTrackPill(currentTrack);
         } else if (preferredTrack === "dub") {
           
-          const avail = typeof knownAvail === "boolean" ? knownAvail : await probePromise;
+          const avail = typeof knownAvail === "boolean"
+            ? knownAvail : await (probePromise || waitForStartupDub(probeDubAvailability(epNum)));
           if (token !== loadToken || currentEp !== epNum) return; // superseded while probing
-          currentTrack = avail === true ? "dub" : "sub";
+          currentTrack = preferredTrack === "dub" ? (avail === true ? "dub" : "sub") : preferredTrack;
+          if (preferredTrack === "dub" && avail === null) {
+            showToast("Dub check is taking longer. Starting with Sub; select Dub to try again.", "!", 3500);
+          }
           applyTrackPill(currentTrack);
         } else {
           
@@ -6199,11 +6283,14 @@
       if (activeServer === "backup") {
         streamUrl = getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true);
       } else if (activeServer === VIDSTREAM3_SERVER_ID) {
+        // Key the state to this episode before reading it; the last episode
+        // may have had different Hindi availability.
+        const pendingHindi = ensureVidstream3Probed(currentEp);
         const avail = vidstream3State === "available"
           ? true
           : vidstream3State === "unavailable"
           ? false
-          : await ensureVidstream3Probed(currentEp);
+          : await pendingHindi;
         if (token !== loadToken || currentEp !== epNum) return;
         applyServerUI();
         if (!avail) {
@@ -6223,7 +6310,7 @@
         streamUrl = getMegaPlayEmbedUrl(currentEp, currentTrack);
       } else if (activeServer === ANIMEGG_SERVER_ID) {
         
-        const url = await resolveAnimeggStreamUrl(currentEp);
+        const url = await probeAnimegg(currentEp);
         if (token !== loadToken || currentEp !== epNum) return; // superseded while resolving
         if (!url) {
           
@@ -6235,6 +6322,8 @@
           showAnimeggUnavailableNote("This episode isn't available on the animegg player.");
           return;
         }
+        animeggState = "available";
+        applyAnimeggPill();
         streamUrl = url;
       } else {
         
@@ -6310,8 +6399,25 @@
         if (bigPlay) bigPlay.style.display = "none";
       }
 
-      // Reload comments for this episode
-      if (reloadComments) reloadComments(true);
+      // Optional provider checks should not compete with the first iframe request.
+      secondaryProbeTimer = setTimeout(() => {
+        secondaryProbeTimer = null;
+        if (token !== loadToken) return;
+        if (activeServer !== VIDSTREAM3_SERVER_ID) ensureVidstream3Probed(epNum);
+        if (activeServer !== ANIMEGG_SERVER_ID) {
+          probeAnimegg(epNum).then((url) => {
+            if (token !== loadToken) return;
+            animeggState = url ? "available" : "unavailable";
+            applyAnimeggPill();
+          });
+        }
+        if (activeServer === "zoko" && !isLive && typeof dubAvailability.get(Number(epNum)) !== "boolean" && !probePromise) {
+          probeDubAvailability(epNum);
+        }
+      }, 350);
+
+      // Reload only when this episode is not already loaded or in flight.
+      if (reloadComments) reloadComments();
     }
 
     // Support browser back/forward history without full reload
@@ -6352,16 +6458,29 @@
       updateTrackLabel();
     }
 
+    async function waitForStartupDub(probe) {
+      let timer;
+      try {
+        return await Promise.race([
+          probe,
+          new Promise((resolve) => { timer = setTimeout(() => resolve(null), 1500); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function probeDubAvailability(epNum) {
       const key = Number(epNum);
+      const known = dubAvailability.get(key);
+      if (typeof known === "boolean") return Promise.resolve(known);
       if (dubProbes.has(key)) return dubProbes.get(key);
       const p = api(`/api/dub-availability/${encodeURIComponent(currentSlug)}/${key}`).then((res) => {
-        const avail =
-          res.ok && res.data && typeof res.data.available === "boolean" ? res.data.available : null;
-        dubAvailability.set(key, avail);
+        const avail = res.ok && res.data && typeof res.data.available === "boolean" ? res.data.available : null;
+        if (avail !== null) dubAvailability.set(key, avail);
         if (key === Number(currentEp)) updateTrackLabel();
         return avail;
-      });
+      }).finally(() => dubProbes.delete(key));
       dubProbes.set(key, p);
       return p;
     }
@@ -6411,6 +6530,7 @@
       label.textContent = avail === true ? "SUB / DUB" : "SUB";
     }
 
+    let trackClickToken = 0;
     if (trackSwitcher) {
       trackSwitcher.querySelectorAll(".server-pill").forEach((pill) => {
         pill.addEventListener("click", async () => {
@@ -6418,6 +6538,8 @@
           if (activeServer === "backup" || activeServer === ANIMEGG_SERVER_ID || isHindiServer(activeServer)) return;
           const requestedTrack = pill.dataset.track || "sub";
           const epAtClick = currentEp;
+          const tokenAtClick = loadToken;
+          const click = ++trackClickToken;
 
           if (activeServer === "megaplay") {
             
@@ -6449,7 +6571,7 @@
             }
             updateTrackLabel();
             
-            if (currentEp !== epAtClick) return;
+            if (click !== trackClickToken || tokenAtClick !== loadToken || activeServer !== "zoko" || currentEp !== epAtClick) return;
             if (avail !== true) {
               showToast(
                 avail === false
@@ -6622,6 +6744,18 @@
         loadEpisode(currentEp);
       });
     }
+
+    const tryPlayer = document.getElementById("viewer-try-player");
+    function alternativePlayer() {
+      if (!titleData) return null;
+      if (activeServer !== "backup" && getBackupEmbedUrl(currentEp, 0, true)) return "backup";
+      if (activeServer !== "zoko" && (getCustomMalId(progressKey) || titleData.malId)) return "zoko";
+      return null;
+    }
+    if (tryPlayer) tryPlayer.addEventListener("click", () => {
+      const alternative = alternativePlayer();
+      if (alternative) switchServer(alternative);
+    });
 
     // Overlay Retry Action
     const overlayAction = document.getElementById("zoko-overlay-action");
@@ -7047,8 +7181,8 @@
       if (!iframe) return;
       iframe.addEventListener("load", () => {
         const loadedSrc = iframe.getAttribute("src") || "";
+        if (!loadedSrc || loadedSrc === "about:blank") return;
         if (activeServer === "backup") {
-          if (!loadedSrc || loadedSrc === "about:blank") return;
           markPlayerSettled();
           playerEp = currentEp;
           // B1 sandbox (no allow-same-origin) makes the iframe opaque-origin, so
@@ -7076,7 +7210,6 @@
           return;
         }
         if (isHindiServer(activeServer)) {
-          if (!loadedSrc || loadedSrc === "about:blank") return;
           markPlayerSettled();
           playerReady = true;
           playerEp = currentEp;
@@ -7213,15 +7346,23 @@
     loadCommentTurnstile();
 
     let loadedEpisode = null;
+    let pendingEpisode = null;
+    let commentRequest = 0;
 
     async function loadComments(force = false) {
       if (!list) return;
-      if (!force && loadedEpisode === activeEpisode) return;
+      const epAtRequest = activeEpisode;
+      if (!force && (loadedEpisode === epAtRequest || pendingEpisode === epAtRequest)) return;
 
-      const res = await api(`/api/comments/${encodeURIComponent(slug)}/${activeEpisode}`);
+      const request = ++commentRequest;
+      pendingEpisode = epAtRequest;
+      const res = await api(`/api/comments/${encodeURIComponent(slug)}/${epAtRequest}`);
+      if (request !== commentRequest) return;
+      pendingEpisode = null;
+      if (activeEpisode !== epAtRequest) return;
       if (res.ok && res.data && res.data.comments) {
         const comments = res.data.comments;
-        loadedEpisode = activeEpisode;
+        loadedEpisode = epAtRequest;
         if (countEl) countEl.textContent = `${comments.length} Comments`;
         if (comments.length === 0) {
           list.innerHTML = `<p class="comments-empty-msg">No comments on this episode yet. Be the first to start the discussion!</p>`;
@@ -7522,7 +7663,8 @@
       
       const hasEpisodes = subCount(t) != null || airedCount > 0;
       if (hasEpisodes) {
-        watchNow.href = liveWatchHref(t, 1);
+        const resume = viewerResumeEpisode(`live-${liveId}`, null, airedCount);
+        viewerSetWatchCta(watchNow, resume || 1, liveWatchHref(t, resume || 1), resume);
         watchNow.hidden = false;
       } else {
         watchNow.hidden = true;
@@ -7848,7 +7990,10 @@
     const syn = document.getElementById("detail-synopsis");
     if (syn) syn.textContent = t.synopsis || t.tagline || "";
     const watchNow = document.getElementById("detail-watch-now");
-    if (watchNow) watchNow.href = watchHref(slug, 1);
+    if (watchNow) {
+      const resume = viewerResumeEpisode(slug, userState && userState.lastProgress, epCount);
+      viewerSetWatchCta(watchNow, resume || 1, watchHref(slug, resume || 1), resume);
+    }
     applyDetailSeo({
       name: displayTitleName(t),
       synopsis: t.synopsis,
@@ -8549,7 +8694,7 @@
       const el = document.getElementById(`profile-tab-count-${tabKey}`);
       if (!el) return;
       const n = Number(count);
-      el.textContent = Number.isFinite(n) && n >= 0 ? `(${n})` : "";
+      el.textContent = count != null && Number.isFinite(n) && n >= 0 ? `(${n})` : "";
     }
 
     if (stats.continueCount != null) setTabCount("continue", stats.continueCount);
@@ -8569,17 +8714,20 @@
       return "profile";
     }
 
+    let loadLibraryPanel = () => {};
     function activateTab(tabKey, { updateHash = false } = {}) {
       const activeKey = panelsByTab[tabKey] ? tabKey : "profile";
       tabButtons.forEach((btn) => {
         const isMatch = btn.dataset.tab === activeKey;
         btn.classList.toggle("is-active", isMatch);
         btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+        btn.tabIndex = isMatch ? 0 : -1;
       });
       Object.entries(panelsByTab).forEach(([key, panel]) => {
         if (!panel) return;
         panel.hidden = key !== activeKey;
       });
+      loadLibraryPanel(activeKey);
       if (updateHash && window.history && typeof window.history.replaceState === "function") {
         const nextHash = activeKey === "profile" ? "#profile" : `#${activeKey}`;
         if (window.location.hash !== nextHash) {
@@ -8591,6 +8739,22 @@
     tabButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         activateTab(btn.dataset.tab, { updateHash: true });
+      });
+    });
+
+    tabButtons.forEach((btn, index) => {
+      btn.addEventListener("keydown", (event) => {
+        const positions = {
+          ArrowRight: (index + 1) % tabButtons.length,
+          ArrowLeft: (index + tabButtons.length - 1) % tabButtons.length,
+          Home: 0,
+          End: tabButtons.length - 1,
+        };
+        if (!Object.hasOwn(positions, event.key)) return;
+        event.preventDefault();
+        const target = tabButtons[positions[event.key]];
+        activateTab(target.dataset.tab, { updateHash: true });
+        target.focus();
       });
     });
 
@@ -8693,119 +8857,161 @@
       });
     }
 
-    const [continueRes, watchlistRes, historyRes] = await Promise.all([
-      api("/api/progress/continue"),
-      api("/api/watchlist"),
-      api("/api/history"),
-    ]);
+    const requests = {
+      continue: ["/api/progress/continue", renderContinue],
+      watchlist: ["/api/watchlist", renderWatchlist],
+      history: ["/api/history", renderHistory],
+    };
+    const loaded = new Set();
+    const loading = new Set();
+    function showLibraryMessage(key, message, action) {
+      const empty = document.getElementById(`profile-${key}-empty`);
+      if (!empty) return;
+      const text = document.createElement("span");
+      text.textContent = message;
+      empty.replaceChildren(text);
+      if (action) empty.append(action);
+      empty.hidden = false;
+    }
+    function browseLibraryLink() {
+      const link = document.createElement("a");
+      link.href = "/browse";
+      link.textContent = "Browse anime";
+      return link;
+    }
+    loadLibraryPanel = async (key, retry = false) => {
+      if (!Object.hasOwn(requests, key) || loaded.has(key) || loading.has(key)) return;
+      const panel = panelsByTab[key];
+      loading.add(key);
+      panel.setAttribute("aria-busy", "true");
+      showLibraryMessage(key, "Loading…");
+      if (retry) panel.focus({ preventScroll: true });
+      try {
+        const [url, render] = requests[key];
+        const result = await api(url);
+        const rows = result.data?.[key === "history" ? "history" : "items"];
+        if (!result.ok || !Array.isArray(rows)) throw new Error("Library unavailable");
+        render(rows);
+        loaded.add(key);
+      } catch {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Try again";
+        button.addEventListener("click", () => loadLibraryPanel(key, true));
+        showLibraryMessage(key, "Could not load this section.", button);
+      } finally {
+        loading.delete(key);
+        panel.removeAttribute("aria-busy");
+      }
+    };
 
-    const continueGrid = document.getElementById("profile-continue-grid");
-    const continueEmpty = document.getElementById("profile-continue-empty");
-    const continueItems =
-      continueRes.ok && continueRes.data && Array.isArray(continueRes.data.items)
-        ? continueRes.data.items
-        : [];
-    setTabCount("continue", continueItems.length);
-    if (continueGrid) {
-      if (!continueRes.ok) {
-        continueGrid.innerHTML = "";
-        if (continueEmpty) {
-          continueEmpty.textContent = "Could not load continue watching right now.";
-          continueEmpty.hidden = false;
-        }
-      } else if (continueItems.length === 0) {
-        continueGrid.innerHTML = "";
-        if (continueEmpty) {
-          continueEmpty.textContent = "No in-progress episodes yet. Start watching any anime to resume here.";
-          continueEmpty.hidden = false;
-        }
-      } else {
-        if (continueEmpty) continueEmpty.hidden = true;
-        continueGrid.innerHTML = continueItems
-          .map((item) => {
-            const epNum = item.episodeNum || 1;
-            const href = `/${watchHref(item.slug, epNum)}`;
-            const titleObj = {
-              name: item.titleName || item.slug,
-              romajiTitle: item.romajiTitle,
-              nativeTitle: item.nativeTitle,
-            };
-            const displayName = displayTitleName(titleObj);
-            const safeName = escapeHtml(displayName);
-            const poster = escapeHtml(rootAssetSrc(coverOf(item)));
-            const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
-            const timeLabel = item.durationSec > 0
-              ? `${formatProfileSec(item.positionSec)} / ${formatProfileSec(item.durationSec)}`
-              : formatProfileSec(item.positionSec);
-            const subHtml = subBadge(item);
-            const dubHtml = dubBadge(item);
-            const badgesBlock = (subHtml || dubHtml)
-              ? `<div class="zoro-poster-badges"><div class="badges-left">${subHtml}${dubHtml}</div></div>`
-              : "";
-            return `
-              <div class="zoro-card" data-slug="${escapeHtml(item.slug)}">
-                <a class="zoro-card-poster" href="${href}">
-                  <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" data-fallback-src="/img/banner.jpg">
-                  <div class="zoro-play-overlay">
-                    <div class="zoro-play-circle">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+    function renderContinue(continueItems) {
+      const continueGrid = document.getElementById("profile-continue-grid");
+      const continueEmpty = document.getElementById("profile-continue-empty");
+      if (stats.continueCount == null) setTabCount("continue", continueItems.length);
+      if (continueGrid) {
+        if (!continueItems.length) {
+          showLibraryMessage("continue", "No in-progress episodes yet.", browseLibraryLink());
+        } else {
+          if (continueEmpty) continueEmpty.hidden = true;
+          continueGrid.innerHTML = continueItems
+            .map((item) => {
+              const epNum = item.episodeNum || 1;
+              const href = `/${watchHref(item.slug, epNum)}`;
+              const titleObj = {
+                name: item.titleName || item.slug,
+                romajiTitle: item.romajiTitle,
+                nativeTitle: item.nativeTitle,
+              };
+              const displayName = displayTitleName(titleObj);
+              const safeName = escapeHtml(displayName);
+              const poster = escapeHtml(rootAssetSrc(coverOf(item)));
+              const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
+              const timeLabel = item.durationSec > 0
+                ? `${formatProfileSec(item.positionSec)} / ${formatProfileSec(item.durationSec)}`
+                : formatProfileSec(item.positionSec);
+              const subHtml = subBadge(item);
+              const dubHtml = dubBadge(item);
+              const badgesBlock = (subHtml || dubHtml)
+                ? `<div class="zoro-poster-badges"><div class="badges-left">${subHtml}${dubHtml}</div></div>`
+                : "";
+              return `
+                <div class="zoro-card" data-slug="${escapeHtml(item.slug)}">
+                  <a class="zoro-card-poster" href="${href}">
+                    <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" data-fallback-src="/img/banner.jpg">
+                    <div class="zoro-play-overlay">
+                      <div class="zoro-play-circle">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+                      </div>
                     </div>
-                  </div>
-                  ${badgesBlock}
-                </a>
-                <div class="zoro-card-info">
-                  <a class="zoro-card-title" href="${href}" title="${safeName}" ${titleDataAttrs(titleObj)}>${safeName}</a>
-                  <div class="zoro-card-submeta continue-card-submeta">
-                    <span>EP ${escapeHtml(String(epNum))}</span>
-                    <span class="continue-time-label">${escapeHtml(timeLabel)}</span>
-                  </div>
-                  <div class="continue-progress-row">
-                    <div class="progress-track-zoro continue-progress-track" title="${escapeHtml(timeLabel)} (${pct}%)">
-                      <div class="progress-fill-zoro" data-progress="${pct}"></div>
+                    ${badgesBlock}
+                  </a>
+                  <div class="zoro-card-info">
+                    <a class="zoro-card-title" href="${href}" title="${safeName}" ${titleDataAttrs(titleObj)}>${safeName}</a>
+                    <div class="zoro-card-submeta continue-card-submeta">
+                      <span>EP ${escapeHtml(String(epNum))}</span>
+                      <span class="continue-time-label">${escapeHtml(timeLabel)}</span>
                     </div>
-                    <span class="continue-percent-label">${pct}%</span>
+                    <div class="continue-progress-row">
+                      <div class="progress-track-zoro continue-progress-track" title="${escapeHtml(timeLabel)} (${pct}%)">
+                        <div class="progress-fill-zoro" data-progress="${pct}"></div>
+                      </div>
+                      <span class="continue-percent-label">${pct}%</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            `;
-          })
-          .join("");
-        continueGrid.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
-          el.style.width = `${el.dataset.progress}%`;
-        });
+              `;
+            })
+            .join("");
+          continueGrid.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
+            el.style.width = `${el.dataset.progress}%`;
+          });
+        }
       }
     }
 
     const watchlistGrid = document.getElementById("profile-watchlist-grid");
     const watchlistEmpty = document.getElementById("profile-watchlist-empty");
-    const watchlistFilters = document.getElementById("profile-watchlist-filters");
-    const initialWatchlistItems =
-      watchlistRes.ok && watchlistRes.data && Array.isArray(watchlistRes.data.items)
-        ? watchlistRes.data.items
-        : [];
-    setTabCount("watchlist", initialWatchlistItems.length);
+    const watchlistControls = document.getElementById("profile-watchlist-controls");
+    const watchlistSearch = document.getElementById("profile-watchlist-search");
+    const watchlistSort = document.getElementById("profile-watchlist-sort");
+    const watchlistSummary = document.getElementById("profile-watchlist-summary");
+    const filterPills = Array.from(root.querySelectorAll(".wl-filter-pill[data-status]"));
+    let libraryItems = [];
+    let activeStatus = "";
+    let pendingEdit = false;
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-    function renderWatchlistItems(items, activeStatus, hadError = false) {
+    function renderWatchlist(items) {
+      libraryItems = items;
+      setTabCount("watchlist", items.length);
+      watchlistControls.hidden = items.length === 0;
+      refreshWatchlist();
+    }
+
+    function refreshWatchlist() {
       if (!watchlistGrid) return;
-      if (hadError) {
-        watchlistGrid.innerHTML = "";
-        if (watchlistEmpty) {
-          watchlistEmpty.textContent = "Could not load your watch list right now.";
-          watchlistEmpty.hidden = false;
-        }
-        return;
+      const query = watchlistSearch.value.trim().toLocaleLowerCase();
+      const items = libraryItems.filter((item) =>
+        (!activeStatus || (item.status || "watching") === activeStatus) &&
+        (!query || [displayTitleName(item), item.name, item.romajiTitle, item.nativeTitle]
+          .some((name) => String(name || "").toLocaleLowerCase().includes(query))));
+      if (watchlistSort.value === "title") {
+        items.sort((a, b) => collator.compare(displayTitleName(a), displayTitleName(b)));
       }
+      watchlistSummary.textContent = libraryItems.length
+        ? `${items.length} of ${libraryItems.length} saved titles` : "";
       if (!items.length) {
-        watchlistGrid.innerHTML = "";
-        if (watchlistEmpty) {
-          watchlistEmpty.textContent = activeStatus
-            ? `No titles marked "${watchlistStatusLabel(activeStatus)}".`
-            : "Your watchlist is empty. Browse anime and add titles to watch later.";
-          watchlistEmpty.hidden = false;
+        watchlistGrid.replaceChildren();
+        if (!libraryItems.length) {
+          showLibraryMessage("watchlist", "No saved titles yet.", browseLibraryLink());
+        } else {
+          showLibraryMessage("watchlist", "No titles match your filters.");
         }
         return;
       }
-      if (watchlistEmpty) watchlistEmpty.hidden = true;
+      watchlistEmpty.hidden = true;
+      const statuses = filterPills.map((pill) => pill.dataset.status).filter(Boolean);
       watchlistGrid.innerHTML = items
         .map((t) => {
           const itemStatus = t.status || "watching";
@@ -8830,94 +9036,107 @@
               <div class="zoro-card-info">
                 <a class="zoro-card-title" href="${detailHref(t.slug)}" title="${safeName}" ${titleDataAttrs(t)}>${safeName}</a>
                 <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
-                <div class="wl-card-badges">
-                  <span class="wl-card-status wl-status-${escapeHtml(itemStatus)}">${escapeHtml(watchlistStatusLabel(itemStatus))}</span>
-                  ${isPriv ? '<span class="wl-card-privacy">Private</span>' : ""}
-                </div>
+                ${isPriv ? '<div class="wl-card-badges"><span class="wl-card-privacy">Private</span></div>' : ""}
+                <label class="library-card-status">
+                  <span class="library-sr-only">Change status for ${safeName}</span>
+                  <select data-library-slug="${escapeHtml(t.slug)}"${pendingEdit ? " disabled" : ""}>
+                    ${statuses.map((status) =>
+                      `<option value="${status}"${itemStatus === status ? " selected" : ""}>${escapeHtml(watchlistStatusLabel(status))}</option>`).join("")}
+                  </select>
+                </label>
               </div>
             </div>`;
         })
         .join("");
     }
 
-    renderWatchlistItems(initialWatchlistItems, "", !watchlistRes.ok);
-
-    if (watchlistFilters) {
-      const filterPills = Array.from(watchlistFilters.querySelectorAll(".wl-filter-pill[data-status]"));
-      let wlFilterToken = 0;
-      filterPills.forEach((pill) => {
-        pill.addEventListener("click", async () => {
-          const nextStatus = pill.dataset.status || "";
-          const reqToken = ++wlFilterToken;
-          filterPills.forEach((p) => {
-            const match = p === pill;
-            p.classList.toggle("is-active", match);
-            p.setAttribute("aria-pressed", match ? "true" : "false");
-          });
-          const url = nextStatus
-            ? `/api/watchlist?status=${encodeURIComponent(nextStatus)}`
-            : "/api/watchlist";
-          const res = await api(url);
-          if (reqToken !== wlFilterToken) return;
-          if (res.ok && res.data && Array.isArray(res.data.items)) {
-            renderWatchlistItems(res.data.items, nextStatus, false);
-            if (!nextStatus) setTabCount("watchlist", res.data.items.length);
-          } else {
-            showToast("Could not filter your watch list.", "!");
-          }
+    watchlistSearch.addEventListener("input", refreshWatchlist);
+    watchlistSort.addEventListener("change", refreshWatchlist);
+    titleLangListeners.add(() => {
+      if (loaded.has("watchlist")) refreshWatchlist();
+    });
+    filterPills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        activeStatus = pill.dataset.status;
+        filterPills.forEach((other) => {
+          const active = other === pill;
+          other.classList.toggle("is-active", active);
+          other.setAttribute("aria-pressed", String(active));
         });
+        refreshWatchlist();
       });
-    }
-
-    const historyList = document.getElementById("profile-history-list");
-    const historyEmpty = document.getElementById("profile-history-empty");
-    const historyItems =
-      historyRes.ok && historyRes.data && Array.isArray(historyRes.data.history)
-        ? historyRes.data.history
-        : [];
-    setTabCount("history", historyItems.length);
-    if (historyList) {
-      if (!historyRes.ok) {
-        historyList.innerHTML = "";
-        if (historyEmpty) {
-          historyEmpty.textContent = "Could not load your watch history right now.";
-          historyEmpty.hidden = false;
-        }
-      } else if (historyItems.length === 0) {
-        historyList.innerHTML = "";
-        if (historyEmpty) {
-          historyEmpty.textContent = "No watch history recorded yet.";
-          historyEmpty.hidden = false;
-        }
+    });
+    watchlistGrid.addEventListener("change", async (event) => {
+      const select = event.target.closest("select[data-library-slug]");
+      const item = select && libraryItems.find((t) => t.slug === select.dataset.librarySlug);
+      if (!item || pendingEdit) return;
+      pendingEdit = true;
+      const controls = () => Array.from(watchlistGrid.querySelectorAll("select[data-library-slug]"));
+      controls().forEach((control) => { control.disabled = true; });
+      const result = await api(`/api/watchlist/${encodeURIComponent(item.slug)}`, {
+        method: "POST",
+        body: { status: select.value },
+      });
+      pendingEdit = false;
+      const entry = result.data?.entry;
+      // Don't steal focus if the viewer switched tabs or started using other controls.
+      const restoreFocus = !panelsByTab.watchlist.hidden &&
+        (document.activeElement === select || document.activeElement === document.body);
+      if (result.ok && entry) {
+        item.status = entry.status;
+        item.isPublic = entry.isPublic;
+        refreshWatchlist();
+        watchlistSummary.textContent += `. Status saved as ${watchlistStatusLabel(entry.status)}.`;
       } else {
-        if (historyEmpty) historyEmpty.hidden = true;
-        historyList.innerHTML = historyItems
-          .map((item) => {
-            const epNum = item.episode_num || 1;
-            const href = `/${watchHref(item.title_slug, epNum)}`;
-            const titleObj = {
-              name: item.title_name || item.title_slug,
-              romajiTitle: item.romaji_title,
-              nativeTitle: item.native_title,
-            };
-            const safeTitle = escapeHtml(displayTitleName(titleObj));
-            const watchedLabel = formatProfileDate(item.watched_at);
-            return `
-              <a class="profile-history-item" href="${href}">
-                <div class="profile-history-main">
-                  <div class="profile-history-title" ${titleDataAttrs(titleObj)}>${safeTitle}</div>
-                  <div class="profile-history-ep">Episode ${escapeHtml(String(epNum))}</div>
-                </div>
-                <div class="profile-history-meta">
-                  ${item.completed ? '<span class="profile-history-done">Completed</span>' : ""}
-                  ${watchedLabel ? `<span>${escapeHtml(watchedLabel)}</span>` : ""}
-                </div>
-              </a>
-            `;
-          })
-          .join("");
+        const saved = controls().find((control) => control.dataset.librarySlug === item.slug);
+        if (saved) saved.value = item.status || "watching";
+        controls().forEach((control) => { control.disabled = false; });
+        watchlistSummary.textContent = "Could not save the status. Try again.";
+      }
+      if (restoreFocus) {
+        const target = controls().find((control) => control.dataset.librarySlug === item.slug) || watchlistSearch;
+        target.focus({ preventScroll: true });
+      }
+    });
+
+    function renderHistory(historyItems) {
+      const historyList = document.getElementById("profile-history-list");
+      const historyEmpty = document.getElementById("profile-history-empty");
+      setTabCount("history", historyItems.length);
+      if (historyList) {
+        if (!historyItems.length) {
+          showLibraryMessage("history", "No watch history yet.", browseLibraryLink());
+        } else {
+          if (historyEmpty) historyEmpty.hidden = true;
+          historyList.innerHTML = historyItems
+            .map((item) => {
+              const epNum = item.episode_num || 1;
+              const href = `/${watchHref(item.title_slug, epNum)}`;
+              const titleObj = {
+                name: item.title_name || item.title_slug,
+                romajiTitle: item.romaji_title,
+                nativeTitle: item.native_title,
+              };
+              const safeTitle = escapeHtml(displayTitleName(titleObj));
+              const watchedLabel = formatProfileDate(item.watched_at);
+              return `
+                <a class="profile-history-item" href="${href}">
+                  <div class="profile-history-main">
+                    <div class="profile-history-title" ${titleDataAttrs(titleObj)}>${safeTitle}</div>
+                    <div class="profile-history-ep">Episode ${escapeHtml(String(epNum))}</div>
+                  </div>
+                  <div class="profile-history-meta">
+                    ${item.completed ? '<span class="profile-history-done">Completed</span>' : ""}
+                    ${watchedLabel ? `<span>${escapeHtml(watchedLabel)}</span>` : ""}
+                  </div>
+                </a>
+              `;
+            })
+            .join("");
+        }
       }
     }
+    loadLibraryPanel(tabFromHash(window.location.hash));
   }
 
   async function initSettingsPage(authRes) {
@@ -9236,8 +9455,6 @@
       });
     });
   }
-
-  if (document.body) initAizenIntro();
 
   document.addEventListener("DOMContentLoaded", () => {
     initThemeToggle();

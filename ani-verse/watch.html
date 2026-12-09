@@ -6,14 +6,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Watch Anime - AniFlick (Zoro UI × Aizen Engine)</title>
   <meta name="description" content="Watch high quality anime online on AniFlick. Free streaming with multi-server selection, subtitles and dubs.">
-  <link rel="preload" href="css/zoro-aizen.css?v=45" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=63" as="script">
-  <script src="/js/boot.js?v=2"></script>
+  <link rel="preload" href="css/zoro-aizen.css?v=48" as="style">
+  <link rel="preload" href="js/zoro-aizen.js?v=66" as="script">
+  <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="css/zoro-aizen.css?v=45">
+  <link rel="stylesheet" href="css/zoro-aizen.css?v=48">
   <!-- Player-specific styles (spinner overlay, resume note, toasts). Without
        this sheet the spinner rendered as plain text BELOW the player. -->
   <link rel="stylesheet" href="css/zoko-player.css?v=16">
+  <link rel="stylesheet" href="/css/viewer-ux.css?v=1">
 </head>
 <body>
 
@@ -123,22 +124,32 @@
               <span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)
             </div>
           </div>
-          <script src="js/watch-boot.js?v=2"></script>
+          <script src="js/watch-boot.js?v=3"></script>
           <div class="zoko-player-spinner" id="zoko-player-spinner" hidden>
             <div class="zoko-spinner-ring"></div>
-            <span>Loading stream…</span>
+            <span>Connecting to player…</span>
           </div>
           <div class="zoko-player-overlay" id="zoko-player-overlay" hidden>
             <div class="zoko-overlay-card">
               <h3 id="zoko-overlay-title">Stream failed</h3>
               <p id="zoko-overlay-text">The player could not load this episode.</p>
-              <button class="btn-zoro-primary" id="zoko-overlay-action" type="button">Retry</button>
+              <div class="viewer-overlay-actions">
+                <button class="btn-zoro-primary" id="viewer-try-player" type="button" hidden>Try another player</button>
+                <button class="genre-chip-zoro" id="zoko-overlay-action" type="button">Retry</button>
+              </div>
             </div>
           </div>
         </div>
 
+        <nav class="viewer-episode-nav" id="viewer-episode-nav" aria-label="Episode navigation">
+          <button class="genre-chip-zoro" id="btn-prev-ep" type="button">‹ Previous Episode</button>
+          <button class="btn-zoro-primary" id="btn-next-ep" type="button">Next Episode ›</button>
+        </nav>
+        <div id="viewer-mobile-episode-anchor" hidden></div>
+
         <!-- Watch controls -->
-        <section class="watch-controls" aria-label="Player controls">
+        <details class="watch-controls" id="viewer-player-options">
+          <summary>Audio &amp; Player options</summary>
           <!-- Server selector -->
           <div class="watch-controls-row">
             <span class="watch-controls-label">Server</span>
@@ -161,15 +172,6 @@
             </div>
           </div>
 
-          <!-- Episode navigation + watchlist -->
-          <div class="watch-controls-row">
-            <span class="watch-controls-label">Episode</span>
-            <div class="watch-controls-group">
-              <button class="genre-chip-zoro" id="btn-prev-ep" type="button">‹ Prev Ep</button>
-              <button class="genre-chip-zoro" id="btn-next-ep" type="button">Next Ep ›</button>
-            </div>
-          </div>
-
           <!-- Playback settings -->
           <div class="watch-controls-row">
             <span class="watch-controls-label">Playback</span>
@@ -188,7 +190,7 @@
               </label>
             </div>
           </div>
-        </section>
+        </details>
 
         <!-- Status notice -->
         <div class="zoko-fallback-note" id="zoko-fallback-note" hidden></div>
@@ -197,6 +199,28 @@
         <div class="zoko-resume-note" id="zoko-resume-note" hidden></div>
         <div class="zoko-toasts" id="zoko-toasts" aria-live="polite"></div>
 
+
+        <details class="viewer-playback-help">
+          <summary>Playback help &amp; report an issue</summary>
+          <dl>
+            <dt>Do I need an account?</dt><dd>No. Sign in only if you want account features like cross-device progress or My List.</dd>
+            <dt>Why is my audio missing?</dt><dd>Available audio varies by episode and player. Check Audio &amp; Player options.</dd>
+            <dt>What if the episode won’t load?</dt><dd>Try another player if available. If the problem continues, copy a report and share it in Discord support.</dd>
+          </dl>
+          <form id="viewer-report-form">
+            <label for="viewer-issue-type">What went wrong?</label>
+            <select id="viewer-issue-type" required>
+              <option value="">Choose an issue</option>
+              <option>Episode won't start</option><option>Wrong audio or subtitles</option><option>Wrong episode</option><option>Other playback issue</option>
+            </select>
+            <label for="viewer-report-note">Extra detail (optional)</label>
+            <textarea id="viewer-report-note" rows="2" maxlength="500"></textarea>
+            <button class="btn-zoro-primary" type="submit">Copy playback report</button>
+            <a href="https://discord.com/invite/48yKxyar5g" target="_blank" rel="noopener">Open Discord support</a>
+            <p id="viewer-report-status" role="status"></p>
+            <textarea id="viewer-report-output" rows="5" readonly aria-label="Playback report" hidden></textarea>
+          </form>
+        </details>
 
         <!-- Anime Synopsis & Details Card -->
         <div class="watch-about-card">
@@ -209,7 +233,8 @@
 
       <!-- Watch Sidebar: Episodes & Related -->
       <div class="watch-sidebar">
-        <div class="episodes-card-zoro">
+        <div id="viewer-desktop-episode-anchor" hidden></div>
+        <div class="episodes-card-zoro" id="viewer-episode-list">
           <div class="ep-range-header watch-ep-header">
             <h3 class="watch-panel-title watch-panel-title-sm">List of Episodes</h3>
             <span class="watch-track-label" id="track-label">SUB</span>
@@ -345,7 +370,8 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=63"></script>
+  <script src="js/zoro-aizen.js?v=66"></script>
   <script src="/js/cookie-consent.js?v=1"></script>
+  <script src="/js/viewer-ux.js?v=1" defer></script>
 </body>
 </html>

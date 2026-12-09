@@ -684,6 +684,23 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
   }
 });
 
+// Rank before filtering so a finished newer episode never revives older progress.
+const resumableProgressCte = `
+  WITH ranked AS (
+    SELECT p.*, ROW_NUMBER() OVER (
+      PARTITION BY title_slug ORDER BY updated_at DESC, episode_num DESC
+    ) AS resume_rank
+    FROM watch_progress p WHERE user_id = ?
+  ), resumable AS (
+    SELECT * FROM ranked
+    WHERE resume_rank = 1
+      AND position_sec >= 5
+      AND position_sec < (CASE WHEN duration_sec > 0 THEN duration_sec ELSE 1440 END) - 20
+      AND position_sec < (CASE WHEN duration_sec > 0 THEN duration_sec ELSE 1440 END) * 0.90
+  )
+`;
+const countResumable = db.prepare(`${resumableProgressCte} SELECT COUNT(*) AS count FROM resumable`);
+
 app.get("/api/auth/me", (req, res) => {
   if (!req.user) {
     return res.json({ ok: true, user: null });
@@ -693,9 +710,7 @@ app.get("/api/auth/me", (req, res) => {
     .prepare("SELECT COUNT(*) as count FROM watchlist WHERE user_id = ?")
     .get(req.user.id).count;
 
-  const continueCount = db
-    .prepare("SELECT COUNT(*) as count FROM watch_progress WHERE user_id = ?")
-    .get(req.user.id).count;
+  const continueCount = countResumable.get(req.user.id).count;
 
   res.json({
     ok: true,
@@ -750,7 +765,9 @@ const upsertDubCheck = db.prepare(`
     checked_at = excluded.checked_at
 `);
 function persistDubCheck(slug, epNum, result) {
-  const available = result.available === true ? 1 : result.available === false ? 0 : null;
+  // A transient upstream error is not evidence that a verified track disappeared.
+  if (typeof result.available !== "boolean") return;
+  const available = result.available ? 1 : 0;
   upsertDubCheck.run(slug, epNum, available, result.reason || null, nowIso());
 }
 
@@ -1144,7 +1161,7 @@ app.get("/api/search", async (req, res, next) => {
    like every other browse view. */
 const DUBBED_PAGE_SIZE = 12;
 
-function catalogDubBrowse(query = {}) {
+function catalogDubBrowse(query = {}, language = "en") {
   const genre = String(query.genre || "").trim().toLowerCase();
   const yearRaw = Number(query.year);
   const year = Number.isFinite(yearRaw) && yearRaw > 1800 && yearRaw < 2200 ? Math.floor(yearRaw) : null;
@@ -1174,6 +1191,23 @@ function catalogDubBrowse(query = {}) {
     top: "t.score DESC, t.year DESC, t.slug ASC",
     popular: "t.score DESC, t.year DESC, t.slug ASC",
   }[sortKey] || "t.year DESC, t.slug ASC";
+
+  if (language === "hi") {
+    // AniList does not expose audio availability. For this shelf, use the
+    // mapped/probed Hindi availability of AniFlick's own catalog only.
+    const matching = db.prepare(`SELECT t.* FROM titles t ${whereSql} ORDER BY ${orderSql}`)
+      .all(...params).map((row) => titleView(row)).filter((title) => title.hindiAvailable === true);
+    const total = matching.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const currentPage = Math.min(page, lastPage);
+    return {
+      ok: true,
+      page: currentPage,
+      view: "hindi-dubbed",
+      results: matching.slice((currentPage - 1) * perPage, currentPage * perPage).map((title) => ({ ...title, catalogSlug: title.slug })),
+      pageInfo: { total, currentPage, lastPage, hasNextPage: currentPage < lastPage, perPage },
+    };
+  }
 
   const total = db
     .prepare(`SELECT COUNT(DISTINCT t.slug) AS c FROM titles t JOIN dub_checks d ON d.title_slug = t.slug AND d.available = 1 ${whereSql}`)
@@ -1213,8 +1247,8 @@ app.get("/api/browse", async (req, res, next) => {
     const view = String(req.query.view || "").toLowerCase();
 
     /* The dubbed shelf is catalog-only (see catalogDubBrowse). */
-    if (view === "dubbed") {
-      return res.json(catalogDubBrowse(req.query));
+    if (view === "dubbed" || view === "hindi-dubbed") {
+      return res.json(catalogDubBrowse(req.query, view === "hindi-dubbed" ? "hi" : "en"));
     }
 
     /* A type view (?view=movie|ona|special|tv) is a format preset. It wins
@@ -1378,47 +1412,54 @@ app.get("/api/cover", async (req, res, next) => {
       return res.status(400).json({ ok: false, error: "bad_url" });
     }
 
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 8000);
+    const signal = AbortSignal.timeout(8000);
     let upstream;
     try {
-      upstream = await fetch(target, {
-        signal: ctl.signal,
-        headers: { Accept: "image/*", "User-Agent": "AniFlick/1.0 (poster proxy)" },
-      });
+      // Check every redirect destination before contacting it.
+      for (let hops = 0; ; hops++) {
+        upstream = await fetch(target, {
+          signal,
+          redirect: "manual",
+          headers: { Accept: "image/*", "User-Agent": "AniFlick/1.0 (poster proxy)" },
+        });
+        if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+        const location = upstream.headers.get("location");
+        await upstream.body?.cancel();
+        if (!location || hops >= 2) throw new Error("Invalid cover redirect");
+        target = new URL(location, target);
+        if (target.protocol !== "https:" || !COVER_PROXY_HOSTS.has(target.hostname)) {
+          throw new Error("Disallowed cover redirect");
+        }
+      }
+      if (!upstream.ok) {
+        await upstream.body?.cancel();
+        return res.status(upstream.status).json({ ok: false, error: "cover_unavailable" });
+      }
+      const upstreamCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(jpeg|png|gif|webp|avif)$/.test(upstreamCt) || !upstream.body) {
+        await upstream.body?.cancel();
+        return res.status(502).json({ ok: false, error: "cover_unavailable" });
+      }
+      const size = Number(upstream.headers.get("content-length"));
+      if (size > COVER_PROXY_MAX_BYTES) {
+        await upstream.body.cancel();
+        return res.status(413).json({ ok: false, error: "cover_too_large" });
+      }
+      let length = 0;
+      const chunks = [];
+      for await (const chunk of upstream.body) {
+        length += chunk.byteLength;
+        if (length > COVER_PROXY_MAX_BYTES) {
+          return res.status(413).json({ ok: false, error: "cover_too_large" });
+        }
+        chunks.push(chunk);
+      }
+      res.set("Content-Type", upstreamCt);
+      res.set("Cache-Control", "public, max-age=86400");
+      return res.send(Buffer.concat(chunks, length));
     } catch {
       return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    } finally {
-      clearTimeout(timer);
     }
-    if (!upstream.ok) {
-      return res.status(upstream.status).json({ ok: false, error: "cover_unavailable" });
-    }
-    /* fetch() follows redirects: re-validate the FINAL host (audit C4-cover),
-       so a redirect off the allowlisted host cannot smuggle content in. */
-    let finalUrl;
-    try {
-      finalUrl = new URL(upstream.url);
-    } catch {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    }
-    if (finalUrl.protocol !== "https:" || !COVER_PROXY_HOSTS.has(finalUrl.hostname)) {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    }
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    if (buf.length > COVER_PROXY_MAX_BYTES) {
-      return res.status(413).json({ ok: false, error: "cover_too_large" });
-    }
-    /* Never serve the upstream Content-Type verbatim (audit C4-cover): an
-       image proxy must only ever serve images. A text/html or SVG response
-       from the upstream would otherwise render as AniFlick-origin content. */
-    const upstreamCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    if (!/^(image\/jpeg|image\/png|image\/gif|image\/webp|image\/avif)$/.test(upstreamCt)) {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    }
-    res.set("Content-Type", upstreamCt);
-    res.set("Cache-Control", "public, max-age=86400");
-    res.send(buf);
   } catch (err) {
     next(err);
   }
@@ -1699,30 +1740,20 @@ app.get("/api/watchlist", requireAuth, (req, res) => {
     }
   }
 
-  const rows = statusFilter
-    ? db
-        .prepare(`
-          SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public
-          FROM watchlist w
-          JOIN titles t ON w.title_slug = t.slug
-          WHERE w.user_id = ? AND w.status = ?
-          ORDER BY w.added_at DESC
-        `)
-        .all(req.user.id, statusFilter)
-    : db
-        .prepare(`
-          SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public
-          FROM watchlist w
-          JOIN titles t ON w.title_slug = t.slug
-          WHERE w.user_id = ?
-          ORDER BY w.added_at DESC
-        `)
-        .all(req.user.id);
+  const rows = db.prepare(`
+    SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public,
+      (SELECT COUNT(*) FROM dub_checks d WHERE d.title_slug = t.slug AND d.available = 1) AS wl_dub_count
+    FROM watchlist w
+    JOIN titles t ON w.title_slug = t.slug
+    WHERE w.user_id = ? ${statusFilter ? "AND w.status = ?" : ""}
+    ORDER BY w.added_at DESC, w.title_slug ASC
+  `).all(req.user.id, ...(statusFilter ? [statusFilter] : []));
 
   res.json({
     ok: true,
-    items: rows.map((r) => withDubCount({
+    items: rows.map((r) => ({
       ...titleView(r),
+      dubCount: r.wl_dub_count,
       addedAt: r.added_at,
       status: r.wl_status || "watching",
       isPublic: Boolean(r.wl_is_public ?? 1),
@@ -1735,11 +1766,14 @@ app.post("/api/watchlist/:slug", requireAuth, (req, res) => {
   const title = db.prepare("SELECT slug FROM titles WHERE slug = ?").get(slug);
   if (!title) throw notFound("Title not found.");
 
-  const status = parseWatchlistStatus(req.body.status, "watching");
+  const existing = db.prepare("SELECT status, is_public FROM watchlist WHERE user_id = ? AND title_slug = ?")
+    .get(req.user.id, slug);
+  const status = parseWatchlistStatus(req.body.status, existing?.status ?? "watching");
   if (!status) {
     throw badRequest("Invalid watchlist status.");
   }
-  const isPublicInt = parseIsPublic(req.body.isPublic);
+  const isPublicInt = req.body.isPublic === undefined && existing
+    ? existing.is_public : parseIsPublic(req.body.isPublic);
   if (isPublicInt === null) {
     throw badRequest("isPublic must be a boolean.");
   }
@@ -1780,15 +1814,14 @@ app.get("/api/progress/continue", (req, res) => {
   }
 
   const rows = db
-    .prepare(`
+    .prepare(`${resumableProgressCte}
       SELECT p.title_slug, p.episode_num, p.position_sec, p.duration_sec, p.updated_at,
              t.name as title_name, t.romaji_title, t.native_title, t.kind, t.tone, t.episodes, t.mal_id, t.anilist_id, e.title as episode_title,
              t.cover_local, t.cover_remote, t.banner_local, t.banner_remote
-      FROM watch_progress p
+      FROM resumable p
       JOIN titles t ON p.title_slug = t.slug
       LEFT JOIN episodes e ON p.title_slug = e.title_slug AND p.episode_num = e.ep_num
-      WHERE p.user_id = ?
-      ORDER BY p.updated_at DESC
+      ORDER BY p.updated_at DESC, p.title_slug ASC
       LIMIT ?
     `)
     .all(req.user.id, CONTINUE_LIMIT);

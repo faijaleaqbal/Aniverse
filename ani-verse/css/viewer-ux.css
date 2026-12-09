@@ -1,0 +1,48 @@
+/* Shared viewer journey; the existing player and page themes remain intact. */
+.landing-viewer-title { margin: 0; font-size: clamp(1.9rem, 6vw, 3rem); line-height: 1.15; }
+.viewer-home-entry { padding-block: 1rem; display: grid; gap: .7rem; }
+.viewer-home-search { display: grid; gap: .45rem; max-width: 38rem; }
+.viewer-home-search label { font-weight: 700; }
+.viewer-search-controls { display: flex; flex-wrap: wrap; gap: .5rem; }
+.viewer-search-controls input,
+.viewer-playback-help select,
+.viewer-playback-help textarea {
+  min-height: 44px; padding: .55rem .7rem; border-radius: .55rem;
+  color: var(--text-main); background: var(--bg-surface); border: 1px solid var(--border-subtle);
+}
+.viewer-search-controls input { flex: 1 1 12rem; min-width: 0; }
+.viewer-home-shortcuts, .viewer-audio-nav { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
+.viewer-home-shortcuts a, .viewer-home-resume a { min-height: 44px; display: inline-flex; align-items: center; }
+.viewer-home-resume a { gap: .6rem; flex-wrap: wrap; }
+.viewer-home-resume span { color: var(--text-sub); }
+.viewer-audio-nav { margin-block: .75rem; }
+.viewer-audio-nav a { min-height: 44px; display: inline-flex; align-items: center; }
+.viewer-audio-nav [aria-current="page"] { font-weight: 700; outline: 1px solid currentColor; }
+
+.viewer-episode-nav, .viewer-overlay-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.viewer-episode-nav button, .viewer-overlay-actions button { min-height: 44px; }
+#viewer-player-options { display: block; }
+#viewer-player-options > summary, .viewer-playback-help > summary {
+  cursor: pointer; min-height: 44px; padding-block: .55rem; font-weight: 700;
+}
+#viewer-player-options[open] > .watch-controls-row { margin-block-start: .6rem; }
+.viewer-playback-help {
+  background: var(--bg-surface); border: 1px solid var(--border-subtle);
+  border-radius: .75rem; padding: .35rem .85rem;
+}
+.viewer-playback-help dl { margin: .4rem 0 .8rem; }
+.viewer-playback-help dt, .viewer-playback-help label { font-weight: 650; }
+.viewer-playback-help dd { margin: .2rem 0 .65rem; }
+.viewer-playback-help form { display: grid; gap: .4rem; }
+.viewer-playback-help select, .viewer-playback-help textarea { width: 100%; box-sizing: border-box; }
+.viewer-playback-help button { justify-self: start; margin-top: .35rem; }
+.viewer-playback-help form a { justify-self: start; padding-block: .4rem; }
+.viewer-playback-help form p:empty { display: none; }
+.detail-actions #detail-add-list { background: var(--bg-surface); color: var(--text-main); border: 1px solid var(--border-subtle); }
+
+@media (max-width: 900px) {
+  .watch-layout { gap: 1.25rem; }
+  .watch-player-column { gap: .9rem; }
+  .viewer-episode-nav #btn-next-ep { flex: 1 1 auto; justify-content: center; }
+  .viewer-episode-nav button:disabled { opacity: .5; }
+}

@@ -84,8 +84,8 @@ never collides with the catalog slugs.
 
 ---
 
-## 🎬 Streaming Engine: ZokoAnime Embed Only
-Streaming in this application is handled **exclusively** by the official [ZokoAnime](https://zokoanime.video/docs) embed player. No third-party video element, external scrapers, or alternate players are used.
+## 🎬 Streaming providers
+The default web player is the [ZokoAnime](https://zokoanime.video/docs) embed for titles with a MyAnimeList ID. TVplus is the fallback when a live title does not have a MAL ID. The web player also offers MegaPlay and, when available for the title, Vidstream-3 or Nxsha Hindi. Android supports Zoko, TVplus and the two Hindi embeds. Catalog metadata and provider playback are separate: a title appearing in search does not guarantee that every provider or audio track has it.
 
 ### Embed URL Specification
 ```

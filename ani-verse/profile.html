@@ -7,11 +7,12 @@
   <title>My Profile | AniFlick</title>
   <meta name="description" content="Manage your AniFlick profile, continue watching, watchlist, watch history, and password.">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="preload" href="/css/zoro-aizen.css?v=45" as="style">
-  <link rel="preload" href="/js/zoro-aizen.js?v=63" as="script">
+  <link rel="preload" href="/css/zoro-aizen.css?v=48" as="style">
+  <link rel="preload" href="/js/zoro-aizen.js?v=66" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="/css/zoro-aizen.css?v=45">
+  <link rel="stylesheet" href="/css/zoro-aizen.css?v=48">
+  <link rel="stylesheet" href="/css/library.css?v=1">
 </head>
 <body class="profile-page-body">
 
@@ -90,34 +91,36 @@
       <!-- Centered Horizontal Tab Bar -->
       <div class="profile-tabs-bar">
         <div class="container-main">
-          <nav class="profile-tabs" role="tablist" aria-label="Profile sections">
-            <button type="button" class="profile-tab-btn is-active" id="profile-tab-profile" data-tab="profile" role="tab" aria-selected="true" aria-controls="profile-panel-profile">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-              <span>Profile</span>
-            </button>
-            <button type="button" class="profile-tab-btn" id="profile-tab-continue" data-tab="continue" role="tab" aria-selected="false" aria-controls="profile-panel-continue">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
-              <span>Continue Watching <span class="profile-tab-count" id="profile-tab-count-continue"></span></span>
-            </button>
-            <button type="button" class="profile-tab-btn" id="profile-tab-watchlist" data-tab="watchlist" role="tab" aria-selected="false" aria-controls="watchlist">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
-              <span>Watch List <span class="profile-tab-count" id="profile-tab-count-watchlist"></span></span>
-            </button>
-            <button type="button" class="profile-tab-btn" id="profile-tab-history" data-tab="history" role="tab" aria-selected="false" aria-controls="profile-panel-history">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-              <span>History <span class="profile-tab-count" id="profile-tab-count-history"></span></span>
-            </button>
+          <div class="profile-tabs library-navigation">
+            <div class="profile-tabs" role="tablist" aria-label="Profile sections">
+              <button type="button" class="profile-tab-btn is-active" id="profile-tab-profile" data-tab="profile" role="tab" aria-selected="true" aria-controls="profile-panel-profile">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>Profile</span>
+              </button>
+              <button type="button" class="profile-tab-btn" id="profile-tab-continue" data-tab="continue" role="tab" aria-selected="false" tabindex="-1" aria-controls="profile-panel-continue">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
+                <span>Continue Watching <span class="profile-tab-count" id="profile-tab-count-continue"></span></span>
+              </button>
+              <button type="button" class="profile-tab-btn" id="profile-tab-watchlist" data-tab="watchlist" role="tab" aria-selected="false" tabindex="-1" aria-controls="watchlist">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                <span>Watch List <span class="profile-tab-count" id="profile-tab-count-watchlist"></span></span>
+              </button>
+              <button type="button" class="profile-tab-btn" id="profile-tab-history" data-tab="history" role="tab" aria-selected="false" tabindex="-1" aria-controls="profile-panel-history">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                <span>History <span class="profile-tab-count" id="profile-tab-count-history"></span></span>
+              </button>
+            </div>
             <a href="/settings" class="profile-tab-btn" id="profile-tab-settings">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
               <span>Settings</span>
             </a>
-          </nav>
+          </div>
         </div>
       </div>
 
       <div class="profile-content-wrap container-main">
         <!-- Profile Tab -->
-        <section class="profile-panel" id="profile-panel-profile" role="tabpanel" aria-labelledby="profile-tab-profile">
+        <section class="profile-panel" id="profile-panel-profile" role="tabpanel" tabindex="0" aria-labelledby="profile-tab-profile">
           <div class="profile-edit-wrap">
             <h2 class="profile-panel-heading">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -195,7 +198,7 @@
         </section>
 
         <!-- Continue Watching Tab -->
-        <section class="profile-panel" id="profile-panel-continue" role="tabpanel" aria-labelledby="profile-tab-continue" hidden>
+        <section class="profile-panel" id="profile-panel-continue" role="tabpanel" tabindex="0" aria-labelledby="profile-tab-continue" hidden>
           <h2 class="profile-panel-heading">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8"/></svg>
             <span>Continue Watching</span>
@@ -205,25 +208,39 @@
         </section>
 
         <!-- Watch List Tab -->
-        <section class="profile-panel" id="watchlist" role="tabpanel" aria-labelledby="profile-tab-watchlist" hidden>
+        <section class="profile-panel" id="watchlist" role="tabpanel" tabindex="0" aria-labelledby="profile-tab-watchlist" hidden>
           <h2 class="profile-panel-heading">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
             <span>Watch List</span>
           </h2>
-          <div class="profile-wl-filters" id="profile-watchlist-filters" role="group" aria-label="Filter watch list by status">
-            <button type="button" class="wl-filter-pill is-active" data-status="" aria-pressed="true">All</button>
-            <button type="button" class="wl-filter-pill" data-status="watching" aria-pressed="false">Watching</button>
-            <button type="button" class="wl-filter-pill" data-status="on_hold" aria-pressed="false">On-Hold</button>
-            <button type="button" class="wl-filter-pill" data-status="plan_to_watch" aria-pressed="false">Plan to Watch</button>
-            <button type="button" class="wl-filter-pill" data-status="dropped" aria-pressed="false">Dropped</button>
-            <button type="button" class="wl-filter-pill" data-status="completed" aria-pressed="false">Completed</button>
+          <div id="profile-watchlist-controls" hidden>
+            <div class="library-controls">
+              <label for="profile-watchlist-search">Find a saved title
+                <input type="search" id="profile-watchlist-search" placeholder="Search watch list" autocomplete="off">
+              </label>
+              <label for="profile-watchlist-sort">Sort by
+                <select id="profile-watchlist-sort">
+                  <option value="recent">Recently added</option>
+                  <option value="title">Title A–Z</option>
+                </select>
+              </label>
+            </div>
+            <div class="profile-wl-filters" id="profile-watchlist-filters" role="group" aria-label="Filter watch list by status">
+              <button type="button" class="wl-filter-pill is-active" data-status="" aria-pressed="true">All</button>
+              <button type="button" class="wl-filter-pill" data-status="watching" aria-pressed="false">Watching</button>
+              <button type="button" class="wl-filter-pill" data-status="on_hold" aria-pressed="false">On-Hold</button>
+              <button type="button" class="wl-filter-pill" data-status="plan_to_watch" aria-pressed="false">Plan to Watch</button>
+              <button type="button" class="wl-filter-pill" data-status="dropped" aria-pressed="false">Dropped</button>
+              <button type="button" class="wl-filter-pill" data-status="completed" aria-pressed="false">Completed</button>
+            </div>
+            <p class="library-summary" id="profile-watchlist-summary" role="status"></p>
           </div>
           <div class="cards-grid-zoro" id="profile-watchlist-grid"></div>
           <p class="profile-empty-msg" id="profile-watchlist-empty" hidden>Your watchlist is empty. Browse anime and add titles to watch later.</p>
         </section>
 
         <!-- History Tab -->
-        <section class="profile-panel" id="profile-panel-history" role="tabpanel" aria-labelledby="profile-tab-history" hidden>
+        <section class="profile-panel" id="profile-panel-history" role="tabpanel" tabindex="0" aria-labelledby="profile-tab-history" hidden>
           <h2 class="profile-panel-heading">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
             <span>History</span>
@@ -320,7 +337,7 @@
     </div>
   </footer>
 
-  <script src="/js/zoro-aizen.js?v=63"></script>
+  <script src="/js/zoro-aizen.js?v=66"></script>
   <script src="/js/cookie-consent.js?v=1"></script>
 </body>
 </html>
