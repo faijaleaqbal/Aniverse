@@ -2371,7 +2371,7 @@
       if (!poster) return;
       slide.dataset.backdropLoaded = "true";
       const backdrop = slide.querySelector(".spotlight-backdrop");
-      if (backdrop) backdrop.style.backgroundImage = `url('${poster}')`;
+      if (backdrop && backdrop.tagName !== "IMG") backdrop.style.backgroundImage = `url('${poster}')`;
     }
 
     function goToSlide(n) {
@@ -2473,12 +2473,14 @@
         const metaBits = [t.year, t.runtimeMin ? `${t.runtimeMin}m` : null].filter(Boolean).join(" • ");
         const name = displayTitleName(t);
         return `
-        <div class="spotlight-slide ${idx === 0 ? "is-active" : ""}" data-index="${idx}" data-poster="${bannerOf(t)}">
-          <div class="spotlight-backdrop"></div>
+        <div class="spotlight-slide ${idx === 0 ? "is-active" : ""}" data-index="${idx}" data-poster="${escapeHtml(bannerOf(t))}">
+          ${idx === 0
+            ? `<img class="spotlight-backdrop" src="${escapeHtml(bannerOf(t))}" alt="" fetchpriority="high" width="1280" height="720">`
+            : '<div class="spotlight-backdrop"></div>'}
           <div class="spotlight-overlay"></div>
           <div class="spotlight-content">
             <span class="spotlight-rank">🔥 #${idx + 1} Spotlight</span>
-            <h1 class="spotlight-title"><a class="spotlight-title-link" href="${dHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a></h1>
+            <h2 class="spotlight-title"><a class="spotlight-title-link" href="${dHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a></h2>
             <div class="spotlight-badges">
               ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
               ${t.dubCount > 0 ? `<span class="badge badge-dub">DUB ${t.dubCount}</span>` : ""}
@@ -2757,7 +2759,7 @@
     function renderTabs() {
       if (!tabsWrap) return;
       tabsWrap.innerHTML = TOP_TEN_TABS.map((tab) =>
-        `<button class="top10-tab${tab.sort === activeSort ? " active" : ""}" type="button" data-sort="${tab.sort}">${escapeHtml(tab.label)}</button>`
+        `<button class="top10-tab${tab.sort === activeSort ? " active" : ""}" type="button" aria-controls="top10-rail" aria-pressed="${tab.sort === activeSort}" data-sort="${tab.sort}">${escapeHtml(tab.label)}</button>`
       ).join("");
     }
     renderTabs();
@@ -2768,7 +2770,10 @@
         const btn = e.target.closest(".top10-tab");
         if (!btn || btn.dataset.sort === activeSort) return;
         activeSort = btn.dataset.sort;
-        renderTabs();
+        for (const option of tabsWrap.querySelectorAll("button")) {
+          option.classList.toggle("active", option === btn);
+          option.setAttribute("aria-pressed", String(option === btn));
+        }
         load();
       });
     }
@@ -4129,11 +4134,11 @@
     /* ---- letter bar ---- */
     function renderBar() {
       if (!bar) return;
-      const chips = [`<button class="az-chip${state.letter === "all" ? " active" : ""}" type="button" data-letter="all">All</button>`];
-      for (const letter of LETTERS) {
-        chips.push(`<button class="az-chip${state.letter === letter ? " active" : ""}" type="button" data-letter="${letter}">${letter}</button>`);
-      }
-      bar.innerHTML = chips.join("");
+      bar.innerHTML = ["all", ...LETTERS].map(letter => {
+        const active = state.letter === letter;
+        const href = letter === "all" ? "/az-list" : "/az-list?letter=" + letter;
+        return `<a class="az-chip${active ? " active" : ""}" href="${href}" data-letter="${letter}"${active ? ' aria-current="page"' : ''}>${letter === "all" ? "All" : letter}</a>`;
+      }).join("");
     }
 
     function normalizeAzLetterParam(value) {
@@ -4320,12 +4325,14 @@
     if (bar) {
       bar.addEventListener("click", (e) => {
         const chip = e.target.closest(".az-chip");
-        if (!chip) return;
+        if (!chip || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+        e.preventDefault();
         const letter = normalizeAzLetterParam(chip.dataset.letter);
         if (!letter || letter === state.letter) return;
         state.letter = letter;
         state.page = 1;
         renderBar();
+        bar.querySelector('[aria-current="page"]')?.focus();
         updateUrl();
         load();
       });
@@ -7551,7 +7558,7 @@
           title: activeName,
         });
       }
-      document.title = `Watch ${activeName} English Sub/Dub Online — AniFlick`;
+      document.title = `${activeName} | AniFlick`;
     };
 
     sync(getTitleLang());
@@ -7615,7 +7622,7 @@
       ? `/anime/${encodeURIComponent(t.catalogSlug)}`
       : `/detail?live=${encodeURIComponent(liveId)}`;
     const backdrop = document.getElementById("detail-backdrop");
-    if (backdrop) backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
+    if (backdrop && backdrop.tagName !== "IMG") backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
     const cover = document.getElementById("detail-cover");
     if (cover) {
       cover.src = coverOf(t);
@@ -7754,9 +7761,7 @@
     }
 
     const relationCard = (r) => {
-      const href = r.anilistId != null
-        ? `detail?live=${encodeURIComponent(r.anilistId)}`
-        : "browse";
+      const href = liveDetailHref(r);
       return `
         <a class="live-relation-card" href="${href}">
           <img src="${escapeHtml(r.cover || LIVE_POSTER_FALLBACK)}" alt="${escapeHtml(r.name || "")}" loading="lazy" decoding="async" ${livePosterAttrs()}>
@@ -7812,11 +7817,11 @@
 
   function applyDetailSeo({ name, synopsis, tagline, genres, anilistGenres, kind, format, episodes, cover, canonicalPath }) {
     const displayName = String(name || "Anime").trim() || "Anime";
-    document.title = `Watch ${displayName} English Sub/Dub Online — AniFlick`;
+    document.title = `${displayName} | AniFlick`;
 
     const desc =
       truncateSeoDescription(synopsis || tagline || "") ||
-      `Watch ${displayName} online in HD with English sub and dub on AniFlick.`;
+      `Explore ${displayName} and its episode information on AniFlick.`;
     let metaDesc = document.querySelector('meta[name="description"]');
     if (!metaDesc) {
       metaDesc = document.createElement("meta");
@@ -7965,7 +7970,7 @@
 
     // Hero backdrop + cover (local art primary).
     const backdrop = document.getElementById("detail-backdrop");
-    if (backdrop) backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
+    if (backdrop && backdrop.tagName !== "IMG") backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
     const cover = document.getElementById("detail-cover");
     if (cover) {
       cover.src = coverOf(t);
@@ -8312,13 +8317,15 @@
 
     // Day tabs setup (dates in browser local timezone)
     const dayTabs = document.querySelectorAll(".schedule-day-tab");
-    const weekMonday = new Date(nowLocal);
-    weekMonday.setDate(nowLocal.getDate() - ((nowLocal.getDay() + 6) % 7));
+    document.getElementById("schedule-range").textContent = "Recent airing dates (" + Intl.DateTimeFormat().resolvedOptions().timeZone + ")";
     dayTabs.forEach((tab, i) => {
-      const d = new Date(weekMonday);
-      d.setDate(weekMonday.getDate() + i);
+      const d = new Date(nowLocal);
+      d.setDate(d.getDate() - ((d.getDay() + 6 - i + 7) % 7));
       const dateEl = tab.querySelector(".tab-day-date");
-      if (dateEl) dateEl.textContent = String(d.getDate());
+      if (dateEl) {
+        dateEl.dateTime = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+        dateEl.textContent = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      }
     });
 
     const todayTab = document.querySelector(`.schedule-day-tab[data-day="${currentDayName}"]`) || dayTabs[0];
@@ -8358,6 +8365,8 @@
 
           const dt = new Date(Number(row.airingAt) * 1000);
           if (Number.isNaN(dt.getTime())) continue;
+          const ageDays = (Date.UTC(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate()) - Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate())) / 86400000;
+          if (ageDays < 0 || ageDays >= 7) continue;
           const dayKey = dayNames[dt.getDay()];
           const localParts = formatTimePartsForZone(dt, null);
           const jstTime = dt.toLocaleTimeString("en-US", {

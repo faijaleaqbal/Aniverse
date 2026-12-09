@@ -4,16 +4,16 @@
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Broadcast Schedule - AniFlick (Zoro UI × Aizen Motion)</title>
-  <meta name="description" content="Weekly release schedule in Japan Standard Time (JST) for anime simulcasts on AniFlick.">
+  <title>Anime Airing Schedule and Episode Times | AniFlick</title>
+  <meta name="description" content="Explore anime airings by day. Compare episode times in your local time zone and Japan Standard Time (JST).">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Broadcast Schedule - AniFlick (Zoro UI × Aizen Motion)">
-  <meta property="og:description" content="Weekly release schedule in Japan Standard Time (JST) for anime simulcasts on AniFlick.">
+  <meta property="og:title" content="Anime Airing Schedule and Episode Times | AniFlick">
+  <meta property="og:description" content="Explore anime airings by day. Compare episode times in your local time zone and Japan Standard Time (JST).">
   <meta property="og:url" content="https://aniflick.duckdns.org/schedule">
   <meta property="og:image" content="/images/aniflick-logo-og.png">
   <link rel="canonical" href="https://aniflick.duckdns.org/schedule">
   <link rel="preload" href="css/zoro-aizen.css?v=50" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=67" as="script">
+  <link rel="preload" href="js/zoro-aizen.js?v=68" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
   <link rel="stylesheet" href="css/zoro-aizen.css?v=50">
@@ -94,7 +94,7 @@
           Weekly <span class="accent">Broadcast Grid</span>
         </h1>
         <p class="schedule-hero-desc">
-          Every simulcast release scheduled hour by hour. Japanese audio (SUB) on every title, with English dub (DUB) only where a real dub stream is confirmed.
+          Browse reported airings by day. Episode times appear in your local time zone and Japan Standard Time (UTC+9).
         </p>
       </div>
 
@@ -112,35 +112,35 @@
       </div>
     </div>
 
-    <!-- 7-Day Day Selector Bar -->
+    <p id="schedule-range"><!-- date range --></p>
     <div class="schedule-day-nav" aria-label="Schedule Days">
       <button class="schedule-day-tab" data-day="monday" type="button">
         <span class="tab-day-name">Mon</span>
-        <span class="tab-day-date">16</span>
+        <time class="tab-day-date"></time>
       </button>
       <button class="schedule-day-tab" data-day="tuesday" type="button">
         <span class="tab-day-name">Tue</span>
-        <span class="tab-day-date">17</span>
+        <time class="tab-day-date"></time>
       </button>
       <button class="schedule-day-tab" data-day="wednesday" type="button">
         <span class="tab-day-name">Wed</span>
-        <span class="tab-day-date">18</span>
+        <time class="tab-day-date"></time>
       </button>
       <button class="schedule-day-tab" data-day="thursday" type="button">
         <span class="tab-day-name">Thu</span>
-        <span class="tab-day-date">19</span>
+        <time class="tab-day-date"></time>
       </button>
       <button class="schedule-day-tab" data-day="friday" type="button">
         <span class="tab-day-name">Fri</span>
-        <span class="tab-day-date">20</span>
+        <time class="tab-day-date"></time>
       </button>
       <button class="schedule-day-tab" data-day="saturday" type="button">
         <span class="tab-day-name">Sat</span>
-        <span class="tab-day-date">21</span>
+        <time class="tab-day-date"></time>
       </button>
       <button class="schedule-day-tab" data-day="sunday" type="button">
         <span class="tab-day-name">Sun</span>
-        <span class="tab-day-date">22</span>
+        <time class="tab-day-date"></time>
       </button>
     </div>
 
@@ -156,10 +156,10 @@
     <div class="schedule-sync-banner">
       <div class="schedule-sync-copy">
         <h3 class="surface-title">
-          Simulcast Sync Guarantee
+          About airing times
         </h3>
         <p class="schedule-sync-desc">
-          Episodes are streamed via high-speed CDNs within minutes of Japanese terrestrial television airing. Hit "Remind Me" on any title to pin it to Your Reminders above, with its weekly airing time — saved on this device.
+          The schedule shows reported airings over the last seven days. A player may add an episode later. Hit "Remind Me" on any title to pin it to Your Reminders above, with its weekly airing time — saved on this device.
         </p>
       </div>
       <a class="btn-zoro-secondary btn-schedule-explore" href="browse">
@@ -205,7 +205,7 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=67"></script>
-  <script src="/js/cookie-consent.js?v=1"></script>
+  <script src="js/zoro-aizen.js?v=68"></script>
+  <script src="/js/cookie-consent.js?v=2"></script>
 </body>
 </html>

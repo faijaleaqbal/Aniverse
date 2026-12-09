@@ -356,7 +356,7 @@ test("buildDetailSeo formats title, truncated description, canonical URL, and TV
     synopsis: "A boy swallows a cursed talisman and joins a secret school of jujutsu sorcerers.",
     cover: "/img/covers/kagerou-protocol.jpg",
   });
-  assert.equal(series.pageTitle, "Watch Jujutsu Kaisen English Sub/Dub Online — AniFlick");
+  assert.equal(series.pageTitle, "Jujutsu Kaisen | AniFlick");
   assert.equal(series.canonicalUrl, "https://aniflick.duckdns.org/anime/kagerou-protocol");
   assert.equal(series.jsonLd["@type"], "TVSeries");
   assert.equal(series.jsonLd.numberOfEpisodes, 24);

@@ -18,7 +18,7 @@ export const CATALOG = [
     anilistId: 113415,
     tagline: "A courier runs the last unmonitored line in a watched city.",
     synopsis:
-      "A courier runs the last unmonitored line in a watched city. The drop goes missing and the route closes behind her as ancient powers awaken.",
+      "Yuji Itadori enters a world of curses born from human suffering after swallowing a dangerous cursed object.",
   },
   {
     slug: "ronin-of-the-neon-ward",
@@ -35,7 +35,7 @@ export const CATALOG = [
     anilistId: 21,
     tagline: "A swordsman keeps the peace in a district that never sleeps.",
     synopsis:
-      "A masterless swordsman takes a job guarding a neon district where every favour is a debt and every debt is collected in the rain.",
+      "Monkey D. Luffy sails in search of the treasure left by the Pirate King, gathering a crew for the journey.",
   },
   {
     slug: "zero-gravity-club",
@@ -49,10 +49,10 @@ export const CATALOG = [
     tone: 3,
     studio: "Eight Bit / Orbit Eight",
     malId: 42938, // Fruits Basket: The Final Season
-    anilistId: 10087,
+    anilistId: 124194,
     tagline: "A high-school diving team that practices in an abandoned pool.",
     synopsis:
-      "A high-school diving team that practices in an abandoned pool chases one clean entry before the water is shut off for good.",
+      "Tohru searches for a way to break the curse binding the Soma family as the truth about their bonds emerges.",
   },
   {
     slug: "the-fox-who-counted-rain",
@@ -69,7 +69,7 @@ export const CATALOG = [
     anilistId: 101922,
     tagline: "A fox spirit keeps a ledger of every drop that falls on one village.",
     synopsis:
-      "A fox spirit keeps a ledger of every drop that falls on one village, until a dry summer makes the arithmetic impossible.",
+      "After a demon kills his family, Tanjiro sets out to find a cure for his surviving sister Nezuko.",
   },
   {
     slug: "ghost-line-9",
@@ -86,7 +86,7 @@ export const CATALOG = [
     anilistId: 16498,
     tagline: "The ninth platform announces trains that stopped running in 1998.",
     synopsis:
-      "The ninth platform announces trains that stopped running in 1998, and the night staff have learned not to answer.",
+      "Humanity shelters behind enormous walls until a Titan breach changes the lives of Eren and his friends.",
   },
   {
     slug: "iron-bloom",
@@ -103,7 +103,7 @@ export const CATALOG = [
     anilistId: 5114,
     tagline: "Pilots grow their machines from seed. The harvest is the war.",
     synopsis:
-      "Pilots grow their machines from seed in glasshouses the size of cities. The harvest is the war, and the war is late.",
+      "Edward and Alphonse Elric seek a way to restore their bodies after a forbidden attempt at human transmutation.",
   },
   {
     slug: "sakura-static",
@@ -120,7 +120,7 @@ export const CATALOG = [
     anilistId: 101921,
     tagline: "Two bedroom producers share a wall, a sample pack and a deadline.",
     synopsis:
-      "Two bedroom producers share a wall, a sample pack and a deadline. Everything they cannot say ends up in the mix.",
+      "Student council leaders Kaguya and Miyuki try to outwit each other into confessing their feelings first.",
   },
   {
     slug: "cobalt-season",
@@ -137,7 +137,7 @@ export const CATALOG = [
     anilistId: 154587,
     tagline: "An elven journey tracing the memories of a hero's party.",
     synopsis:
-      "An elven mage embarks on a quiet voyage across the northern plateau to trace the steps of the companions who taught her human time.",
+      "After the Demon King falls, the long-lived elf Frieren retraces her journey and learns what her companions meant to her.",
   },
   {
     slug: "moonlit-ramen",
@@ -154,7 +154,7 @@ export const CATALOG = [
     anilistId: 130003,
     tagline: "A six-seat counter, open only when the last train has gone.",
     synopsis:
-      "A shy guitarist finds courage playing midnight sessions at a six-seat counter after the last train has gone.",
+      "Shy guitarist Hitori Gotou hopes that playing in a band will help her connect with other people.",
   },
   {
     slug: "the-last-train-to-aomori",
@@ -171,7 +171,7 @@ export const CATALOG = [
     anilistId: 101291,
     tagline: "Two people miss the same train every winter.",
     synopsis:
-      "Two people miss the same train every winter as strange quantum anomalies alter the memories of the passengers.",
+      "Sakuta encounters Mai Sakurajima and investigates the strange events linked to puberty syndrome.",
   },
   {
     slug: "paper-cranes-at-dawn",
@@ -188,7 +188,7 @@ export const CATALOG = [
     anilistId: 20954,
     tagline: "A hospital orderly folds one crane for every patient who leaves.",
     synopsis:
-      "A heartwarming story of redemption, friendship, and signs that heal words left unspoken.",
+      "Years after bullying a deaf classmate, Shouya seeks out Shouko and tries to make amends.",
   },
   {
     slug: "sea-of-stars",
@@ -205,7 +205,7 @@ export const CATALOG = [
     anilistId: 20,
     tagline: "A cartographer maps a sea that rearranges itself every night.",
     synopsis:
-      "A ninja cartographer maps a sea that rearranges itself every night, and finds his own chakra signature on the first chart.",
+      "Naruto, a young ninja in the Hidden Leaf Village, seeks recognition while carrying the Nine-Tailed Fox within him.",
   },
   {
     slug: "the-quiet-ward",
@@ -222,7 +222,7 @@ export const CATALOG = [
     anilistId: 21234,
     tagline: "The night shift files the same report, in the same hand, every week.",
     synopsis:
-      "A struggling manga artist is sent back in time to prevent a series of tragedies from claiming his closest friends.",
+      "Satoru experiences sudden jumps back in time that give him a chance to prevent tragedies.",
   },
   {
     slug: "second-wind",
@@ -239,7 +239,7 @@ export const CATALOG = [
     anilistId: 151807,
     tagline: "The weakest hunter reawakens with a system that grants limitless power.",
     synopsis:
-      "After surviving a catastrophic double dungeon, Jinwoo awakens with a mysterious player system that only he can see.",
+      "After a deadly dungeon encounter, a hunter gains access to a mysterious system only he can see.",
   },
   {
     slug: "deep-frame",
@@ -256,7 +256,7 @@ export const CATALOG = [
     anilistId: 127230,
     tagline: "A young devil hunter fuses with his chainsaw canine.",
     synopsis:
-      "Denji was living a depressed life debt-ridden until he merged with Pochita and joined Public Safety Special Division 4.",
+      "Burdened by debt, Denji hunts devils with Pochita until a betrayal changes both their lives.",
   },
   {
     slug: "corner-store-hours",
@@ -273,7 +273,7 @@ export const CATALOG = [
     anilistId: 140960,
     tagline: "A spy, an assassin, and a telepath form a temporary family.",
     synopsis:
-      "Master spy Twilight must build a family for his mission, unaware that his wife is an assassin and his daughter reads minds.",
+      "A spy assembles a family for an undercover assignment, unaware that his new wife and daughter have secrets of their own.",
   },
   {
     slug: "encore-one-more",
@@ -293,7 +293,7 @@ export const CATALOG = [
     anilistId: 125367,
     tagline: "A touring band plays one last show in a hall scheduled for demolition.",
     synopsis:
-      "The student council duel reaches its climactic cultural festival confession under a moonlit sky.",
+      "As the school festival approaches, Kaguya and Miyuki continue their contest to make the other confess.",
   },
   {
     slug: "salt-and-cinder",
@@ -307,12 +307,15 @@ export const CATALOG = [
     tone: 3,
     studio: "Pierrot / Tide Atlas",
     malId: 48583, // Attack on Titan Final Season Part 2 - NOT Bleach TYBW (old comment was wrong; trust mal_id)
-    anilistId: 114446,
+    anilistId: 131681,
     tagline: "The Soul Society faces an extermination war against the Wandenreich.",
     synopsis:
-      "When the Quincy army emerges from the shadows, Ichigo Kurosaki enters the fray with newly forged dual blades.",
+      "Marley strikes back at Shiganshina while the Jaegerists hold power and the battle for Paradis intensifies.",
   },
 ];
+
+// Fribb/anime-lists anime-list-full.json, checked by MAL ID on 2026-12-09.
+export const VERIFIED_ANILIST_BY_MAL = new Map(CATALOG.map(t => [t.malId, t.anilistId]));
 
 /* Renamed slugs: old slug -> canonical slug. Old/bookmarked/shared links
    using a retired slug resolve to the same title instead of 404ing.
