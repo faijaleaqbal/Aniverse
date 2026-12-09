@@ -1,0 +1,153 @@
+/* Shared site shell: don't let auto-sized images and long navigation compete
+   with the search and account controls in one shrinking flex row. */
+.zoro-header .header-inner {
+  max-width: 1440px;
+  gap: clamp(.65rem, 1.3vw, 1.25rem);
+}
+.zoro-header .header-left {
+  flex: 0 0 auto;
+  min-width: max-content;
+  gap: .55rem;
+}
+.zoro-header .header-left .aniflick-logo-img {
+  width: 136px;
+  height: auto;
+  max-width: none;
+  aspect-ratio: 960 / 246;
+}
+.zoro-header .header-nav {
+  flex: 0 0 auto;
+  gap: clamp(.7rem, 1.25vw, 1.2rem);
+  overflow: visible;
+}
+/* Home, Browse, Genres and Schedule stay in the bar; the complete catalog
+   navigation is available in the adjacent menu at every width. */
+.zoro-header .header-nav > :nth-child(n + 5) { display: none; }
+.zoro-header .header-actions { flex: 0 0 auto; gap: .35rem; margin-inline-start: auto; }
+.zoro-header .search-wrapper { min-width: 10rem; max-width: 23rem; }
+.zoro-header .search-box { gap: .35rem; min-height: 44px; }
+.zoro-header .search-box input::placeholder { color: var(--text-sub); }
+.zoro-header .user-badge-btn { max-inline-size: 9rem; }
+.zoro-header .user-badge-btn > span:nth-child(2) {
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.zoro-header :is(a, button):focus-visible,
+.viewer-home-entry :is(a, button, input):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.mobile-nav-backdrop { visibility: hidden; }
+.mobile-nav-backdrop.is-open { visibility: visible; }
+body.drawer-open { overflow: hidden; }
+.mobile-nav-drawer { width: min(320px, 100vw); }
+
+@media (max-width: 1149px) {
+  .zoro-header .header-nav { display: none; }
+}
+@media (max-width: 900px) {
+  .zoro-header .header-inner { padding-inline: .75rem; gap: .35rem; }
+  .zoro-header .header-left { gap: .35rem; }
+  .zoro-header .header-left .aniflick-logo-img { width: 108px; }
+  .zoro-header .header-actions { gap: .25rem; }
+  .zoro-header :is(#btn-random-anime, #title-lang-toggle, #btn-replay-intro, #btn-theme-toggle) { display: none; }
+  .zoro-header .mobile-search-toggle { display: flex; }
+  .zoro-header .search-wrapper { display: none; min-width: 0; }
+  .zoro-header.mobile-search-open .search-wrapper {
+    display: block; position: absolute; top: 100%; inset-inline: 0;
+    width: 100%; max-width: none; padding: .65rem .75rem;
+    background: var(--bg-main); border-bottom: 1px solid var(--border-subtle);
+    z-index: 9999;
+  }
+  .zoro-header.mobile-search-open .search-dropdown {
+    inset-inline: .75rem; width: auto; top: calc(100% - 2px);
+  }
+}
+@media (max-width: 380px) {
+  .zoro-header .header-left .aniflick-logo-img { width: 96px; }
+  .zoro-header .user-badge-btn { width: 44px; min-height: 44px; padding: 0; justify-content: center; }
+  .zoro-header .user-badge-btn > :nth-child(n + 2) { display: none; }
+}
+
+/* Home: one compact search/discovery row rather than a full-width blank band. */
+.home-page .viewer-home-entry {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .65rem 1.5rem;
+  padding-block: .8rem;
+}
+.viewer-home-entry .viewer-home-search { flex: 1 1 22rem; min-width: 0; }
+.viewer-home-entry .viewer-search-controls { flex-wrap: nowrap; }
+.viewer-home-entry .viewer-search-controls input { min-width: 0; flex: 1 1 auto; }
+.viewer-home-entry .viewer-search-controls button { flex: 0 0 auto; }
+.viewer-home-entry .viewer-home-shortcuts { gap: .5rem; }
+.viewer-home-shortcuts a {
+  padding-inline: .8rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-main);
+  background: var(--bg-surface);
+  font-size: .875rem;
+}
+.viewer-home-shortcuts a:hover { border-color: var(--zoro-lime); }
+.viewer-home-entry .viewer-home-resume:not([hidden]) {
+  flex: 1 0 100%; display: flex; gap: .7rem; align-items: center; flex-wrap: wrap;
+}
+.home-page :is(#live-trending-section, #live-latest-episodes-section) { scroll-margin-top: 6rem; }
+
+/* Keep controls in their own row. Long titles can grow instead of hiding
+   the description or putting a carousel button over the Watch link. */
+.home-page .spotlight-hero { height: auto; min-height: 0; background: #0c0d12; }
+.home-page #spotlight-slider-container { display: block; height: auto; min-height: 0; }
+.home-page .spotlight-slide { position: absolute; inset: 0; height: 100%; min-height: 0; }
+.home-page .spotlight-slide.is-active { position: relative; height: auto; min-height: clamp(20rem, 32vw, 28rem); }
+.home-page .spotlight-content {
+  height: auto;
+  min-width: 0;
+  padding: clamp(1.7rem, 3.5vw, 3.5rem) 2rem 1.15rem;
+  color: #fff;
+}
+.home-page .spotlight-title { font-size: clamp(1.9rem, 3.35vw, 3.2rem); max-width: min(21ch, 100%); }
+.home-page .spotlight-title-link { color: #fff; }
+.home-page .spotlight-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.home-page .spotlight-backdrop { filter: brightness(.82) contrast(1.05); background-position: center 35%; }
+.home-page .spotlight-overlay {
+  background: linear-gradient(90deg, #0c0d12f7 0%, #0c0d12dd 43%, #0c0d1226 100%),
+              linear-gradient(0deg, #0c0d12 0%, transparent 54%);
+}
+.home-page .spotlight-nav-anchor { height: auto; padding: 0 2rem .9rem; }
+.home-page .spotlight-nav { position: static; justify-content: flex-end; }
+.home-page .spotlight-arrow { color: #fff; border-color: #ffffff42; }
+.home-page .spotlight-arrow:hover { color: #0c0d12; }
+
+@media (max-width: 600px) {
+  .home-page .spotlight-content { padding-inline: 1rem; }
+  .home-page .spotlight-nav-anchor { padding-inline: 1rem; }
+  .home-page .spotlight-title { font-size: clamp(1.65rem, 6.7vw, 2.1rem); }
+  .home-page .spotlight-overlay {
+    background: linear-gradient(90deg, #0c0d12ce, #0c0d124f),
+                linear-gradient(0deg, #0c0d12 0%, #0c0d1266 65%, #0c0d1222 100%);
+  }
+}
+
+/* Home already has a primary search box. Keep quick search one click away
+   in the sticky header without rendering a second input above it. */
+@media (min-width: 901px) {
+  .home-page .zoro-header .header-inner { position: relative; }
+  .home-page .zoro-header .mobile-search-toggle { display: flex; }
+  .home-page .zoro-header .search-wrapper { display: none; }
+  .home-page .zoro-header.mobile-search-open .search-wrapper {
+    display: block;
+    position: absolute;
+    top: calc(100% + 1rem);
+    right: 2rem;
+    width: min(28rem, calc(100% - 4rem));
+    max-width: none;
+    padding: .65rem;
+    background: var(--bg-main);
+    border: 1px solid var(--border-subtle);
+    border-radius: .75rem;
+  }
+}

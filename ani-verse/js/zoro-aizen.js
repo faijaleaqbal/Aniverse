@@ -1565,16 +1565,25 @@
 
     let backdrop = document.querySelector(".mobile-nav-backdrop");
     
-    const setDrawer = (open) => {
+    let drawerTrigger = null;
+    const setDrawer = (open, trigger = null) => {
       if (!backdrop) return;
       backdrop.classList.toggle("is-open", open);
       document.body.classList.toggle("drawer-open", open);
+      toggleBtns.forEach((button) => button.setAttribute("aria-expanded", String(open)));
+      if (open) {
+        drawerTrigger = trigger || document.activeElement;
+        backdrop.querySelector(".mobile-drawer-close")?.focus({ preventScroll: true });
+      } else {
+        drawerTrigger?.focus({ preventScroll: true });
+        drawerTrigger = null;
+      }
     };
     if (!backdrop) {
       backdrop = document.createElement("div");
       backdrop.className = "mobile-nav-backdrop";
       backdrop.innerHTML = `
-        <div class="mobile-nav-drawer">
+        <div class="mobile-nav-drawer" id="site-navigation-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu">
           <div class="mobile-drawer-header">
             <a class="zoro-brand" href="/home">
               <img class="aniflick-logo-img" src="/images/aniflick-logo.png" alt="AniFlick">
@@ -1648,7 +1657,20 @@
       
       document.addEventListener("keydown", (e) => {
         if (e.key === "Escape" && backdrop.classList.contains("is-open")) {
+          e.preventDefault();
           setDrawer(false);
+        }
+        if (e.key !== "Tab" || !backdrop.classList.contains("is-open")) return;
+        const drawer = backdrop.querySelector(".mobile-nav-drawer");
+        const controls = Array.from(drawer.querySelectorAll("a[href], button:not([disabled])"))
+          .filter((element) => element.getClientRects().length > 0);
+        if (!controls.length) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (!drawer.contains(document.activeElement) ||
+            (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
         }
       });
     }
@@ -1658,9 +1680,11 @@
     }
 
     toggleBtns.forEach((btn) => {
+      btn.setAttribute("aria-controls", "site-navigation-drawer");
+      btn.setAttribute("aria-expanded", "false");
       btn.addEventListener("click", () => {
         
-        setDrawer(!backdrop.classList.contains("is-open"));
+        setDrawer(!backdrop.classList.contains("is-open"), btn);
       });
     });
   }
@@ -2136,7 +2160,7 @@
         if (nextOpen) {
           setTimeout(() => input.focus(), 20);
         } else {
-          dropdown.classList.remove("is-open");
+          closeDropdown();
         }
       });
     }
@@ -2177,6 +2201,8 @@
     }
 
     function closeDropdown() {
+      ++searchToken;
+      clearTimeout(debounceTimer);
       dropdown.classList.remove("is-open");
       dropdown.innerHTML = "";
       activeIndex = -1;
@@ -2184,13 +2210,9 @@
 
     input.addEventListener("input", () => {
       const q = input.value.trim();
-      clearTimeout(debounceTimer);
-      activeIndex = -1;
+      closeDropdown();
 
-      if (!q) {
-        closeDropdown();
-        return;
-      }
+      if (!q) return;
 
       if (q.length < 2) {
         dropdown.innerHTML = `<div class="search-dropdown-msg">Type at least 2 characters</div>`;
@@ -2266,8 +2288,7 @@
     // Close dropdown on outside click
     document.addEventListener("click", (e) => {
       if (!input.contains(e.target) && !dropdown.contains(e.target)) {
-        dropdown.classList.remove("is-open");
-        activeIndex = -1;
+        closeDropdown();
         if (
           searchWrapper &&
           !searchWrapper.contains(e.target) &&
@@ -2281,8 +2302,7 @@
     function submitSearch() {
       const q = input.value.trim();
       if (!q) return;
-      dropdown.classList.remove("is-open");
-      activeIndex = -1;
+      closeDropdown();
       const isBrowsePage = window.location.pathname.endsWith("browse") || window.location.pathname.endsWith("/browse");
       if (isBrowsePage) {
         const url = new URL(window.location);
@@ -2292,7 +2312,7 @@
           window.__onSearchLiveFilter(q);
         }
       } else {
-        window.location.href = `browse?q=${encodeURIComponent(q)}`;
+        window.location.href = `/browse?q=${encodeURIComponent(q)}`;
       }
     }
 
