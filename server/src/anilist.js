@@ -89,7 +89,8 @@ export function clearAniListCache() {
 export const MEDIA_FIELDS = `
   id idMal isAdult
   title { romaji english native }
-  coverImage { large }
+  coverImage { large extraLarge }
+  bannerImage
   description(asHtml: false)
   episodes duration format status type
   startDate { year month day }
@@ -254,6 +255,13 @@ export function mediaView(media) {
      query carries idMal, so a real id always wins and this map can only fill
      the genuine gaps (see mal-overrides.js). */
   const malId = media.idMal != null ? Number(media.idMal) : malIdOverride(media.id);
+  /* Spotlight heroes are full-bleed, so they need AniList's wide banner, not
+     the portrait card cover (a 230px cover upscaled to 1900px is a blurry
+     mess). Fall back to the largest cover only when no banner exists. */
+  const cover = localCoverUrl((media.coverImage && media.coverImage.large) || null);
+  const banner = localCoverUrl(media.bannerImage) ||
+    localCoverUrl((media.coverImage && media.coverImage.extraLarge) || null) ||
+    cover;
   return {
     live: true,
     anilistId: media.id,
@@ -262,8 +270,8 @@ export function mediaView(media) {
     englishTitle: title.english || null,
     romajiTitle: title.romaji || null,
     nativeTitle: title.native || null,
-    cover: localCoverUrl((media.coverImage && media.coverImage.large) || null),
-    banner: localCoverUrl((media.coverImage && media.coverImage.large) || null),
+    cover,
+    banner,
     synopsis: cleanDescription(media.description),
     episodes: media.episodes != null ? Number(media.episodes) : null,
     runtimeMin: media.duration != null ? Number(media.duration) : null,
@@ -318,7 +326,6 @@ export const LIVE_DETAIL_FIELDS = `
     }
   }
   tags { name rank isMediaSpoiler }
-  bannerImage
 `;
 
 /* Map a detail response onto the site shape: everything mediaView exposes,
