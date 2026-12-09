@@ -3,6 +3,8 @@
   var mode = scriptEl && scriptEl.getAttribute("data-prefetch");
   var paths = mode === "auth" ? ["/api/auth/me"] : ["/api/auth/me", "/api/titles?limit=18"];
 
+  if (mode === "home") paths.unshift("/api/browse?sort=trending&perPage=8&page=1");
+
   window.__zoroPrefetch = window.__zoroPrefetch || {};
   paths.forEach(function (path) {
     var ctl = new AbortController();

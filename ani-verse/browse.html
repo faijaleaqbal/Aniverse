@@ -4,21 +4,21 @@
   <meta charset="UTF-8">
   <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Browse Anime - AniFlick (Zoro UI × Aizen Motion)</title>
-  <meta name="description" content="Browse full anime catalog with genre filters, ratings, and instant streaming on AniFlick.">
+  <title>Browse Anime by Genre, Format and Year | AniFlick</title>
+  <meta name="description" content="Search anime series and films. Narrow the catalogue by genre, format, status or release year, and sort the results.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Browse Anime - AniFlick (Zoro UI × Aizen Motion)">
-  <meta property="og:description" content="Browse full anime catalog with genre filters, ratings, and instant streaming on AniFlick.">
+  <meta property="og:title" content="Browse Anime by Genre, Format and Year | AniFlick">
+  <meta property="og:description" content="Search anime series and films. Narrow the catalogue by genre, format, status or release year, and sort the results.">
   <meta property="og:url" content="https://aniflick.duckdns.org/browse">
   <meta property="og:image" content="/images/aniflick-logo.png">
   <link rel="canonical" href="https://aniflick.duckdns.org/browse">
   <link rel="preload" href="css/zoro-aizen.css?v=48" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=67" as="script">
+  <link rel="preload" href="js/zoro-aizen.js?v=68" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
   <link rel="stylesheet" href="css/zoro-aizen.css?v=48">
   <link rel="stylesheet" href="/css/viewer-ux.css?v=2">
-  <link rel="stylesheet" href="/css/ui-layout.css?v=1">
+  <link rel="stylesheet" href="/css/ui-layout.css?v=2">
 </head>
 <body>
 
@@ -95,7 +95,7 @@
     <div class="browse-view-note" id="browse-view-note" hidden></div>
 
     <nav class="viewer-audio-nav" aria-label="Browse by audio">
-      <a class="genre-chip-zoro" data-audio-view="hindi-dubbed" href="/browse?view=hindi-dubbed">Hindi Dub</a>
+      <a class="genre-chip-zoro" data-audio-view="hindi-dubbed" href="/hindi-dubbed-anime">Hindi Dub</a>
       <a class="genre-chip-zoro" data-audio-view="dubbed" href="/browse?view=dubbed">English Dub</a>
       <a class="genre-chip-zoro" data-audio-view="all" href="/browse?view=all">Sub / All Anime</a>
     </nav>
@@ -193,7 +193,7 @@
     <div id="browse-results"></div>
     <div class="related-search-bar" id="related-search-bar" hidden></div>
     <div class="cards-grid-zoro" id="zoro-main-grid">
-      <!-- Dynamic content -->
+      <!-- catalogue cards -->
     </div>
 
     <!-- Pagination -->
@@ -237,8 +237,8 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=67"></script>
-  <script src="/js/cookie-consent.js?v=1"></script>
+  <script src="js/zoro-aizen.js?v=68"></script>
+  <script src="/js/cookie-consent.js?v=2"></script>
   <script src="/js/viewer-ux.js?v=1" defer></script>
 </body>
 </html>

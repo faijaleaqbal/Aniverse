@@ -182,6 +182,10 @@
       isMobile = false;
     }
 
+    els.link.style.display = isMobile ? "inline-flex" : "";
+    els.link.style.alignItems = "center";
+    els.link.style.minHeight = isMobile ? "44px" : "";
+    els.link.style.paddingInline = isMobile ? "6px" : "";
     if (isMobile) {
       els.inner.style.flexDirection = "column";
       els.inner.style.alignItems = "stretch";

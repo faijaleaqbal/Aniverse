@@ -112,6 +112,8 @@ body.drawer-open { overflow: hidden; }
 .home-page .spotlight-title { font-size: clamp(1.9rem, 3.35vw, 3.2rem); max-width: min(21ch, 100%); }
 .home-page .spotlight-title-link { color: #fff; }
 .home-page .spotlight-desc { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.zoro-card a > .zoro-card-poster { display: block; }
+.home-page img.spotlight-backdrop { object-fit: cover; object-position: center 35%; }
 .home-page .spotlight-backdrop { filter: brightness(.82) contrast(1.05); background-position: center 35%; }
 .home-page .spotlight-overlay {
   background: linear-gradient(90deg, #0c0d12f7 0%, #0c0d12dd 43%, #0c0d1226 100%),
