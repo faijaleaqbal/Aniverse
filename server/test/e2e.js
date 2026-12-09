@@ -2411,6 +2411,38 @@ async function runTests() {
     });
 
     // 56. Guest comment rate limit: 1 per IP per 30s; another IP is unaffected.
+    await test("Library: last resumable episode per title, completed history retained, and status edits preserve privacy", async () => {
+      const reg = await postJson("/api/auth/register", {
+        email: "library-regression@example.com", password: "test-password123", name: "Library Reader",
+      }, "198.51.100.185");
+      assert.equal(reg.status, 201);
+      const Cookie = reg.headers.get("set-cookie").split(";")[0];
+      const slug = "ronin-of-the-neon-ward";
+      const post = (path, body) => fetch(baseUrl + path, {
+        method: "POST", headers: { Cookie, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const get = async (path) => (await fetch(baseUrl + path, { headers: { Cookie } })).json();
+      const progress = (episode, positionSec) =>
+        post("/api/progress", { slug, episode, positionSec, durationSec: 1440 });
+      assert.equal((await progress(1, 90)).status, 200);
+      assert.equal((await progress(2, 100)).status, 200);
+      assert.deepEqual((await get("/api/progress/continue")).items.map((i) => i.episodeNum), [2]);
+      assert.equal((await get("/api/auth/me")).stats.continueCount, 1);
+      assert.equal((await progress(2, 1320)).status, 200);
+      assert.deepEqual((await get("/api/progress/continue")).items, []);
+      assert.equal((await get("/api/auth/me")).stats.continueCount, 0);
+      assert.ok((await get("/api/history")).history.some((h) => h.episode_num === 2 && h.completed));
+      const path = `/api/watchlist/${slug}`;
+      assert.equal((await post(path, { status: "watching", isPublic: false })).status, 200);
+      const changed = await (await post(path, { status: "completed" })).json();
+      assert.equal(changed.entry.isPublic, false);
+      const saved = (await get("/api/watchlist?status=completed")).items;
+      assert.equal(saved[0].slug, slug);
+      assert.equal(saved[0].isPublic, false);
+      assert.equal(typeof saved[0].dubCount, "number");
+    });
+
     await test("Phase 3b: guest comment rate limit (1 / 30s / IP)", async () => {
       const ip = "203.0.113.40";
       const first = await postJson("/api/comments/kagerou-protocol/7", { name: "Rate", content: "first" }, ip);
@@ -4125,10 +4157,11 @@ async function runTests() {
       }
     });
 
-    await test("Speed: homepage intro is skippable, capped, and persisted in localStorage", async () => {
+    await test("Speed: cinematic intro is opt-in, skippable, and capped", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
       const css = readFileSync(fileURLToPath(new URL("../../ani-verse/css/zoro-aizen.css", import.meta.url)), "utf8");
-      assert.ok(js.includes('localStorage.getItem("aizen_intro_seen")'), "intro checks localStorage for repeat visits");
+      assert.ok(!/\binitAizenIntro\(\)/.test(js), "intro is not invoked automatically");
+      assert.ok(js.includes('matchMedia?.("(prefers-reduced-motion: reduce)")'), "intro honors reduced motion");
       assert.ok(js.includes('overlay.addEventListener("pointerdown", finish'), "intro skips immediately on tap/pointerdown");
       assert.ok(js.includes("maxCapTimer = setTimeout(finish, 900)"), "intro duration is hard-capped at 0.9s");
       assert.ok(css.includes(".aizen-intro-overlay.is-exiting {\n  pointer-events: none;"), "exiting overlay stops blocking clicks immediately");
@@ -5626,8 +5659,8 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(detailHtml), "detail.html has no emojis");
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
-      assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44|45)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62|63|64|65)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.css\?v=(?:39|4[0-9]|[5-9]\d|\d{3,})\b/.test(watchHtml), "watch.html bumped CSS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:5[3-9]|[6-9]\d|\d{3,})\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5927,8 +5960,8 @@ async function runTests() {
         assert.ok(css.includes(`.avatar-tone-${t}`), `zoro-aizen.css defines .avatar-tone-${t}`);
       }
       assert.ok(css.includes(".settings-section-card") && css.includes(".avatar-picker-grid"), "zoro-aizen.css styles settings and avatar picker");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44|45)\b/.test(profileHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62|63)\b/.test(profileHtml), "profile.html bumped asset versions");
-      assert.ok(/zoro-aizen\.css\?v=(?:40|41|42|43|44|45)\b/.test(settingsHtml) && /zoro-aizen\.js\?v=(?:54|55|56|57|58|59|60|61|62|63)\b/.test(settingsHtml), "settings.html uses bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=\d+/.test(profileHtml) && /zoro-aizen\.js\?v=\d+/.test(profileHtml), "profile.html bumped asset versions");
+      assert.ok(/zoro-aizen\.css\?v=\d+/.test(settingsHtml) && /zoro-aizen\.js\?v=\d+/.test(settingsHtml), "settings.html uses bumped asset versions");
     });
 
     // Batch D (Item 4): Homepage rails + AniList sort/field support
@@ -6019,7 +6052,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62|63|64|65)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:5[5-9]|[6-9]\d|\d{3,})\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6192,6 +6225,10 @@ async function runTests() {
       assert.ok(css.includes(".news-card") && css.includes(".request-modal-card"), "zoro-aizen.css defines news and request modal styles");
       assert.ok(css.includes("#171A23") && css.includes("#CADF51"), "zoro-aizen.css uses AniFlick card and lime tokens");
 
+      const homeHtml = readFileSync(`${pagesDir}/home.html`, "utf8");
+      const cssRef = homeHtml.match(/zoro-aizen\.css\?v=\d+/)?.[0];
+      const jsRef = homeHtml.match(/zoro-aizen\.js\?v=\d+/)?.[0];
+      assert.ok(cssRef && jsRef, "Home references versioned shared assets");
       for (const file of [
         "home.html", "detail.html", "browse.html", "watch.html", "schedule.html",
         "genres.html", "az-list.html", "profile.html", "settings.html",
@@ -6199,15 +6236,12 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:63|64|65)\b/.test(html), `${file} uses a current zoro-aizen.js version`);
-        assert.ok(!html.includes("zoro-aizen.js?v=62"), `${file} has no stale zoro-aizen.js?v=62`);
-        assert.ok(html.includes("zoro-aizen.css?v=45"), `${file} bumped zoro-aizen.css to v=45`);
-        assert.ok(!html.includes("zoro-aizen.css?v=44"), `${file} has no stale zoro-aizen.css?v=44`);
+        assert.deepEqual(new Set(html.match(/zoro-aizen\.js\?v=\d+/g)), new Set([jsRef]), `${file} shares the current JS cache key`);
+        assert.deepEqual(new Set(html.match(/zoro-aizen\.css\?v=\d+/g)), new Set([cssRef]), `${file} shares the current CSS cache key`);
       }
       for (const cssOnlyFile of ["404.html", "reset-password.html"]) {
         const html = readFileSync(`${pagesDir}/${cssOnlyFile}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.css?v=45"), `${cssOnlyFile} bumped zoro-aizen.css to v=45`);
-        assert.ok(!html.includes("zoro-aizen.css?v=44"), `${cssOnlyFile} has no stale zoro-aizen.css?v=44`);
+        assert.deepEqual(new Set(html.match(/zoro-aizen\.css\?v=\d+/g)), new Set([cssRef]), `${cssOnlyFile} shares the current CSS cache key`);
       }
     });
 
@@ -6483,7 +6517,7 @@ async function runTests() {
           "mobile-drawer-account",
           "visibleUserEmail",
           "rootAssetSrc",
-          "wlFilterToken",
+          "loadLibraryPanel",
           "initProfilePage",
           "initSettingsPage",
           "updateHeaderUser",
@@ -6551,6 +6585,8 @@ async function runTests() {
                 return [];
               },
               appendChild: (c) => { el.children.push(c); c.parentElement = el; return c; },
+              append: (...cs) => { cs.forEach((c) => el.appendChild(c)); },
+              replaceChildren: (...cs) => { el.children = cs; },
               remove: () => {},
               closest: () => null,
               contains: () => false,
@@ -6672,15 +6708,19 @@ async function runTests() {
           assert.equal(profSim.byId.get("profile-loading").hidden, true, "initProfilePage hides #profile-loading");
           assert.equal(profSim.byId.get("watchlist").hidden, false, "hash #watchlist opens watchlist panel");
           assert.equal(profSim.byId.get("profile-panel-profile").hidden, true, "hash #watchlist hides profile panel");
-          assert.ok(profSim.byId.get("profile-continue-grid").innerHTML.includes("One Piece"), "continue grid renders title");
-          assert.ok(profSim.byId.get("profile-history-list").innerHTML.includes("One Piece"), "history list renders title");
+          assert.equal(profSim.byId.get("profile-continue-grid").innerHTML, "", "hidden Continue panel is not preloaded");
+          assert.equal(profSim.byId.get("profile-history-list").innerHTML, "", "hidden History panel is not preloaded");
 
           profSim.byId.get("profile-tab-continue").dispatchEvent({ type: "click" });
           assert.equal(profSim.byId.get("profile-panel-continue").hidden, false, "clicking Continue tab opens continue panel");
           assert.equal(profSim.byId.get("watchlist").hidden, true, "clicking Continue tab hides watchlist panel");
+          await new Promise((resolve) => setImmediate(resolve));
+          assert.ok(profSim.byId.get("profile-continue-grid").innerHTML.includes("One Piece"), "Continue renders on demand");
 
           profSim.byId.get("profile-tab-history").dispatchEvent({ type: "click" });
           assert.equal(profSim.byId.get("profile-panel-history").hidden, false, "clicking History tab opens history panel");
+          await new Promise((resolve) => setImmediate(resolve));
+          assert.ok(profSim.byId.get("profile-history-list").innerHTML.includes("One Piece"), "History renders on demand");
 
           profSim.byId.get("profile-cp-toggle").dispatchEvent({ type: "click" });
           assert.equal(profSim.byId.get("profile-password-block").hidden, false, "clicking Change password opens password block");

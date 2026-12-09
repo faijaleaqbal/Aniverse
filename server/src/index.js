@@ -684,6 +684,23 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
   }
 });
 
+// Rank before filtering so a finished newer episode never revives older progress.
+const resumableProgressCte = `
+  WITH ranked AS (
+    SELECT p.*, ROW_NUMBER() OVER (
+      PARTITION BY title_slug ORDER BY updated_at DESC, episode_num DESC
+    ) AS resume_rank
+    FROM watch_progress p WHERE user_id = ?
+  ), resumable AS (
+    SELECT * FROM ranked
+    WHERE resume_rank = 1
+      AND position_sec >= 5
+      AND position_sec < (CASE WHEN duration_sec > 0 THEN duration_sec ELSE 1440 END) - 20
+      AND position_sec < (CASE WHEN duration_sec > 0 THEN duration_sec ELSE 1440 END) * 0.90
+  )
+`;
+const countResumable = db.prepare(`${resumableProgressCte} SELECT COUNT(*) AS count FROM resumable`);
+
 app.get("/api/auth/me", (req, res) => {
   if (!req.user) {
     return res.json({ ok: true, user: null });
@@ -693,9 +710,7 @@ app.get("/api/auth/me", (req, res) => {
     .prepare("SELECT COUNT(*) as count FROM watchlist WHERE user_id = ?")
     .get(req.user.id).count;
 
-  const continueCount = db
-    .prepare("SELECT COUNT(*) as count FROM watch_progress WHERE user_id = ?")
-    .get(req.user.id).count;
+  const continueCount = countResumable.get(req.user.id).count;
 
   res.json({
     ok: true,
@@ -1725,30 +1740,20 @@ app.get("/api/watchlist", requireAuth, (req, res) => {
     }
   }
 
-  const rows = statusFilter
-    ? db
-        .prepare(`
-          SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public
-          FROM watchlist w
-          JOIN titles t ON w.title_slug = t.slug
-          WHERE w.user_id = ? AND w.status = ?
-          ORDER BY w.added_at DESC
-        `)
-        .all(req.user.id, statusFilter)
-    : db
-        .prepare(`
-          SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public
-          FROM watchlist w
-          JOIN titles t ON w.title_slug = t.slug
-          WHERE w.user_id = ?
-          ORDER BY w.added_at DESC
-        `)
-        .all(req.user.id);
+  const rows = db.prepare(`
+    SELECT t.*, w.added_at, w.status AS wl_status, w.is_public AS wl_is_public,
+      (SELECT COUNT(*) FROM dub_checks d WHERE d.title_slug = t.slug AND d.available = 1) AS wl_dub_count
+    FROM watchlist w
+    JOIN titles t ON w.title_slug = t.slug
+    WHERE w.user_id = ? ${statusFilter ? "AND w.status = ?" : ""}
+    ORDER BY w.added_at DESC, w.title_slug ASC
+  `).all(req.user.id, ...(statusFilter ? [statusFilter] : []));
 
   res.json({
     ok: true,
-    items: rows.map((r) => withDubCount({
+    items: rows.map((r) => ({
       ...titleView(r),
+      dubCount: r.wl_dub_count,
       addedAt: r.added_at,
       status: r.wl_status || "watching",
       isPublic: Boolean(r.wl_is_public ?? 1),
@@ -1809,15 +1814,14 @@ app.get("/api/progress/continue", (req, res) => {
   }
 
   const rows = db
-    .prepare(`
+    .prepare(`${resumableProgressCte}
       SELECT p.title_slug, p.episode_num, p.position_sec, p.duration_sec, p.updated_at,
              t.name as title_name, t.romaji_title, t.native_title, t.kind, t.tone, t.episodes, t.mal_id, t.anilist_id, e.title as episode_title,
              t.cover_local, t.cover_remote, t.banner_local, t.banner_remote
-      FROM watch_progress p
+      FROM resumable p
       JOIN titles t ON p.title_slug = t.slug
       LEFT JOIN episodes e ON p.title_slug = e.title_slug AND p.episode_num = e.ep_num
-      WHERE p.user_id = ?
-      ORDER BY p.updated_at DESC
+      ORDER BY p.updated_at DESC, p.title_slug ASC
       LIMIT ?
     `)
     .all(req.user.id, CONTINUE_LIMIT);

@@ -1406,19 +1406,9 @@
   }
 
   function initAizenIntro(force = false) {
-    if (!force && window.matchMedia && window.matchMedia("(max-width: 820px)").matches) {
+    if (!force || window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
       return;
     }
-    try {
-      if (!force && (localStorage.getItem("aizen_intro_seen") || sessionStorage.getItem("aizen_intro_seen"))) {
-        return;
-      }
-      localStorage.setItem("aizen_intro_seen", "true");
-      sessionStorage.setItem("aizen_intro_seen", "true");
-    } catch (e) {
-      // ignore storage access errors
-    }
-
     const overlay = document.createElement("div");
     overlay.className = "aizen-intro-overlay";
     overlay.innerHTML = `
@@ -2367,16 +2357,43 @@
     function goToSlide(n) {
       const slides = sliderContainer.querySelectorAll(".spotlight-slide");
       if (!slides.length) return;
-      slides.forEach((s) => s.classList.remove("is-active"));
       currentSlide = ((n % slides.length) + slides.length) % slides.length;
-      slides[currentSlide].classList.add("is-active");
+      slides.forEach((slide, index) => {
+        slide.classList.toggle("is-active", index === currentSlide);
+        slide.inert = index !== currentSlide;
+      });
       applyBackdrop(slides[currentSlide]);
     }
 
+    const carousel = sliderContainer.closest(".spotlight-hero") || sliderContainer;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const playToggle = document.getElementById("spotlight-rotation");
+    let wantsRotation = !reduceMotion?.matches;
     function startAutoRotate() {
-      if (autoInterval) clearInterval(autoInterval);
+      clearInterval(autoInterval);
+      if (!wantsRotation || document.hidden || carousel.matches(":hover") ||
+          carousel.contains(document.activeElement) || sliderContainer.children.length < 2) return;
       autoInterval = setInterval(() => goToSlide(currentSlide + 1), 6000);
     }
+    function syncRotationButton() {
+      if (playToggle) playToggle.textContent = wantsRotation ? "Pause slides" : "Play slides";
+      startAutoRotate();
+    }
+    playToggle?.addEventListener("click", () => {
+      wantsRotation = !wantsRotation;
+      syncRotationButton();
+    });
+    reduceMotion?.addEventListener?.("change", (event) => {
+      if (event.matches) {
+        wantsRotation = false;
+        syncRotationButton();
+      }
+    });
+    document.addEventListener("visibilitychange", startAutoRotate);
+    carousel.addEventListener("mouseenter", startAutoRotate);
+    carousel.addEventListener("mouseleave", startAutoRotate);
+    carousel.addEventListener("focusin", startAutoRotate);
+    carousel.addEventListener("focusout", () => setTimeout(startAutoRotate, 0));
     function manualGoTo(n) {
       goToSlide(n);
       startAutoRotate();
@@ -2399,12 +2416,6 @@
     const nextBtn = document.getElementById("spotlight-next");
     if (prevBtn) prevBtn.addEventListener("click", () => onArrow(-1));
     if (nextBtn) nextBtn.addEventListener("click", () => onArrow(1));
-    sliderContainer.addEventListener("mouseenter", () => {
-      if (autoInterval) clearInterval(autoInterval);
-      autoInterval = null;
-    });
-    sliderContainer.addEventListener("mouseleave", startAutoRotate);
-
     let titles = [];
     const liveRes = await api("/api/browse?sort=trending&perPage=8&page=1");
     if (liveRes.ok && liveRes.data && Array.isArray(liveRes.data.results) && liveRes.data.results.length > 0) {
@@ -2473,8 +2484,9 @@
 
     currentSlide = 0;
     rendered = true;
-    applyBackdrop(sliderContainer.querySelector(".spotlight-slide"));
-    startAutoRotate();
+    goToSlide(0);
+    if (playToggle) playToggle.hidden = titles.length < 2;
+    syncRotationButton();
     
     if (pendingDirs.length) drainTimer = setTimeout(drainPending, 150);
   }
@@ -2482,7 +2494,7 @@
   let continueRailRequest = 0;
   function viewerCanResume(position, duration) {
     const d = Number(duration) > 0 ? Number(duration) : 1440;
-    return Number(position) >= 5 && Number(position) < d - 20 && Number(position) / d <= 0.95;
+    return Number(position) >= 5 && Number(position) < d - 20 && Number(position) / d < 0.90;
   }
 
   function viewerResumeEpisode(key, remote, maxEpisodes) {
@@ -4087,7 +4099,7 @@
 
     const params = new URLSearchParams(window.location.search);
     const state = {
-      letter: normalizeAzLetterParam(params.get("letter")),
+      letter: normalizeAzLetterParam(params.get("letter")) || "all",
       page: (() => {
         const p = Number(params.get("page"));
         return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1;
@@ -4204,10 +4216,20 @@
       }
     }
 
-    async function renderLibraryFallback() {
+    async function renderLibraryFallback(token, letter) {
+      const res = await fetchTitles(18);
+      if (token !== loadToken) return;
       renderLiveNotice(LIVE_LIBRARY_MESSAGE, "library");
-      const res = await api("/api/titles?limit=18");
-      const titles = (res.ok && res.data && Array.isArray(res.data.titles)) ? res.data.titles : [];
+      const allTitles = (res.ok && res.data && Array.isArray(res.data.titles)) ? res.data.titles : [];
+      const sortName = (title) => String(title.romajiTitle || title.name || "").trim();
+      const titles = allTitles.filter((title) => {
+        const name = sortName(title);
+        return letter === "all" || (letter === "0-9" ? /^\d/.test(name) : name.toUpperCase().startsWith(letter));
+      }).sort((left, right) => sortName(left).localeCompare(sortName(right)));
+      if (allTitles.length && !titles.length) {
+        renderEmpty();
+        return;
+      }
       if (!titles.length) {
         grid.innerHTML = `<div class="zoro-empty-state"><h3 class="zoro-empty-state-title">Nothing to show</h3><p class="zoro-empty-state-msg">The catalog could not be reached right now. Please try again in a moment.</p></div>`;
         return;
@@ -4255,8 +4277,7 @@
       if (token !== loadToken) return;
 
       if (!res.ok) {
-        await renderLibraryFallback();
-        updateHeading(null);
+        await renderLibraryFallback(token, state.letter);
         return;
       }
 
@@ -4264,8 +4285,6 @@
       const data = res.data || {};
       const pageInfo = data.pageInfo || {};
       const results = Array.isArray(data.results) ? data.results : [];
-      renderRelatedSearchBar([]);
-
       if (!results.length) {
         renderEmpty();
         updateHeading(pageInfo);
@@ -8675,7 +8694,7 @@
       const el = document.getElementById(`profile-tab-count-${tabKey}`);
       if (!el) return;
       const n = Number(count);
-      el.textContent = Number.isFinite(n) && n >= 0 ? `(${n})` : "";
+      el.textContent = count != null && Number.isFinite(n) && n >= 0 ? `(${n})` : "";
     }
 
     if (stats.continueCount != null) setTabCount("continue", stats.continueCount);
@@ -8695,17 +8714,20 @@
       return "profile";
     }
 
+    let loadLibraryPanel = () => {};
     function activateTab(tabKey, { updateHash = false } = {}) {
       const activeKey = panelsByTab[tabKey] ? tabKey : "profile";
       tabButtons.forEach((btn) => {
         const isMatch = btn.dataset.tab === activeKey;
         btn.classList.toggle("is-active", isMatch);
         btn.setAttribute("aria-selected", isMatch ? "true" : "false");
+        btn.tabIndex = isMatch ? 0 : -1;
       });
       Object.entries(panelsByTab).forEach(([key, panel]) => {
         if (!panel) return;
         panel.hidden = key !== activeKey;
       });
+      loadLibraryPanel(activeKey);
       if (updateHash && window.history && typeof window.history.replaceState === "function") {
         const nextHash = activeKey === "profile" ? "#profile" : `#${activeKey}`;
         if (window.location.hash !== nextHash) {
@@ -8717,6 +8739,22 @@
     tabButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         activateTab(btn.dataset.tab, { updateHash: true });
+      });
+    });
+
+    tabButtons.forEach((btn, index) => {
+      btn.addEventListener("keydown", (event) => {
+        const positions = {
+          ArrowRight: (index + 1) % tabButtons.length,
+          ArrowLeft: (index + tabButtons.length - 1) % tabButtons.length,
+          Home: 0,
+          End: tabButtons.length - 1,
+        };
+        if (!Object.hasOwn(positions, event.key)) return;
+        event.preventDefault();
+        const target = tabButtons[positions[event.key]];
+        activateTab(target.dataset.tab, { updateHash: true });
+        target.focus();
       });
     });
 
@@ -8819,119 +8857,161 @@
       });
     }
 
-    const [continueRes, watchlistRes, historyRes] = await Promise.all([
-      api("/api/progress/continue"),
-      api("/api/watchlist"),
-      api("/api/history"),
-    ]);
+    const requests = {
+      continue: ["/api/progress/continue", renderContinue],
+      watchlist: ["/api/watchlist", renderWatchlist],
+      history: ["/api/history", renderHistory],
+    };
+    const loaded = new Set();
+    const loading = new Set();
+    function showLibraryMessage(key, message, action) {
+      const empty = document.getElementById(`profile-${key}-empty`);
+      if (!empty) return;
+      const text = document.createElement("span");
+      text.textContent = message;
+      empty.replaceChildren(text);
+      if (action) empty.append(action);
+      empty.hidden = false;
+    }
+    function browseLibraryLink() {
+      const link = document.createElement("a");
+      link.href = "/browse";
+      link.textContent = "Browse anime";
+      return link;
+    }
+    loadLibraryPanel = async (key, retry = false) => {
+      if (!Object.hasOwn(requests, key) || loaded.has(key) || loading.has(key)) return;
+      const panel = panelsByTab[key];
+      loading.add(key);
+      panel.setAttribute("aria-busy", "true");
+      showLibraryMessage(key, "Loading…");
+      if (retry) panel.focus({ preventScroll: true });
+      try {
+        const [url, render] = requests[key];
+        const result = await api(url);
+        const rows = result.data?.[key === "history" ? "history" : "items"];
+        if (!result.ok || !Array.isArray(rows)) throw new Error("Library unavailable");
+        render(rows);
+        loaded.add(key);
+      } catch {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = "Try again";
+        button.addEventListener("click", () => loadLibraryPanel(key, true));
+        showLibraryMessage(key, "Could not load this section.", button);
+      } finally {
+        loading.delete(key);
+        panel.removeAttribute("aria-busy");
+      }
+    };
 
-    const continueGrid = document.getElementById("profile-continue-grid");
-    const continueEmpty = document.getElementById("profile-continue-empty");
-    const continueItems =
-      continueRes.ok && continueRes.data && Array.isArray(continueRes.data.items)
-        ? continueRes.data.items
-        : [];
-    setTabCount("continue", continueItems.length);
-    if (continueGrid) {
-      if (!continueRes.ok) {
-        continueGrid.innerHTML = "";
-        if (continueEmpty) {
-          continueEmpty.textContent = "Could not load continue watching right now.";
-          continueEmpty.hidden = false;
-        }
-      } else if (continueItems.length === 0) {
-        continueGrid.innerHTML = "";
-        if (continueEmpty) {
-          continueEmpty.textContent = "No in-progress episodes yet. Start watching any anime to resume here.";
-          continueEmpty.hidden = false;
-        }
-      } else {
-        if (continueEmpty) continueEmpty.hidden = true;
-        continueGrid.innerHTML = continueItems
-          .map((item) => {
-            const epNum = item.episodeNum || 1;
-            const href = `/${watchHref(item.slug, epNum)}`;
-            const titleObj = {
-              name: item.titleName || item.slug,
-              romajiTitle: item.romajiTitle,
-              nativeTitle: item.nativeTitle,
-            };
-            const displayName = displayTitleName(titleObj);
-            const safeName = escapeHtml(displayName);
-            const poster = escapeHtml(rootAssetSrc(coverOf(item)));
-            const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
-            const timeLabel = item.durationSec > 0
-              ? `${formatProfileSec(item.positionSec)} / ${formatProfileSec(item.durationSec)}`
-              : formatProfileSec(item.positionSec);
-            const subHtml = subBadge(item);
-            const dubHtml = dubBadge(item);
-            const badgesBlock = (subHtml || dubHtml)
-              ? `<div class="zoro-poster-badges"><div class="badges-left">${subHtml}${dubHtml}</div></div>`
-              : "";
-            return `
-              <div class="zoro-card" data-slug="${escapeHtml(item.slug)}">
-                <a class="zoro-card-poster" href="${href}">
-                  <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" data-fallback-src="/img/banner.jpg">
-                  <div class="zoro-play-overlay">
-                    <div class="zoro-play-circle">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+    function renderContinue(continueItems) {
+      const continueGrid = document.getElementById("profile-continue-grid");
+      const continueEmpty = document.getElementById("profile-continue-empty");
+      if (stats.continueCount == null) setTabCount("continue", continueItems.length);
+      if (continueGrid) {
+        if (!continueItems.length) {
+          showLibraryMessage("continue", "No in-progress episodes yet.", browseLibraryLink());
+        } else {
+          if (continueEmpty) continueEmpty.hidden = true;
+          continueGrid.innerHTML = continueItems
+            .map((item) => {
+              const epNum = item.episodeNum || 1;
+              const href = `/${watchHref(item.slug, epNum)}`;
+              const titleObj = {
+                name: item.titleName || item.slug,
+                romajiTitle: item.romajiTitle,
+                nativeTitle: item.nativeTitle,
+              };
+              const displayName = displayTitleName(titleObj);
+              const safeName = escapeHtml(displayName);
+              const poster = escapeHtml(rootAssetSrc(coverOf(item)));
+              const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
+              const timeLabel = item.durationSec > 0
+                ? `${formatProfileSec(item.positionSec)} / ${formatProfileSec(item.durationSec)}`
+                : formatProfileSec(item.positionSec);
+              const subHtml = subBadge(item);
+              const dubHtml = dubBadge(item);
+              const badgesBlock = (subHtml || dubHtml)
+                ? `<div class="zoro-poster-badges"><div class="badges-left">${subHtml}${dubHtml}</div></div>`
+                : "";
+              return `
+                <div class="zoro-card" data-slug="${escapeHtml(item.slug)}">
+                  <a class="zoro-card-poster" href="${href}">
+                    <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" data-fallback-src="/img/banner.jpg">
+                    <div class="zoro-play-overlay">
+                      <div class="zoro-play-circle">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+                      </div>
                     </div>
-                  </div>
-                  ${badgesBlock}
-                </a>
-                <div class="zoro-card-info">
-                  <a class="zoro-card-title" href="${href}" title="${safeName}" ${titleDataAttrs(titleObj)}>${safeName}</a>
-                  <div class="zoro-card-submeta continue-card-submeta">
-                    <span>EP ${escapeHtml(String(epNum))}</span>
-                    <span class="continue-time-label">${escapeHtml(timeLabel)}</span>
-                  </div>
-                  <div class="continue-progress-row">
-                    <div class="progress-track-zoro continue-progress-track" title="${escapeHtml(timeLabel)} (${pct}%)">
-                      <div class="progress-fill-zoro" data-progress="${pct}"></div>
+                    ${badgesBlock}
+                  </a>
+                  <div class="zoro-card-info">
+                    <a class="zoro-card-title" href="${href}" title="${safeName}" ${titleDataAttrs(titleObj)}>${safeName}</a>
+                    <div class="zoro-card-submeta continue-card-submeta">
+                      <span>EP ${escapeHtml(String(epNum))}</span>
+                      <span class="continue-time-label">${escapeHtml(timeLabel)}</span>
                     </div>
-                    <span class="continue-percent-label">${pct}%</span>
+                    <div class="continue-progress-row">
+                      <div class="progress-track-zoro continue-progress-track" title="${escapeHtml(timeLabel)} (${pct}%)">
+                        <div class="progress-fill-zoro" data-progress="${pct}"></div>
+                      </div>
+                      <span class="continue-percent-label">${pct}%</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            `;
-          })
-          .join("");
-        continueGrid.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
-          el.style.width = `${el.dataset.progress}%`;
-        });
+              `;
+            })
+            .join("");
+          continueGrid.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
+            el.style.width = `${el.dataset.progress}%`;
+          });
+        }
       }
     }
 
     const watchlistGrid = document.getElementById("profile-watchlist-grid");
     const watchlistEmpty = document.getElementById("profile-watchlist-empty");
-    const watchlistFilters = document.getElementById("profile-watchlist-filters");
-    const initialWatchlistItems =
-      watchlistRes.ok && watchlistRes.data && Array.isArray(watchlistRes.data.items)
-        ? watchlistRes.data.items
-        : [];
-    setTabCount("watchlist", initialWatchlistItems.length);
+    const watchlistControls = document.getElementById("profile-watchlist-controls");
+    const watchlistSearch = document.getElementById("profile-watchlist-search");
+    const watchlistSort = document.getElementById("profile-watchlist-sort");
+    const watchlistSummary = document.getElementById("profile-watchlist-summary");
+    const filterPills = Array.from(root.querySelectorAll(".wl-filter-pill[data-status]"));
+    let libraryItems = [];
+    let activeStatus = "";
+    let pendingEdit = false;
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-    function renderWatchlistItems(items, activeStatus, hadError = false) {
+    function renderWatchlist(items) {
+      libraryItems = items;
+      setTabCount("watchlist", items.length);
+      watchlistControls.hidden = items.length === 0;
+      refreshWatchlist();
+    }
+
+    function refreshWatchlist() {
       if (!watchlistGrid) return;
-      if (hadError) {
-        watchlistGrid.innerHTML = "";
-        if (watchlistEmpty) {
-          watchlistEmpty.textContent = "Could not load your watch list right now.";
-          watchlistEmpty.hidden = false;
-        }
-        return;
+      const query = watchlistSearch.value.trim().toLocaleLowerCase();
+      const items = libraryItems.filter((item) =>
+        (!activeStatus || (item.status || "watching") === activeStatus) &&
+        (!query || [displayTitleName(item), item.name, item.romajiTitle, item.nativeTitle]
+          .some((name) => String(name || "").toLocaleLowerCase().includes(query))));
+      if (watchlistSort.value === "title") {
+        items.sort((a, b) => collator.compare(displayTitleName(a), displayTitleName(b)));
       }
+      watchlistSummary.textContent = libraryItems.length
+        ? `${items.length} of ${libraryItems.length} saved titles` : "";
       if (!items.length) {
-        watchlistGrid.innerHTML = "";
-        if (watchlistEmpty) {
-          watchlistEmpty.textContent = activeStatus
-            ? `No titles marked "${watchlistStatusLabel(activeStatus)}".`
-            : "Your watchlist is empty. Browse anime and add titles to watch later.";
-          watchlistEmpty.hidden = false;
+        watchlistGrid.replaceChildren();
+        if (!libraryItems.length) {
+          showLibraryMessage("watchlist", "No saved titles yet.", browseLibraryLink());
+        } else {
+          showLibraryMessage("watchlist", "No titles match your filters.");
         }
         return;
       }
-      if (watchlistEmpty) watchlistEmpty.hidden = true;
+      watchlistEmpty.hidden = true;
+      const statuses = filterPills.map((pill) => pill.dataset.status).filter(Boolean);
       watchlistGrid.innerHTML = items
         .map((t) => {
           const itemStatus = t.status || "watching";
@@ -8956,94 +9036,107 @@
               <div class="zoro-card-info">
                 <a class="zoro-card-title" href="${detailHref(t.slug)}" title="${safeName}" ${titleDataAttrs(t)}>${safeName}</a>
                 <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
-                <div class="wl-card-badges">
-                  <span class="wl-card-status wl-status-${escapeHtml(itemStatus)}">${escapeHtml(watchlistStatusLabel(itemStatus))}</span>
-                  ${isPriv ? '<span class="wl-card-privacy">Private</span>' : ""}
-                </div>
+                ${isPriv ? '<div class="wl-card-badges"><span class="wl-card-privacy">Private</span></div>' : ""}
+                <label class="library-card-status">
+                  <span class="library-sr-only">Change status for ${safeName}</span>
+                  <select data-library-slug="${escapeHtml(t.slug)}"${pendingEdit ? " disabled" : ""}>
+                    ${statuses.map((status) =>
+                      `<option value="${status}"${itemStatus === status ? " selected" : ""}>${escapeHtml(watchlistStatusLabel(status))}</option>`).join("")}
+                  </select>
+                </label>
               </div>
             </div>`;
         })
         .join("");
     }
 
-    renderWatchlistItems(initialWatchlistItems, "", !watchlistRes.ok);
-
-    if (watchlistFilters) {
-      const filterPills = Array.from(watchlistFilters.querySelectorAll(".wl-filter-pill[data-status]"));
-      let wlFilterToken = 0;
-      filterPills.forEach((pill) => {
-        pill.addEventListener("click", async () => {
-          const nextStatus = pill.dataset.status || "";
-          const reqToken = ++wlFilterToken;
-          filterPills.forEach((p) => {
-            const match = p === pill;
-            p.classList.toggle("is-active", match);
-            p.setAttribute("aria-pressed", match ? "true" : "false");
-          });
-          const url = nextStatus
-            ? `/api/watchlist?status=${encodeURIComponent(nextStatus)}`
-            : "/api/watchlist";
-          const res = await api(url);
-          if (reqToken !== wlFilterToken) return;
-          if (res.ok && res.data && Array.isArray(res.data.items)) {
-            renderWatchlistItems(res.data.items, nextStatus, false);
-            if (!nextStatus) setTabCount("watchlist", res.data.items.length);
-          } else {
-            showToast("Could not filter your watch list.", "!");
-          }
+    watchlistSearch.addEventListener("input", refreshWatchlist);
+    watchlistSort.addEventListener("change", refreshWatchlist);
+    titleLangListeners.add(() => {
+      if (loaded.has("watchlist")) refreshWatchlist();
+    });
+    filterPills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        activeStatus = pill.dataset.status;
+        filterPills.forEach((other) => {
+          const active = other === pill;
+          other.classList.toggle("is-active", active);
+          other.setAttribute("aria-pressed", String(active));
         });
+        refreshWatchlist();
       });
-    }
-
-    const historyList = document.getElementById("profile-history-list");
-    const historyEmpty = document.getElementById("profile-history-empty");
-    const historyItems =
-      historyRes.ok && historyRes.data && Array.isArray(historyRes.data.history)
-        ? historyRes.data.history
-        : [];
-    setTabCount("history", historyItems.length);
-    if (historyList) {
-      if (!historyRes.ok) {
-        historyList.innerHTML = "";
-        if (historyEmpty) {
-          historyEmpty.textContent = "Could not load your watch history right now.";
-          historyEmpty.hidden = false;
-        }
-      } else if (historyItems.length === 0) {
-        historyList.innerHTML = "";
-        if (historyEmpty) {
-          historyEmpty.textContent = "No watch history recorded yet.";
-          historyEmpty.hidden = false;
-        }
+    });
+    watchlistGrid.addEventListener("change", async (event) => {
+      const select = event.target.closest("select[data-library-slug]");
+      const item = select && libraryItems.find((t) => t.slug === select.dataset.librarySlug);
+      if (!item || pendingEdit) return;
+      pendingEdit = true;
+      const controls = () => Array.from(watchlistGrid.querySelectorAll("select[data-library-slug]"));
+      controls().forEach((control) => { control.disabled = true; });
+      const result = await api(`/api/watchlist/${encodeURIComponent(item.slug)}`, {
+        method: "POST",
+        body: { status: select.value },
+      });
+      pendingEdit = false;
+      const entry = result.data?.entry;
+      // Don't steal focus if the viewer switched tabs or started using other controls.
+      const restoreFocus = !panelsByTab.watchlist.hidden &&
+        (document.activeElement === select || document.activeElement === document.body);
+      if (result.ok && entry) {
+        item.status = entry.status;
+        item.isPublic = entry.isPublic;
+        refreshWatchlist();
+        watchlistSummary.textContent += `. Status saved as ${watchlistStatusLabel(entry.status)}.`;
       } else {
-        if (historyEmpty) historyEmpty.hidden = true;
-        historyList.innerHTML = historyItems
-          .map((item) => {
-            const epNum = item.episode_num || 1;
-            const href = `/${watchHref(item.title_slug, epNum)}`;
-            const titleObj = {
-              name: item.title_name || item.title_slug,
-              romajiTitle: item.romaji_title,
-              nativeTitle: item.native_title,
-            };
-            const safeTitle = escapeHtml(displayTitleName(titleObj));
-            const watchedLabel = formatProfileDate(item.watched_at);
-            return `
-              <a class="profile-history-item" href="${href}">
-                <div class="profile-history-main">
-                  <div class="profile-history-title" ${titleDataAttrs(titleObj)}>${safeTitle}</div>
-                  <div class="profile-history-ep">Episode ${escapeHtml(String(epNum))}</div>
-                </div>
-                <div class="profile-history-meta">
-                  ${item.completed ? '<span class="profile-history-done">Completed</span>' : ""}
-                  ${watchedLabel ? `<span>${escapeHtml(watchedLabel)}</span>` : ""}
-                </div>
-              </a>
-            `;
-          })
-          .join("");
+        const saved = controls().find((control) => control.dataset.librarySlug === item.slug);
+        if (saved) saved.value = item.status || "watching";
+        controls().forEach((control) => { control.disabled = false; });
+        watchlistSummary.textContent = "Could not save the status. Try again.";
+      }
+      if (restoreFocus) {
+        const target = controls().find((control) => control.dataset.librarySlug === item.slug) || watchlistSearch;
+        target.focus({ preventScroll: true });
+      }
+    });
+
+    function renderHistory(historyItems) {
+      const historyList = document.getElementById("profile-history-list");
+      const historyEmpty = document.getElementById("profile-history-empty");
+      setTabCount("history", historyItems.length);
+      if (historyList) {
+        if (!historyItems.length) {
+          showLibraryMessage("history", "No watch history yet.", browseLibraryLink());
+        } else {
+          if (historyEmpty) historyEmpty.hidden = true;
+          historyList.innerHTML = historyItems
+            .map((item) => {
+              const epNum = item.episode_num || 1;
+              const href = `/${watchHref(item.title_slug, epNum)}`;
+              const titleObj = {
+                name: item.title_name || item.title_slug,
+                romajiTitle: item.romaji_title,
+                nativeTitle: item.native_title,
+              };
+              const safeTitle = escapeHtml(displayTitleName(titleObj));
+              const watchedLabel = formatProfileDate(item.watched_at);
+              return `
+                <a class="profile-history-item" href="${href}">
+                  <div class="profile-history-main">
+                    <div class="profile-history-title" ${titleDataAttrs(titleObj)}>${safeTitle}</div>
+                    <div class="profile-history-ep">Episode ${escapeHtml(String(epNum))}</div>
+                  </div>
+                  <div class="profile-history-meta">
+                    ${item.completed ? '<span class="profile-history-done">Completed</span>' : ""}
+                    ${watchedLabel ? `<span>${escapeHtml(watchedLabel)}</span>` : ""}
+                  </div>
+                </a>
+              `;
+            })
+            .join("");
+        }
       }
     }
+    loadLibraryPanel(tabFromHash(window.location.hash));
   }
 
   async function initSettingsPage(authRes) {
@@ -9362,8 +9455,6 @@
       });
     });
   }
-
-  if (document.body) initAizenIntro();
 
   document.addEventListener("DOMContentLoaded", () => {
     initThemeToggle();
