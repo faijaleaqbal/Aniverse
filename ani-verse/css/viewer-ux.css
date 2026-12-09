@@ -46,3 +46,44 @@
   .viewer-episode-nav #btn-next-ep { flex: 1 1 auto; justify-content: center; }
   .viewer-episode-nav button:disabled { opacity: .5; }
 }
+
+/* Metadata titles are not length-limited. Keep the homepage above the fold
+   in either title language, without shortening the text or accessible name.
+   The title link and Details lead to the full, untruncated title. */
+.home-page .spotlight-hero .spotlight-title-link {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+#detail-title, #detail-alt-titles, #watch-anime-title-h1 {
+  overflow-wrap: anywhere;
+}
+#detail-title { font-size: clamp(1.6rem, 3.2vw, 2.4rem); }
+#watch-anime-title-h1 { font-size: clamp(1.3rem, 2.4vw, 1.75rem); }
+/* The breadcrumb repeats the heading. Limit only the repeated copy, not the
+   full title on the Watch page. */
+.watch-breadcrumb-link { flex-shrink: 0; }
+.watch-breadcrumb #watch-anime-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewer-title-preview:not(.is-expanded):not([hidden]) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.viewer-title-toggle:not([hidden]) {
+  display: inline-flex; align-items: center; min-height: 44px;
+  color: var(--text-main); background: var(--bg-surface); border: 1px solid var(--border-subtle);
+  border-radius: .5rem; padding-inline: .7rem; margin-block: .4rem;
+  font: inherit; font-size: .875rem; cursor: pointer;
+}
+.viewer-title-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.schedule-hero-title { font-size: clamp(1.65rem, 4.6vw, 2.75rem); line-height: 1.15; }

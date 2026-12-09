@@ -89,6 +89,8 @@ try {
  await page.setViewportSize({width:1280,height:900});
  await noOverflow('desktop library');
  const titleData=await (await req.get(base+'/api/titles?limit=3')).json();
+ const longRomaji = 'Tsuihou Sareta Cheat Fuyo Majutsushi wa Kimama na Second Life wo Ouka Suru. '.repeat(4).trim();
+ titleData.titles[0].romajiTitle = longRomaji;
  const result={ok:true,results:titleData.titles,pageInfo:{currentPage:1,lastPage:1,hasNextPage:false,total:3}};
  await page.route('**/api/browse?*',r=>r.fulfill({json:result}));
  await page.goto(base+'/home');
@@ -96,6 +98,26 @@ try {
  assert.equal(await page.locator('.aizen-intro-overlay').count(),0);
  assert.equal(await page.locator('#spotlight-rotation').innerText(),'Play slides');
  assert.equal(await page.locator('.spotlight-slide[inert]').count(),2);
+ // EN / JP must not change the position of the primary hero actions by
+ // hundreds of pixels when metadata supplies an unusually long title.
+ await page.locator('#title-lang-toggle [data-lang="jp"]').click();
+ for (const width of [1873, 1280, 390, 320]) {
+   await page.setViewportSize({ width, height: width < 601 ? 844 : 1009 });
+   const hero = await page.locator('.spotlight-slide.is-active .spotlight-title-link').evaluate((link) => {
+     const slide = link.closest('.spotlight-slide');
+     return {
+       fullTitle: link.textContent.trim(),
+       lines: Math.round(link.getBoundingClientRect().height / parseFloat(getComputedStyle(link).lineHeight)),
+       watchBottom: slide.querySelector('.btn-watch-now').getBoundingClientRect().bottom,
+       controlsBottom: document.querySelector('.spotlight-nav').getBoundingClientRect().bottom,
+     };
+   });
+   assert.equal(hero.fullTitle, longRomaji, 'compact heading preserves the full name');
+   assert.ok(hero.lines <= 3 && hero.watchBottom < (width < 601 ? 844 : 1009) &&
+     hero.controlsBottom < (width < 601 ? 844 : 1009), JSON.stringify({ width, ...hero }));
+ }
+ await page.setViewportSize({ width: 1280, height: 900 });
+ await page.locator('#title-lang-toggle [data-lang="en"]').click();
  await page.getByRole('button',{name:'Next Slide'}).click();
  assert.equal(await page.locator('.spotlight-slide.is-active').getAttribute('data-index'),'1');
  await visible('#viewer-home-resume');
@@ -161,6 +183,22 @@ try {
  await noOverflow('desktop browse');
  await page.goto(base+'/anime/'+first);
  await visible('#viewer-detail-cta');
+ const detailHeading = page.locator('#detail-title');
+ // Use the same absurdly long data shape in Detail without writing to the
+ // real catalog, then exercise expand, collapse, and a shorter title.
+ await page.setViewportSize({width:390,height:844});
+ await detailHeading.evaluate((element, value) => { element.textContent = value; }, longRomaji);
+ const fullTitle = page.getByRole('button',{name:'Show full title'});
+ await fullTitle.waitFor();
+ const compactHeight = await detailHeading.evaluate((element) => element.getBoundingClientRect().height);
+ await fullTitle.click();
+ assert.ok(await detailHeading.evaluate((element) => element.getBoundingClientRect().height) > compactHeight);
+ const showLess = page.getByRole('button',{name:'Show less'});
+ assert.equal(await showLess.getAttribute('aria-expanded'),'true');
+ await showLess.click();
+ assert.equal(await detailHeading.evaluate((element) => element.getBoundingClientRect().height),compactHeight);
+ await detailHeading.evaluate((element) => { element.textContent = 'Short title'; });
+ await fullTitle.waitFor({state:'hidden'});
  await page.goto(base+'/watch?slug='+first+'&ep=2');
  const player=page.locator('#zoko-embed-frame');
  await page.waitForFunction(()=>document.querySelector('#zoko-embed-frame')?.src.includes('/stream/'));
