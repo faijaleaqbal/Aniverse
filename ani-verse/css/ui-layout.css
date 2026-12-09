@@ -151,3 +151,69 @@ body.drawer-open { overflow: hidden; }
     border-radius: .75rem;
   }
 }
+
+/* Secondary information must stay readable on both surface palettes. */
+:root:not([data-theme="light"]) { --text-muted: #98a2b3; }
+:root[data-theme="light"] { --text-muted: #586477; }
+:where(main, .zoro-footer) :is(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+/* "1fr" alone uses the full episode title as its minimum width. A single
+   long episode name must not widen the grid or push the play icon offscreen. */
+.detail-episode-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.detail-episode-list.single-episode { grid-template-columns: minmax(0, 1fr); }
+.detail-episode-row, .detail-episode-title { min-width: 0; }
+.detail-episode-row :is(.detail-episode-duration, .detail-episode-play, .detail-episode-num) { flex-shrink: 0; }
+@media (max-width: 900px) {
+  .detail-episode-list { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .detail-episode-row { gap: .55rem; padding-inline: .7rem; }
+}
+
+/* Let the two time zones wrap as units, not as unrelated label/value spans. */
+.schedule-clock-badge {
+  display: flex; flex-wrap: wrap; max-width: 100%; gap: .35rem .8rem;
+  padding: .55rem .8rem; border-radius: .75rem;
+}
+.schedule-clock-group { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.schedule-clock-group .live-dot { flex-shrink: 0; }
+.schedule-clock-group :is(#live-local-clock, #live-jst-clock) { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  .schedule-day-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .4rem; }
+  .schedule-day-tab { min-width: 0; min-height: 44px; padding: .4rem .2rem; }
+  .schedule-sync-banner { padding: 1.2rem; }
+}
+
+/* Lime is for dark backgrounds and filled buttons. Use a darker foreground
+   for small accent text on light surfaces instead of changing the brand. */
+:root[data-theme="light"] :is(
+  .zoro-card-submeta .text-zoro-lime,
+  .footer-engine,
+  .genres-hero-header .hero-tag,
+  .schedule-hero .hero-tag,
+  .detail-episode-num,
+  .detail-episode-play,
+  .info-section a:not(.discord-cta-btn),
+  .faq-item a,
+  .info-page .text-zoro-lime,
+  #track-label,
+  #zoko-resume-note,
+  #watch-detail-link,
+  .profile-tab-btn.is-active .profile-tab-count
+) { color: #365314; }
+:root[data-theme="light"] .profile-tab-btn.is-active .profile-tab-count { opacity: 1; }
+:root[data-theme="light"] .info-section a:not(.discord-cta-btn) { text-decoration: underline; }
+:root[data-theme="light"] .profile-tab-count { color: #344255; opacity: 1; }
+
+/* Explicitly constrain the search form's internal grid track: the default
+   auto track can still overflow the flex item at the smallest breakpoint. */
+.viewer-home-entry .viewer-home-search { grid-template-columns: minmax(0, 1fr); max-inline-size: min(38rem, 100%); }
+.viewer-home-entry .viewer-search-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; min-inline-size: 0; }
+.viewer-home-entry .viewer-search-controls input { width: 100%; }
+
+/* The large translucent kanji duplicated the readable label in each card. */
+.genre-card-watermark { display: none; }
+:root[data-theme="light"] :is(.genre-card-kanji-sub, .genre-card-footer) { color: #365314; opacity: 1; }

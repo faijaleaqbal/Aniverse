@@ -205,23 +205,31 @@
     if (forgotFormWrap && !forgotFormWrap.hidden) renderTurnstileForMode("forgot");
   }
 
+  function setPanelActive(panel, active) {
+    if (!panel) return;
+    panel.inert = !active;
+    panel.setAttribute("aria-hidden", String(!active));
+  }
+
   function setMode(mode) {
     var isRegister = mode === "register";
     currentMode = isRegister ? "register" : "signin";
     if (card) card.classList.toggle("is-register", isRegister);
 
-    if (signinPanel) signinPanel.setAttribute("aria-hidden", isRegister ? "true" : "false");
-    if (registerPanel) registerPanel.setAttribute("aria-hidden", isRegister ? "false" : "true");
-    if (overlayToRegister) overlayToRegister.setAttribute("aria-hidden", isRegister ? "true" : "false");
-    if (overlayToSignin) overlayToSignin.setAttribute("aria-hidden", isRegister ? "false" : "true");
+    setPanelActive(signinPanel, !isRegister);
+    setPanelActive(registerPanel, isRegister);
+    setPanelActive(overlayToRegister, !isRegister);
+    setPanelActive(overlayToSignin, isRegister);
 
     if (mobileTabSignin) {
       mobileTabSignin.classList.toggle("is-active", !isRegister);
-      mobileTabSignin.setAttribute("aria-selected", !isRegister ? "true" : "false");
+      mobileTabSignin.setAttribute("aria-selected", String(!isRegister));
+      mobileTabSignin.tabIndex = isRegister ? -1 : 0;
     }
     if (mobileTabRegister) {
       mobileTabRegister.classList.toggle("is-active", isRegister);
-      mobileTabRegister.setAttribute("aria-selected", isRegister ? "true" : "false");
+      mobileTabRegister.setAttribute("aria-selected", String(isRegister));
+      mobileTabRegister.tabIndex = isRegister ? 0 : -1;
     }
     if (mobileTitle) {
       mobileTitle.textContent = isRegister ? "Create Account" : "Welcome Back";
@@ -246,13 +254,49 @@
     if (show) renderTurnstileForMode("forgot");
   }
 
-  if (btnShowRegister) btnShowRegister.addEventListener("click", function () { setMode("register"); });
-  if (btnShowSignin) btnShowSignin.addEventListener("click", function () { setMode("signin"); });
+  function focusAfterModeChange(input, expectedMode) {
+    if (!input) return;
+    var deadline = performance.now() + 750;
+    function focusWhenVisible() {
+      if (currentMode !== expectedMode) return;
+      if (getComputedStyle(input).visibility === "visible" && input.getClientRects().length) {
+        input.focus();
+      } else if (performance.now() < deadline) {
+        requestAnimationFrame(focusWhenVisible);
+      }
+    }
+    requestAnimationFrame(focusWhenVisible);
+  }
+
+  if (btnShowRegister) btnShowRegister.addEventListener("click", function () {
+    setMode("register");
+    focusAfterModeChange(registerName, "register");
+  });
+  if (btnShowSignin) btnShowSignin.addEventListener("click", function () {
+    setMode("signin");
+    focusAfterModeChange(signinEmail, "signin");
+  });
   if (mobileTabRegister) mobileTabRegister.addEventListener("click", function () { setMode("register"); });
   if (mobileTabSignin) mobileTabSignin.addEventListener("click", function () { setMode("signin"); });
+  var mobileTabs = mobileTabSignin?.closest('[role="tablist"]');
+  mobileTabs?.addEventListener("keydown", function (event) {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    var next = event.key === "Home" ? "signin"
+      : event.key === "End" ? "register"
+      : currentMode === "register" ? "signin" : "register";
+    setMode(next);
+    (next === "register" ? mobileTabRegister : mobileTabSignin)?.focus();
+  });
 
-  if (btnForgotOpen) btnForgotOpen.addEventListener("click", function () { showForgot(true); });
-  if (btnForgotBack) btnForgotBack.addEventListener("click", function () { showForgot(false); });
+  if (btnForgotOpen) btnForgotOpen.addEventListener("click", function () {
+    showForgot(true);
+    forgotEmail?.focus();
+  });
+  if (btnForgotBack) btnForgotBack.addEventListener("click", function () {
+    showForgot(false);
+    btnForgotOpen?.focus();
+  });
 
   document.querySelectorAll("[data-toggle-target]").forEach(function (btn) {
     btn.addEventListener("click", function () {
