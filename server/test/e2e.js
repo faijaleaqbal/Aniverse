@@ -474,7 +474,10 @@ async function runTests() {
       assert.ok(landingHtml.includes('action="/browse"'), "landing form submits to /browse");
       assert.ok(landingHtml.includes('name="q"'), "landing search input named q");
       assert.ok(landingHtml.includes('href="/home"'), "landing links to /home");
-      assert.ok(landingHtml.includes("WATCH ANIME ONLINE"), "landing includes WATCH ANIME ONLINE section");
+      assert.ok(landingHtml.includes("Find your next anime"), "landing explains the primary task");
+      assert.ok(landingHtml.includes("Browse anime"), "landing uses a descriptive browse CTA");
+      assert.ok(!/14,000\+|850\+/.test(landingHtml), "landing and metadata do not advertise unsupported counts");
+      assert.ok(landingHtml.indexOf("Browse anime") < landingHtml.indexOf("Share AniFlick"), "browsing comes before sharing");
 
       const profileRes = await fetch(`${baseUrl}/profile`);
       assert.equal(profileRes.status, 200);
@@ -1108,11 +1111,11 @@ async function runTests() {
          that first checks isSearch(), and before renderLibraryFallback(). */
       const callIdx = js.indexOf("renderSearchError();");
       assert.ok(callIdx > 0, "load() must call renderSearchError() on a failed search");
-      const window_ = js.slice(Math.max(0, callIdx - 600), callIdx + 200);
+      const window_ = js.slice(Math.max(0, callIdx - 600), callIdx + 1000);
       assert.ok(/if \(!res\.ok\)/.test(window_), "renderSearchError() must sit inside a !res.ok branch");
       assert.ok(/if \(isSearch\(\)\)/.test(window_), "the branch must distinguish searches");
       assert.ok(
-        window_.indexOf("renderSearchError();") < window_.indexOf("renderLibraryFallback()"),
+        window_.includes("renderLibraryFallback()") && window_.indexOf("renderSearchError();") < window_.indexOf("renderLibraryFallback()"),
         "renderSearchError() must come before the library fallback in the !res.ok branch"
       );
       const errFn = js.match(/function renderSearchError\(\)\s*\{[\s\S]*?\n    \}/);
@@ -5624,7 +5627,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44|45)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62|63|64)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62|63|64|65)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -6016,7 +6019,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62|63|64)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62|63|64|65)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6196,7 +6199,7 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:63|64)\b/.test(html), `${file} uses a current zoro-aizen.js version`);
+        assert.ok(/zoro-aizen\.js\?v=(?:63|64|65)\b/.test(html), `${file} uses a current zoro-aizen.js version`);
         assert.ok(!html.includes("zoro-aizen.js?v=62"), `${file} has no stale zoro-aizen.js?v=62`);
         assert.ok(html.includes("zoro-aizen.css?v=45"), `${file} bumped zoro-aizen.css to v=45`);
         assert.ok(!html.includes("zoro-aizen.css?v=44"), `${file} has no stale zoro-aizen.css?v=44`);
@@ -6224,6 +6227,17 @@ async function runTests() {
       }
     });
 
+    await test("Hindi audio shelf lists known Hindi titles only, with pagination", async () => {
+      const res = await fetch(`${baseUrl}/api/browse?view=hindi-dubbed&perPage=1`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.view, "hindi-dubbed");
+      assert.ok(data.pageInfo.total > 0, "fixture catalog contains Hindi titles");
+      assert.equal(data.results.length, 1);
+      assert.equal(data.results[0].hindiAvailable, true);
+      assert.equal(data.pageInfo.hasNextPage, data.pageInfo.total > 1);
+    });
+
     await test("Watch page layout order, compact square episode grid, and preserved details hooks", async () => {
       const pagesDir = fileURLToPath(new URL("../../ani-verse", import.meta.url));
       const watchHtml = readFileSync(`${pagesDir}/watch.html`, "utf8");
@@ -6231,6 +6245,7 @@ async function runTests() {
       const js = readFileSync(`${pagesDir}/js/zoro-aizen.js`, "utf8");
 
       const orderedMarkers = [
+        'id="viewer-episode-nav"',
         'class="watch-controls"',
         'class="watch-about-card"',
         'class="episodes-card-zoro"',

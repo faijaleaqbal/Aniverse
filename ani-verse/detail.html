@@ -8,10 +8,11 @@
   <title>Anime Details - AniFlick (Zoro UI × Aizen Motion)</title>
   <meta name="description" content="Anime details, episodes, and recommendations on AniFlick.">
   <link rel="preload" href="css/zoro-aizen.css?v=45" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=63" as="script">
+  <link rel="preload" href="js/zoro-aizen.js?v=65" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
   <link rel="stylesheet" href="css/zoro-aizen.css?v=45">
+  <link rel="stylesheet" href="/css/viewer-ux.css?v=1">
 </head>
 <body>
 
@@ -106,7 +107,7 @@
             <div class="detail-actions">
               <a class="btn-watch-now" id="detail-watch-now" href="watch">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
-                Watch Now
+                <span id="viewer-detail-cta">Watch Episode 1</span>
               </a>
               <div class="detail-watchlist-wrap" id="detail-watchlist-wrap">
                 <button class="btn-zoro-primary btn-detail-add-list" id="detail-add-list" type="button" data-active="false" aria-expanded="false" aria-controls="detail-watchlist-popup">+ Add to My List</button>
@@ -215,7 +216,7 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=63"></script>
+  <script src="js/zoro-aizen.js?v=65"></script>
   <script src="/js/cookie-consent.js?v=1"></script>
 </body>
 </html>

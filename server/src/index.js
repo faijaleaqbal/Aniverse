@@ -1146,7 +1146,7 @@ app.get("/api/search", async (req, res, next) => {
    like every other browse view. */
 const DUBBED_PAGE_SIZE = 12;
 
-function catalogDubBrowse(query = {}) {
+function catalogDubBrowse(query = {}, language = "en") {
   const genre = String(query.genre || "").trim().toLowerCase();
   const yearRaw = Number(query.year);
   const year = Number.isFinite(yearRaw) && yearRaw > 1800 && yearRaw < 2200 ? Math.floor(yearRaw) : null;
@@ -1176,6 +1176,23 @@ function catalogDubBrowse(query = {}) {
     top: "t.score DESC, t.year DESC, t.slug ASC",
     popular: "t.score DESC, t.year DESC, t.slug ASC",
   }[sortKey] || "t.year DESC, t.slug ASC";
+
+  if (language === "hi") {
+    // AniList does not expose audio availability. For this shelf, use the
+    // mapped/probed Hindi availability of AniFlick's own catalog only.
+    const matching = db.prepare(`SELECT t.* FROM titles t ${whereSql} ORDER BY ${orderSql}`)
+      .all(...params).map((row) => titleView(row)).filter((title) => title.hindiAvailable === true);
+    const total = matching.length;
+    const lastPage = Math.max(1, Math.ceil(total / perPage));
+    const currentPage = Math.min(page, lastPage);
+    return {
+      ok: true,
+      page: currentPage,
+      view: "hindi-dubbed",
+      results: matching.slice((currentPage - 1) * perPage, currentPage * perPage).map((title) => ({ ...title, catalogSlug: title.slug })),
+      pageInfo: { total, currentPage, lastPage, hasNextPage: currentPage < lastPage, perPage },
+    };
+  }
 
   const total = db
     .prepare(`SELECT COUNT(DISTINCT t.slug) AS c FROM titles t JOIN dub_checks d ON d.title_slug = t.slug AND d.available = 1 ${whereSql}`)
@@ -1215,8 +1232,8 @@ app.get("/api/browse", async (req, res, next) => {
     const view = String(req.query.view || "").toLowerCase();
 
     /* The dubbed shelf is catalog-only (see catalogDubBrowse). */
-    if (view === "dubbed") {
-      return res.json(catalogDubBrowse(req.query));
+    if (view === "dubbed" || view === "hindi-dubbed") {
+      return res.json(catalogDubBrowse(req.query, view === "hindi-dubbed" ? "hi" : "en"));
     }
 
     /* A type view (?view=movie|ona|special|tv) is a format preset. It wins

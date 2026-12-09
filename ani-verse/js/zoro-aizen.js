@@ -2479,13 +2479,69 @@
     if (pendingDirs.length) drainTimer = setTimeout(drainPending, 150);
   }
 
+  let continueRailRequest = 0;
+  function viewerCanResume(position, duration) {
+    const d = Number(duration) > 0 ? Number(duration) : 1440;
+    return Number(position) >= 5 && Number(position) < d - 20 && Number(position) / d <= 0.95;
+  }
+
+  function viewerResumeEpisode(key, remote, maxEpisodes) {
+    function valid(ep, position, duration) {
+      return Number.isSafeInteger(ep) && ep > 0 && (!maxEpisodes || ep <= maxEpisodes)
+        && viewerCanResume(position, duration);
+    }
+    if (remote && valid(Number(remote.episode_num), remote.position_sec, remote.duration_sec)) return Number(remote.episode_num);
+    try {
+      const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+      const prefix = key + ":";
+      return Object.entries(entries).filter(([id, record]) => id.startsWith(prefix) && record
+          && valid(Number(id.slice(prefix.length)), record.t, record.d))
+        .sort(([, a], [, b]) => (Number(b.at) || 0) - (Number(a.at) || 0))
+        .map(([id]) => Number(id.slice(prefix.length)))[0] || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function viewerSetWatchCta(link, episode, href, resume) {
+    link.href = href;
+    const label = document.getElementById("viewer-detail-cta");
+    if (label) label.textContent = `${resume ? "Resume" : "Watch"} Episode ${episode}`;
+  }
+
   async function initContinueWatchingRail() {
     const section = document.getElementById("continue-watching-section");
     if (!section) return;
     const row = document.getElementById("continue-watching-row");
     if (!row) return;
 
+    const lead = document.getElementById("viewer-home-resume");
+    const ticket = ++continueRailRequest;
+    function hideResumeLead() {
+      if (!lead) return;
+      lead.hidden = true;
+      lead.replaceChildren();
+    }
     if (!currentUser) {
+      hideResumeLead();
+      if (lead) {
+        try {
+          const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+          const latest = Object.entries(entries).filter(([key, record]) =>
+            /^[-a-z0-9]+:[1-9]\d*$/i.test(key) && record && viewerCanResume(record.t, record.d))
+            .sort(([, a], [, b]) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
+          if (latest) {
+            const [key, ep] = latest[0].split(":");
+            const live = key.match(/^live-([1-9]\d*)$/);
+            const link = document.createElement("a");
+            link.className = "btn-zoro-primary";
+            link.href = live ? `watch?live=${live[1]}&ep=${ep}` : watchHref(key, ep);
+            link.textContent = `Resume Episode ${ep}`;
+            lead.append(link);
+            lead.hidden = false;
+          }
+        } catch { /* Local progress can be unavailable in private browsing. */ }
+      }
       section.hidden = true;
       section.style.display = "none";
       row.innerHTML = "";
@@ -2494,7 +2550,9 @@
 
     try {
       const res = await api("/api/progress/continue");
+      if (ticket !== continueRailRequest) return;
       if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
+        hideResumeLead();
         section.hidden = true;
         section.style.display = "none";
         row.innerHTML = "";
@@ -2502,6 +2560,21 @@
       }
 
       const items = res.data.items;
+      const latest = items.find((item) => item.slug && viewerCanResume(item.positionSec, item.durationSec));
+      if (lead) {
+        if (!latest) hideResumeLead();
+        else {
+          const episode = Number(latest.episodeNum) || 1;
+          const link = document.createElement("a");
+          link.className = "btn-zoro-primary";
+          link.href = watchHref(latest.slug, episode);
+          link.textContent = `Resume Episode ${episode}`;
+          const anime = document.createElement("span");
+          anime.textContent = latest.titleName || latest.slug;
+          lead.replaceChildren(link, anime);
+          lead.hidden = false;
+        }
+      }
 
       function formatSec(s) {
         const sec = Math.floor(Math.max(0, s || 0));
@@ -2562,14 +2635,16 @@
         })
         .join("");
 
-      track.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
+      row.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
         el.style.width = `${el.dataset.progress}%`;
       });
 
       section.hidden = false;
       section.style.display = "";
     } catch (err) {
+      if (ticket !== continueRailRequest) return;
       console.error("Failed to load continue watching rail:", err);
+      hideResumeLead();
       section.hidden = true;
       section.style.display = "none";
     }
@@ -3129,6 +3204,7 @@
     
     const viewIsAll = view === "all" || view === "subbed";
     const viewIsDubbed = view === "dubbed";
+    const viewIsHindiDubbed = view === "hindi-dubbed";
     const VIEW_FORMAT = { movie: "MOVIE", ona: "ONA", special: "SPECIAL", tv: "TV" };
     const VIEW_LABEL = { movie: "Movies", ona: "ONAs", special: "Specials", tv: "TV" };
     const FORMAT_LABELS = { TV: "TV", MOVIE: "Movie", OVA: "OVA", ONA: "ONA", SPECIAL: "Special" };
@@ -3489,6 +3565,8 @@
         title = `Top <span class="accent">Upcoming</span>`;
       } else if (viewIsAll) {
         title = `All Anime <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
+      } else if (viewIsHindiDubbed) {
+        title = `Hindi <span class="accent">Dub</span>`;
       } else if (viewIsDubbed) {
         title = `Dubbed <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsMovie) {
@@ -3506,6 +3584,8 @@
       if (subheadingEl) {
         if (viewIsAll) {
           subheadingEl.textContent = "Trending titles across the full catalog. No subtitle-availability filter is applied.";
+        } else if (viewIsDubbed || viewIsHindiDubbed) {
+          subheadingEl.textContent = "Showing AniFlick catalog titles with known dub availability.";
         } else {
           const bits = [];
           if (chips.length > 1) bits.push(chips.slice(1).join(" · "));
@@ -3520,7 +3600,8 @@
       if (!note) return;
       let text = "";
       if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
-      else if (viewIsDubbed) text = "Dub status is verified for catalog titles only.";
+      else if (viewIsHindiDubbed) text = "Hindi audio tracked in AniFlick’s catalog; availability varies by episode.";
+      else if (viewIsDubbed) text = "English dub is verified for catalog titles only.";
       if (!text) {
         note.hidden = true;
         note.textContent = "";
@@ -3690,6 +3771,15 @@
              The library fallback is for browse only. */
           renderSearchError();
           updateHeading(null, null);
+          return;
+        }
+        if (viewIsDubbed || viewIsHindiDubbed) {
+          renderLiveNotice("This audio shelf is unavailable right now.", "busy");
+          grid.innerHTML = '<div class="zoro-empty-state"><button class="btn-zoro-primary" type="button" id="audio-shelf-retry">Retry loading this shelf</button></div>';
+          const retry = document.getElementById("audio-shelf-retry");
+          if (retry) retry.addEventListener("click", load);
+          if (paginationWrap) paginationWrap.hidden = true;
+          markContentReady();
           return;
         }
         await renderLibraryFallback();
@@ -4882,14 +4972,15 @@
 
     function showFallbackOffer() {
       if (!fallbackNote || activeServer !== "zoko") return;
+      const alternativeAvailable = !!getBackupEmbedUrl(currentEp, 0, true);
       fallbackOfferVisible = true;
       fallbackNote.innerHTML = `
-        <span class="zoko-fallback-text">Main player isn't responding — Try TVplus player</span>
-        <button class="btn-zoro-primary" id="fallback-try-btn" type="button">Try TVplus player</button>
+        <span class="zoko-fallback-text">Main player isn't responding.</span>
+        ${alternativeAvailable ? '<button class="btn-zoro-primary" id="fallback-try-btn" type="button">Try another player</button>' : '<button class="genre-chip-zoro" id="fallback-try-btn" type="button">Retry</button>'}
         <button class="fallback-dismiss" id="fallback-dismiss-btn" type="button" aria-label="Dismiss notice">✕</button>`;
       fallbackNote.hidden = false;
       const tryBtn = fallbackNote.querySelector("#fallback-try-btn");
-      if (tryBtn) tryBtn.addEventListener("click", () => switchServer("backup"));
+      if (tryBtn) tryBtn.addEventListener("click", () => alternativeAvailable ? switchServer("backup") : loadEpisode(currentEp));
       const dismissBtn = fallbackNote.querySelector("#fallback-dismiss-btn");
       if (dismissBtn) dismissBtn.addEventListener("click", hideFallbackNote);
     }
@@ -5853,7 +5944,7 @@
         const cont = atEnd ? titleContinuation() : null;
         nextBtn.disabled = (atEnd && !cont) || totalEps === 0;
         nextBtn.style.opacity = nextBtn.disabled ? "0.5" : "1";
-        nextBtn.textContent = cont ? `Next: ${cont.short || cont.name} ›` : "Next Ep ›";
+        nextBtn.textContent = cont ? `Next: ${cont.short || cont.name} ›` : "Next Episode ›";
       }
     }
 
@@ -5967,6 +6058,7 @@
       }
       const epChanged = Number(epNum) !== Number(currentEp);
       currentEp = epNum;
+      if (tryPlayer) tryPlayer.hidden = !alternativePlayer();
       activeEpisode = epNum;
       loadInFlight = true;
       loadToken++;
@@ -6633,6 +6725,18 @@
         loadEpisode(currentEp);
       });
     }
+
+    const tryPlayer = document.getElementById("viewer-try-player");
+    function alternativePlayer() {
+      if (!titleData) return null;
+      if (activeServer !== "backup" && getBackupEmbedUrl(currentEp, 0, true)) return "backup";
+      if (activeServer !== "zoko" && (getCustomMalId(progressKey) || titleData.malId)) return "zoko";
+      return null;
+    }
+    if (tryPlayer) tryPlayer.addEventListener("click", () => {
+      const alternative = alternativePlayer();
+      if (alternative) switchServer(alternative);
+    });
 
     // Overlay Retry Action
     const overlayAction = document.getElementById("zoko-overlay-action");
@@ -7540,7 +7644,8 @@
       
       const hasEpisodes = subCount(t) != null || airedCount > 0;
       if (hasEpisodes) {
-        watchNow.href = liveWatchHref(t, 1);
+        const resume = viewerResumeEpisode(`live-${liveId}`, null, airedCount);
+        viewerSetWatchCta(watchNow, resume || 1, liveWatchHref(t, resume || 1), resume);
         watchNow.hidden = false;
       } else {
         watchNow.hidden = true;
@@ -7866,7 +7971,10 @@
     const syn = document.getElementById("detail-synopsis");
     if (syn) syn.textContent = t.synopsis || t.tagline || "";
     const watchNow = document.getElementById("detail-watch-now");
-    if (watchNow) watchNow.href = watchHref(slug, 1);
+    if (watchNow) {
+      const resume = viewerResumeEpisode(slug, userState && userState.lastProgress, epCount);
+      viewerSetWatchCta(watchNow, resume || 1, watchHref(slug, resume || 1), resume);
+    }
     applyDetailSeo({
       name: displayTitleName(t),
       synopsis: t.synopsis,
