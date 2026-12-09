@@ -99,6 +99,61 @@ try {
  await page.getByRole('button',{name:'Next Slide'}).click();
  assert.equal(await page.locator('.spotlight-slide.is-active').getAttribute('data-index'),'1');
  await visible('#viewer-home-resume');
+ // Reproduce the live screenshot and exercise the desktop/tablet/mobile breakpoints.
+ for (const width of [1920, 1873, 1440, 1280, 1150, 1100, 1024, 901, 900, 821, 820, 600, 390, 320]) {
+   await page.setViewportSize({ width, height: 900 });
+   const layout = await page.evaluate(() => {
+     const visible = (element) => element.getClientRects().length > 0;
+     const box = (element) => element.getBoundingClientRect();
+     const logo = box(document.querySelector('.header-left .zoro-brand'));
+     const nav = [...document.querySelectorAll('.header-nav a')].filter(visible);
+     const actions = box(document.querySelector('.header-actions'));
+     const heroButtons = box(document.querySelector('.spotlight-slide.is-active .spotlight-actions'));
+     const sliderControls = box(document.querySelector('.spotlight-nav'));
+     return {
+       headerFits: actions.right <= innerWidth && logo.right < actions.left,
+       navFits: nav.length === 0 || (nav.length === 4 && box(nav[0]).left > logo.right &&
+         box(nav.at(-1)).right < actions.left),
+       hasDesktopNav: nav.length > 0,
+       heroFits: heroButtons.bottom <= sliderControls.top,
+     };
+   });
+   assert.deepEqual(layout, { headerFits: true, navFits: true, hasDesktopNav: width >= 1150, heroFits: true }, 'header width ' + width);
+   await noOverflow('home ' + width);
+ }
+ for (const width of [1873, 899, 320]) {
+   await page.setViewportSize({ width, height: 900 });
+   const menu = page.getByRole('button', { name: 'Toggle Menu' });
+   await menu.click();
+   const drawer = page.getByRole('dialog', { name: 'Navigation menu' });
+   await drawer.getByRole('link', { name: 'Movies', exact: true }).click({ trial: true });
+   await page.keyboard.press('Escape');
+   await drawer.waitFor({ state: 'hidden' });
+   assert.equal(await menu.evaluate((button) => document.activeElement === button), true);
+   await page.locator('#btn-mobile-search').click();
+   await page.waitForFunction(() => document.activeElement?.id === 'zoro-search-input');
+   await page.locator('#zoro-search-input').press('Escape');
+ }
+ await page.setViewportSize({ width: 1280, height: 900 });
+ // An earlier, slower request must not reopen search after closing it.
+ let releaseSearch;
+ const heldSearch = new Promise((resolve) => { releaseSearch = resolve; });
+ await page.route('**/api/search?*', async (route) => {
+   await heldSearch;
+   await route.fulfill({ json: { ok: true, local: titleData.titles } });
+ });
+ await page.locator('#btn-mobile-search').click();
+ const pendingSearch = page.waitForRequest((request) => request.url().includes('/api/search?'));
+ await page.locator('#zoro-search-input').fill('One Piece');
+ await pendingSearch;
+ await page.locator('#zoro-search-input').press('Escape');
+ const searchResponse = page.waitForResponse((response) => response.url().includes('/api/search?'));
+ releaseSearch();
+ await (await searchResponse).finished();
+ await page.locator('#btn-mobile-search').click();
+ assert.equal(await page.locator('#zoro-search-dropdown').evaluate((el) => el.classList.contains('is-open')), false);
+ await page.locator('#zoro-search-input').press('Escape');
+ await page.unroute('**/api/search?*');
  await page.goto(base+'/');
  await page.locator('form[action="/browse"] input').fill(firstName);
  await page.locator('form[action="/browse"] input').press('Enter');
