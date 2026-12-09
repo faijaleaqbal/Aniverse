@@ -1,7 +1,7 @@
 /* Shared site shell: don't let auto-sized images and long navigation compete
    with the search and account controls in one shrinking flex row. */
 .zoro-header .header-inner {
-  max-width: 1440px;
+  max-width: 1920px;
   gap: clamp(.65rem, 1.3vw, 1.25rem);
 }
 .zoro-header .header-left {

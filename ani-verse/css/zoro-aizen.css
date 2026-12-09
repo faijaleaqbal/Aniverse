@@ -6702,7 +6702,7 @@ html:not([data-title-lang="jp"]) .title-lang-btn[data-lang="en"],
    ========================================================================== */
 
 .home-page {
-  --home-max-width: 1440px;
+  --home-max-width: 1920px;
   --home-section-gap: 3.25rem;
   --home-card-radius: 10px;
   --home-card-border-hover: rgba(202, 233, 98, 0.45);
