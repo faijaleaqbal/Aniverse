@@ -140,9 +140,6 @@ body.login-page {
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-  background: #21191e;
-  border-radius: 8px;
-  overflow: hidden;
   line-height: 0;
 }
 
@@ -151,7 +148,6 @@ body.login-page {
   width: auto;
   display: block;
   object-fit: contain;
-  border-radius: 8px;
 }
 
 .login-back-link {

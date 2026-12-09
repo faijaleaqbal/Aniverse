@@ -1586,7 +1586,7 @@
         <div class="mobile-nav-drawer" id="site-navigation-drawer" role="dialog" aria-modal="true" aria-label="Navigation menu">
           <div class="mobile-drawer-header">
             <a class="zoro-brand" href="/home">
-              <img class="aniflick-logo-img" src="/images/aniflick-logo.png" alt="AniFlick">
+              <img class="aniflick-logo-img" src="/images/aniflick-logo.png?v=2" alt="AniFlick">
             </a>
             <button class="mobile-drawer-close" type="button" aria-label="Close Menu">&times;</button>
           </div>
