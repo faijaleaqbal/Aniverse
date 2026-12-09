@@ -1,4 +1,4 @@
-# AniFlick (Zoro UI × Aizen Animation Hybrid) ⚡
+# AniFlick ⚡
 
 A high-performance anime streaming web application fusing **Zoro.to's iconic layout and dark aesthetic** with **Aizen-Verse's cinematic motion and cybernetic animation design**. Powered strictly and exclusively by the **ZokoAnime 1080p Embed Player**.
 
