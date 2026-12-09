@@ -750,7 +750,9 @@ const upsertDubCheck = db.prepare(`
     checked_at = excluded.checked_at
 `);
 function persistDubCheck(slug, epNum, result) {
-  const available = result.available === true ? 1 : result.available === false ? 0 : null;
+  // A transient upstream error is not evidence that a verified track disappeared.
+  if (typeof result.available !== "boolean") return;
+  const available = result.available ? 1 : 0;
   upsertDubCheck.run(slug, epNum, available, result.reason || null, nowIso());
 }
 
@@ -1378,47 +1380,54 @@ app.get("/api/cover", async (req, res, next) => {
       return res.status(400).json({ ok: false, error: "bad_url" });
     }
 
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 8000);
+    const signal = AbortSignal.timeout(8000);
     let upstream;
     try {
-      upstream = await fetch(target, {
-        signal: ctl.signal,
-        headers: { Accept: "image/*", "User-Agent": "AniFlick/1.0 (poster proxy)" },
-      });
+      // Check every redirect destination before contacting it.
+      for (let hops = 0; ; hops++) {
+        upstream = await fetch(target, {
+          signal,
+          redirect: "manual",
+          headers: { Accept: "image/*", "User-Agent": "AniFlick/1.0 (poster proxy)" },
+        });
+        if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+        const location = upstream.headers.get("location");
+        await upstream.body?.cancel();
+        if (!location || hops >= 2) throw new Error("Invalid cover redirect");
+        target = new URL(location, target);
+        if (target.protocol !== "https:" || !COVER_PROXY_HOSTS.has(target.hostname)) {
+          throw new Error("Disallowed cover redirect");
+        }
+      }
+      if (!upstream.ok) {
+        await upstream.body?.cancel();
+        return res.status(upstream.status).json({ ok: false, error: "cover_unavailable" });
+      }
+      const upstreamCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+      if (!/^image\/(jpeg|png|gif|webp|avif)$/.test(upstreamCt) || !upstream.body) {
+        await upstream.body?.cancel();
+        return res.status(502).json({ ok: false, error: "cover_unavailable" });
+      }
+      const size = Number(upstream.headers.get("content-length"));
+      if (size > COVER_PROXY_MAX_BYTES) {
+        await upstream.body.cancel();
+        return res.status(413).json({ ok: false, error: "cover_too_large" });
+      }
+      let length = 0;
+      const chunks = [];
+      for await (const chunk of upstream.body) {
+        length += chunk.byteLength;
+        if (length > COVER_PROXY_MAX_BYTES) {
+          return res.status(413).json({ ok: false, error: "cover_too_large" });
+        }
+        chunks.push(chunk);
+      }
+      res.set("Content-Type", upstreamCt);
+      res.set("Cache-Control", "public, max-age=86400");
+      return res.send(Buffer.concat(chunks, length));
     } catch {
       return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    } finally {
-      clearTimeout(timer);
     }
-    if (!upstream.ok) {
-      return res.status(upstream.status).json({ ok: false, error: "cover_unavailable" });
-    }
-    /* fetch() follows redirects: re-validate the FINAL host (audit C4-cover),
-       so a redirect off the allowlisted host cannot smuggle content in. */
-    let finalUrl;
-    try {
-      finalUrl = new URL(upstream.url);
-    } catch {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    }
-    if (finalUrl.protocol !== "https:" || !COVER_PROXY_HOSTS.has(finalUrl.hostname)) {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    }
-    const buf = Buffer.from(await upstream.arrayBuffer());
-    if (buf.length > COVER_PROXY_MAX_BYTES) {
-      return res.status(413).json({ ok: false, error: "cover_too_large" });
-    }
-    /* Never serve the upstream Content-Type verbatim (audit C4-cover): an
-       image proxy must only ever serve images. A text/html or SVG response
-       from the upstream would otherwise render as AniFlick-origin content. */
-    const upstreamCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-    if (!/^(image\/jpeg|image\/png|image\/gif|image\/webp|image\/avif)$/.test(upstreamCt)) {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
-    }
-    res.set("Content-Type", upstreamCt);
-    res.set("Cache-Control", "public, max-age=86400");
-    res.send(buf);
   } catch (err) {
     next(err);
   }
@@ -1735,11 +1744,14 @@ app.post("/api/watchlist/:slug", requireAuth, (req, res) => {
   const title = db.prepare("SELECT slug FROM titles WHERE slug = ?").get(slug);
   if (!title) throw notFound("Title not found.");
 
-  const status = parseWatchlistStatus(req.body.status, "watching");
+  const existing = db.prepare("SELECT status, is_public FROM watchlist WHERE user_id = ? AND title_slug = ?")
+    .get(req.user.id, slug);
+  const status = parseWatchlistStatus(req.body.status, existing?.status ?? "watching");
   if (!status) {
     throw badRequest("Invalid watchlist status.");
   }
-  const isPublicInt = parseIsPublic(req.body.isPublic);
+  const isPublicInt = req.body.isPublic === undefined && existing
+    ? existing.is_public : parseIsPublic(req.body.isPublic);
   if (isPublicInt === null) {
     throw badRequest("isPublic must be a boolean.");
   }

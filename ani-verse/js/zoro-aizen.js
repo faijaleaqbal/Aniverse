@@ -4620,7 +4620,6 @@
     let megaPlayFrameLoaded = false;
 
     let animeggState = "unknown";
-    let animeggLoadToken = 0;
     let animeggFailTimer = null;
     const ANIMEGG_NO_PLAY_TIMEOUT_MS = 20000;
 
@@ -4631,37 +4630,14 @@
       return (titleData && titleData.anilistId) || null;
     }
 
-    async function resolveAnimeggStreamUrl(epNum) {
-      const id = animeggAniListId();
-      if (!id) {
-        animeggState = "unavailable";
-        return null;
-      }
-      animeggState = "unknown";
-      const url = await probeAnimegg(epNum);
-      return url || null;
-    }
-
     async function probeAnimegg(epNum) {
       const id = animeggAniListId();
-      if (!ANIMEGG_ENABLED) {
-        animeggState = "unavailable";
-        return null;
-      }
-      if (!id) {
-        animeggState = "unavailable";
-        return null;
-      }
+      if (!ANIMEGG_ENABLED || !id) return null;
       try {
-        
         const res = await api(`/api/animegg/${encodeURIComponent(id)}/${encodeURIComponent(epNum)}`, { timeoutMs: 45000 });
         const d = res && res.data;
-        const ok = !!(d && d.available && (d.embedUrl || d.url));
-        animeggState = ok ? "available" : "unavailable";
-        
-        return ok ? (d.embedUrl || d.url) : null;
+        return d && d.available ? (d.embedUrl || d.url || null) : null;
       } catch {
-        animeggState = "unavailable";
         return null;
       }
     }
@@ -4800,6 +4776,7 @@
     
     const MEGAPLAY_NO_PLAY_TIMEOUT_MS = 12000;
     let loadToken = 0;
+    let secondaryProbeTimer = null;
     let zokoFailTimer = null;
     let zokoNoPlayTimer = null; // backstop: ready fired but playback never started
     let zokoNoPlaybackTimer = null; // load-start deadline: no playback evidence at all
@@ -4818,6 +4795,7 @@
     let pendingSwitchWatchdog = false; // consumed by the switch's load
 
     function clearPlayerTimersAndProbes() {
+      if (secondaryProbeTimer !== null) { clearTimeout(secondaryProbeTimer); secondaryProbeTimer = null; }
       if (zokoFailTimer) { clearTimeout(zokoFailTimer); zokoFailTimer = null; }
       if (zokoNoPlayTimer) { clearTimeout(zokoNoPlayTimer); zokoNoPlayTimer = null; }
       if (zokoNoPlaybackTimer) { clearTimeout(zokoNoPlaybackTimer); zokoNoPlaybackTimer = null; }
@@ -5493,7 +5471,6 @@
       initWatchVoteWidget(t.catalogSlug || progressKey);
       renderEpisodesGrid();
       updateEpisodeNavState();
-      ensureVidstream3Probed(currentEp);
       loadWatchRecommendations();
       markContentReady();
       return true;
@@ -5645,7 +5622,6 @@
       initWatchVoteWidget(titleData.slug || currentSlug);
       renderEpisodesGrid();
       updateEpisodeNavState();
-      ensureVidstream3Probed(currentEp);
       
       loadWatchRecommendations();
       markContentReady();
@@ -6014,7 +5990,6 @@
       playerSettled = false;
       
       animeggState = "unknown";
-      animeggLoadToken++;
 
       if (iframe && iframe.src && iframe.src !== "about:blank") {
         iframe.src = "about:blank";
@@ -6051,16 +6026,10 @@
         updateTrackLabel();
       }
 
-      const probePromise = activeServer === "zoko" && !isLive ? probeDubAvailability(epNum) : null;
-
-      ensureVidstream3Probed(epNum);
-
-      if (activeServer !== ANIMEGG_SERVER_ID) {
-        const bgToken = animeggLoadToken;
-        probeAnimegg(epNum).then(() => {
-          if (bgToken === animeggLoadToken) applyAnimeggPill();
-        }).catch(() => {});
-      }
+      const probePromise = activeServer === "zoko" && !isLive &&
+        preferredTrack === "dub" && typeof knownAvail !== "boolean"
+        ? waitForStartupDub(probeDubAvailability(epNum))
+        : null;
 
       const epSearchInput = document.getElementById("ep-search-input");
       if (epSearchInput && epSearchInput.value) {
@@ -6183,9 +6152,13 @@
           applyTrackPill(currentTrack);
         } else if (preferredTrack === "dub") {
           
-          const avail = typeof knownAvail === "boolean" ? knownAvail : await probePromise;
+          const avail = typeof knownAvail === "boolean"
+            ? knownAvail : await (probePromise || waitForStartupDub(probeDubAvailability(epNum)));
           if (token !== loadToken || currentEp !== epNum) return; // superseded while probing
-          currentTrack = avail === true ? "dub" : "sub";
+          currentTrack = preferredTrack === "dub" ? (avail === true ? "dub" : "sub") : preferredTrack;
+          if (preferredTrack === "dub" && avail === null) {
+            showToast("Dub check is taking longer. Starting with Sub; select Dub to try again.", "!", 3500);
+          }
           applyTrackPill(currentTrack);
         } else {
           
@@ -6199,11 +6172,14 @@
       if (activeServer === "backup") {
         streamUrl = getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true);
       } else if (activeServer === VIDSTREAM3_SERVER_ID) {
+        // Key the state to this episode before reading it; the last episode
+        // may have had different Hindi availability.
+        const pendingHindi = ensureVidstream3Probed(currentEp);
         const avail = vidstream3State === "available"
           ? true
           : vidstream3State === "unavailable"
           ? false
-          : await ensureVidstream3Probed(currentEp);
+          : await pendingHindi;
         if (token !== loadToken || currentEp !== epNum) return;
         applyServerUI();
         if (!avail) {
@@ -6223,7 +6199,7 @@
         streamUrl = getMegaPlayEmbedUrl(currentEp, currentTrack);
       } else if (activeServer === ANIMEGG_SERVER_ID) {
         
-        const url = await resolveAnimeggStreamUrl(currentEp);
+        const url = await probeAnimegg(currentEp);
         if (token !== loadToken || currentEp !== epNum) return; // superseded while resolving
         if (!url) {
           
@@ -6235,6 +6211,8 @@
           showAnimeggUnavailableNote("This episode isn't available on the animegg player.");
           return;
         }
+        animeggState = "available";
+        applyAnimeggPill();
         streamUrl = url;
       } else {
         
@@ -6310,8 +6288,25 @@
         if (bigPlay) bigPlay.style.display = "none";
       }
 
-      // Reload comments for this episode
-      if (reloadComments) reloadComments(true);
+      // Optional provider checks should not compete with the first iframe request.
+      secondaryProbeTimer = setTimeout(() => {
+        secondaryProbeTimer = null;
+        if (token !== loadToken) return;
+        if (activeServer !== VIDSTREAM3_SERVER_ID) ensureVidstream3Probed(epNum);
+        if (activeServer !== ANIMEGG_SERVER_ID) {
+          probeAnimegg(epNum).then((url) => {
+            if (token !== loadToken) return;
+            animeggState = url ? "available" : "unavailable";
+            applyAnimeggPill();
+          });
+        }
+        if (activeServer === "zoko" && !isLive && typeof dubAvailability.get(Number(epNum)) !== "boolean" && !probePromise) {
+          probeDubAvailability(epNum);
+        }
+      }, 350);
+
+      // Reload only when this episode is not already loaded or in flight.
+      if (reloadComments) reloadComments();
     }
 
     // Support browser back/forward history without full reload
@@ -6352,16 +6347,29 @@
       updateTrackLabel();
     }
 
+    async function waitForStartupDub(probe) {
+      let timer;
+      try {
+        return await Promise.race([
+          probe,
+          new Promise((resolve) => { timer = setTimeout(() => resolve(null), 1500); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     function probeDubAvailability(epNum) {
       const key = Number(epNum);
+      const known = dubAvailability.get(key);
+      if (typeof known === "boolean") return Promise.resolve(known);
       if (dubProbes.has(key)) return dubProbes.get(key);
       const p = api(`/api/dub-availability/${encodeURIComponent(currentSlug)}/${key}`).then((res) => {
-        const avail =
-          res.ok && res.data && typeof res.data.available === "boolean" ? res.data.available : null;
-        dubAvailability.set(key, avail);
+        const avail = res.ok && res.data && typeof res.data.available === "boolean" ? res.data.available : null;
+        if (avail !== null) dubAvailability.set(key, avail);
         if (key === Number(currentEp)) updateTrackLabel();
         return avail;
-      });
+      }).finally(() => dubProbes.delete(key));
       dubProbes.set(key, p);
       return p;
     }
@@ -6411,6 +6419,7 @@
       label.textContent = avail === true ? "SUB / DUB" : "SUB";
     }
 
+    let trackClickToken = 0;
     if (trackSwitcher) {
       trackSwitcher.querySelectorAll(".server-pill").forEach((pill) => {
         pill.addEventListener("click", async () => {
@@ -6418,6 +6427,8 @@
           if (activeServer === "backup" || activeServer === ANIMEGG_SERVER_ID || isHindiServer(activeServer)) return;
           const requestedTrack = pill.dataset.track || "sub";
           const epAtClick = currentEp;
+          const tokenAtClick = loadToken;
+          const click = ++trackClickToken;
 
           if (activeServer === "megaplay") {
             
@@ -6449,7 +6460,7 @@
             }
             updateTrackLabel();
             
-            if (currentEp !== epAtClick) return;
+            if (click !== trackClickToken || tokenAtClick !== loadToken || activeServer !== "zoko" || currentEp !== epAtClick) return;
             if (avail !== true) {
               showToast(
                 avail === false
@@ -7047,8 +7058,8 @@
       if (!iframe) return;
       iframe.addEventListener("load", () => {
         const loadedSrc = iframe.getAttribute("src") || "";
+        if (!loadedSrc || loadedSrc === "about:blank") return;
         if (activeServer === "backup") {
-          if (!loadedSrc || loadedSrc === "about:blank") return;
           markPlayerSettled();
           playerEp = currentEp;
           // B1 sandbox (no allow-same-origin) makes the iframe opaque-origin, so
@@ -7076,7 +7087,6 @@
           return;
         }
         if (isHindiServer(activeServer)) {
-          if (!loadedSrc || loadedSrc === "about:blank") return;
           markPlayerSettled();
           playerReady = true;
           playerEp = currentEp;
@@ -7213,15 +7223,23 @@
     loadCommentTurnstile();
 
     let loadedEpisode = null;
+    let pendingEpisode = null;
+    let commentRequest = 0;
 
     async function loadComments(force = false) {
       if (!list) return;
-      if (!force && loadedEpisode === activeEpisode) return;
+      const epAtRequest = activeEpisode;
+      if (!force && (loadedEpisode === epAtRequest || pendingEpisode === epAtRequest)) return;
 
-      const res = await api(`/api/comments/${encodeURIComponent(slug)}/${activeEpisode}`);
+      const request = ++commentRequest;
+      pendingEpisode = epAtRequest;
+      const res = await api(`/api/comments/${encodeURIComponent(slug)}/${epAtRequest}`);
+      if (request !== commentRequest) return;
+      pendingEpisode = null;
+      if (activeEpisode !== epAtRequest) return;
       if (res.ok && res.data && res.data.comments) {
         const comments = res.data.comments;
-        loadedEpisode = activeEpisode;
+        loadedEpisode = epAtRequest;
         if (countEl) countEl.textContent = `${comments.length} Comments`;
         if (comments.length === 0) {
           list.innerHTML = `<p class="comments-empty-msg">No comments on this episode yet. Be the first to start the discussion!</p>`;

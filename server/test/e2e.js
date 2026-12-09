@@ -14,7 +14,7 @@ process.env.ANIVERSE_TRUST_PROXY = "1";
 process.env.ANIVERSE_API_RATE_MAX = "30";
 process.env.ANIVERSE_GLOBAL_RATE_MAX = "50";
 const { app, db } = await import("./setup-db.js");
-const { clearAniListCache } = await import("../src/anilist.js");
+const { anilistQuery, clearAniListCache } = await import("../src/anilist.js");
 /* Dynamic import AFTER setup-db (like anilist.js above): oauth.js pulls in
    db.js, which reads DB_PATH at import time — a static import here would
    open the live database instead of the temp test one. */
@@ -64,7 +64,7 @@ globalThis.fetch = async (input, init) => {
     if (!anilistResponder) {
       throw new Error("AniList mock: no responder installed");
     }
-    return anilistResponder(body);
+    return anilistResponder(body, init);
   }
   return realFetch(input, init);
 };
@@ -4655,7 +4655,9 @@ async function runTests() {
         };
       }
 
-      function runWatchHarness({ zokoHealthy = true, liveFailuresBeforeOk = 0 } = {}) {
+      function runWatchHarness({
+        zokoHealthy = true, liveFailuresBeforeOk = 0, curated = false, preferredTrack = "sub",
+      } = {}) {
         const timers = [];
         const intervals = [];
         const byId = new Map();
@@ -4858,9 +4860,13 @@ async function runTests() {
         let liveCalls = 0;
         let vidstream3ProbeCalls = 0;
         const zokoProbeUrls = [];
+        const requestedPaths = [];
+        let resolveDub;
+        const pendingDub = new Promise((resolve) => { resolveDub = resolve; });
+        const search = curated ? "?slug=watch-startup-test&ep=1" : "?live=177709&ep=1";
 
         const windowObj = {
-          location: { search: "?live=177709&ep=1", href: "https://aniflick.duckdns.org/watch?live=177709&ep=1", origin: "https://aniflick.duckdns.org" },
+          location: { search, href: `https://aniflick.duckdns.org/watch${search}`, origin: "https://aniflick.duckdns.org" },
           history: { replaceState: () => {} },
           outerWidth: 1280, innerWidth: 1280, outerHeight: 800, innerHeight: 800,
           scrollY: 0,
@@ -4875,6 +4881,7 @@ async function runTests() {
         windowObj.localStorage = createStorage();
         windowObj.sessionStorage = createStorage();
         windowObj.localStorage.setItem("aizen_intro_seen", "1");
+        windowObj.localStorage.setItem("av_zoko_track", preferredTrack);
 
         const sandboxFetch = async (input, init) => {
           const url = typeof input === "string" ? input : input.url;
@@ -4886,6 +4893,17 @@ async function runTests() {
             return new Response("", { status: 200 });
           }
           if (url.startsWith("/")) {
+            requestedPaths.push(url);
+            if (curated && url === "/api/titles/watch-startup-test") {
+              return jsonResponse({
+                title: { slug: "watch-startup-test", malId: 58939, title: "Startup Test", episodes: 1 },
+                episodes: [{ ep_num: 1, title: "Pilot" }],
+              });
+            }
+            if (curated && url === "/api/titles/watch-startup-test/episodes/1") {
+              return jsonResponse({ episode: { epNum: 1, title: "Pilot", durationSec: 1440, savedPositionSec: 85 } });
+            }
+            if (curated && url === "/api/dub-availability/watch-startup-test/1") return pendingDub;
             if (url.startsWith("/api/live/")) {
               liveCalls++;
               if (liveCalls <= liveFailuresBeforeOk) {
@@ -4934,6 +4952,8 @@ async function runTests() {
           vidstream3Pill,
           rangeTabs,
           zokoProbeUrls,
+          requestedPaths,
+          finishDub: (available) => resolveDub(jsonResponse({ available })),
           getLiveCalls: () => liveCalls,
           getVidstream3ProbeCalls: () => vidstream3ProbeCalls,
           triggerDomContentLoaded: async () => {
@@ -4968,6 +4988,33 @@ async function runTests() {
             }),
           },
         });
+
+        // A slow optional resolver must not block Sub, and a saved Dub
+        // preference gets a bounded startup wait without switching mid-play.
+        for (const preferredTrack of ["sub", "dub"]) {
+          const run = runWatchHarness({ curated: true, preferredTrack });
+          try {
+            const title = "/api/titles/watch-startup-test";
+            assert.deepEqual(run.requestedPaths, [title, title + "/episodes/1"], "prefetch both required requests before DOMContentLoaded");
+            await run.triggerDomContentLoaded();
+            const frame = run.byId.get("zoko-embed-frame");
+            if (preferredTrack === "sub") {
+              assert.match(frame.src, /\/sub\?/);
+            } else {
+              assert.equal(frame.src, "about:blank", "a saved Dub preference gets a brief chance to resolve");
+              await new Promise((resolve) => setTimeout(resolve, 1150));
+              assert.match(frame.src, /\/sub\?/, "slow Dub probe cannot indefinitely block startup");
+              run.finishDub(true);
+              await new Promise((resolve) => setTimeout(resolve, 30));
+              assert.match(frame.src, /\/sub\?/, "a late probe must not switch the playing track");
+            }
+            assert.equal(run.requestedPaths.filter((path) => path === title + "/episodes/1").length, 1);
+            assert.equal(run.requestedPaths.filter((path) => path.startsWith("/api/dub-availability/")).length, 1);
+          } finally {
+            run.finishDub(false);
+            run.cleanup();
+          }
+        }
 
         // Case A: First load with transient 502 -> retries automatically, no first-load error,
         // 12 episodes render, Vidstream-3 button visible on load, Zoko URL uses MAL 58939.
@@ -5385,6 +5432,37 @@ async function runTests() {
       }
     });
 
+    await test("AniList deadline remains active while reading a slow response", async () => {
+      const timeout = AbortSignal.timeout;
+      const responder = anilistResponder;
+      let attempts = 0;
+      try {
+        AbortSignal.timeout = () => timeout(25);
+        anilistResponder = async (_body, { signal }) => {
+          attempts++;
+          if (attempts === 2) return jsonResponse({ data: { ready: true } });
+          return {
+            status: 200,
+            ok: true,
+            json: () => new Promise((resolve, reject) => {
+              const backup = setTimeout(() => resolve({ data: { ready: false } }), 200);
+              signal.addEventListener("abort", () => {
+                clearTimeout(backup);
+                reject(signal.reason);
+              }, { once: true });
+            }),
+          };
+        };
+        const data = await anilistQuery("query { ReadyDeadlineFixture }", {});
+        assert.equal(data.ready, true);
+        assert.equal(attempts, 2, "body timeout should trigger the normal retry");
+      } finally {
+        AbortSignal.timeout = timeout;
+        anilistResponder = responder;
+        clearAniListCache();
+      }
+    });
+
     // Batch B (Item 7): Watch-list statuses + public toggle + filtering
     await test("Batch B Item 7: watchlist statuses, isPublic toggle, ?status= filter, validation, auth", async () => {
       const unauthGet = await fetch(`${baseUrl}/api/watchlist`);
@@ -5449,6 +5527,19 @@ async function runTests() {
         });
         assert.equal(updateRes.status, 200);
         assert.deepEqual((await updateRes.json()).entry, {
+          slug: "kagerou-protocol",
+          status: "completed",
+          isPublic: false,
+        });
+
+        // Older clients omit the optional values; this must not reset privacy.
+        const unchanged = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: "{}",
+        });
+        assert.equal(unchanged.status, 200);
+        assert.deepEqual((await unchanged.json()).entry, {
           slug: "kagerou-protocol",
           status: "completed",
           isPublic: false,
@@ -5533,7 +5624,7 @@ async function runTests() {
       assert.ok(!(/(?!©|®|™)\p{Extended_Pictographic}/u).test(profileHtml), "profile.html has no emojis");
 
       assert.ok(/zoro-aizen\.css\?v=(?:39|40|41|42|43|44|45)\b/.test(watchHtml), "watch.html bumped CSS version");
-      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62|63)\b/.test(watchHtml), "watch.html bumped JS version");
+      assert.ok(/zoro-aizen\.js\?v=(?:53|54|55|56|57|58|59|60|61|62|63|64)\b/.test(watchHtml), "watch.html bumped JS version");
       assert.ok(css.includes(".watch-vote-card") && css.includes(".detail-watchlist-popup") && css.includes(".wl-filter-pill"), "zoro-aizen.css styles Batch B widgets");
       assert.ok(js.includes("refreshDetailUserRating") && js.includes('id="detail-user-rating-value"') && js.includes("No ratings yet"), "detail page shows the user rating from /api/votes (or No ratings yet)");
     });
@@ -5925,7 +6016,7 @@ async function runTests() {
         "about.html", "contact.html", "dmca.html", "faq.html", "privacy.html", "terms.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62|63)\b/.test(html), `${file} bumped zoro-aizen.js`);
+        assert.ok(/zoro-aizen\.js\?v=(?:55|56|57|58|59|60|61|62|63|64)\b/.test(html), `${file} bumped zoro-aizen.js`);
         assert.ok(!html.includes("zoro-aizen.js?v=54"), `${file} has no stale zoro-aizen.js?v=54`);
       }
       assert.ok(detailHtml.includes('id="detail-meta"'), "detail.html has #detail-meta");
@@ -6105,7 +6196,7 @@ async function runTests() {
         "terms.html", "news.html", "guides.html",
       ]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes("zoro-aizen.js?v=63"), `${file} bumped zoro-aizen.js to v=63`);
+        assert.ok(/zoro-aizen\.js\?v=(?:63|64)\b/.test(html), `${file} uses a current zoro-aizen.js version`);
         assert.ok(!html.includes("zoro-aizen.js?v=62"), `${file} has no stale zoro-aizen.js?v=62`);
         assert.ok(html.includes("zoro-aizen.css?v=45"), `${file} bumped zoro-aizen.css to v=45`);
         assert.ok(!html.includes("zoro-aizen.css?v=44"), `${file} has no stale zoro-aizen.css?v=44`);

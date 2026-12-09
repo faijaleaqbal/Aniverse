@@ -111,25 +111,44 @@ public class Api {
         }
     }
 
-    /** Browse rails: sort=trending|popular|top|newest|az, optional extra query. */
-    public static void browse(String sort, String extra, int page, int perPage, Callback<List<Title>> cb) {
-        String q = "/api/browse?sort=" + enc(sort) + "&page=" + page + "&perPage=" + perPage
-                + (extra != null ? extra : "");
-        get(q, new Callback<JSONObject>() {
-            @Override public void onResult(JSONObject o) {
-                cb.onResult(parseResults(o));
+    public static final class TitlePage {
+        public final List<Title> items;
+        public final int page;
+        public final boolean hasNextPage;
+
+        TitlePage(JSONObject response, int requestedPage) {
+            items = parseResults(response);
+            JSONObject info = response.optJSONObject("pageInfo");
+            page = info == null ? requestedPage : info.optInt("currentPage", requestedPage);
+            hasNextPage = info != null && info.optBoolean("hasNextPage", false);
+        }
+    }
+
+    private static void getTitlePage(String path, int page, Callback<TitlePage> cb) {
+        get(path, new Callback<JSONObject>() {
+            @Override public void onResult(JSONObject response) {
+                cb.onResult(new TitlePage(response, page));
             }
             @Override public void onError(Exception e) { cb.onError(e); }
         });
     }
 
-    public static void search(String query, int page, Callback<List<Title>> cb) {
-        get("/api/search?q=" + enc(query) + "&page=" + page, new Callback<JSONObject>() {
-            @Override public void onResult(JSONObject o) {
-                cb.onResult(parseResults(o));
-            }
+    /** Browse rails: sort=trending|popular|top|newest|az, optional extra query. */
+    public static void browse(String sort, String extra, int page, int perPage, Callback<List<Title>> cb) {
+        browsePage(sort, extra, page, perPage, new Callback<TitlePage>() {
+            @Override public void onResult(TitlePage result) { cb.onResult(result.items); }
             @Override public void onError(Exception e) { cb.onError(e); }
         });
+    }
+
+    public static void browsePage(String sort, String extra, int page, int perPage, Callback<TitlePage> cb) {
+        String path = "/api/browse?sort=" + enc(sort) + "&page=" + page + "&perPage=" + perPage
+                + (extra != null ? extra : "");
+        getTitlePage(path, page, cb);
+    }
+
+    public static void search(String query, int page, Callback<TitlePage> cb) {
+        getTitlePage("/api/search?q=" + enc(query) + "&page=" + page, page, cb);
     }
 
     /** Detail by catalog slug. */

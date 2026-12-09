@@ -23,7 +23,9 @@ public class BrowseActivity extends AppCompatActivity {
     private final List<Title> items = new ArrayList<>();
     private String sort = "trending";
     private int page = 1;
-    private boolean loadingMore = false;
+    private boolean loadingRequest = false;
+    private boolean hasNextPage = false;
+    private int requestSerial = 0;
 
     private static final String[][] TABS = {
             {"trending", "Trending"},
@@ -67,22 +69,20 @@ public class BrowseActivity extends AppCompatActivity {
             b.setOnClickListener(v -> {
                 sort = (String) v.getTag();
                 page = 1;
+                hasNextPage = false;
+                findViewById(R.id.btn_more).setVisibility(View.GONE);
                 refreshTabs();
-                load(false);
+                load(1, false);
             });
             tabs.addView(b);
         }
 
         findViewById(R.id.btn_more).setOnClickListener(v -> {
-            if (!loadingMore) {
-                loadingMore = true;
-                page++;
-                load(true);
-            }
+            if (!loadingRequest && hasNextPage) load(page + 1, true);
         });
 
         refreshTabs();
-        load(false);
+        load(1, false);
     }
 
     private void refreshTabs() {
@@ -97,25 +97,31 @@ public class BrowseActivity extends AppCompatActivity {
         }
     }
 
-    private void load(boolean append) {
+    private void load(int requestedPage, boolean append) {
+        int request = ++requestSerial;
+        loadingRequest = true;
         loading.setVisibility(View.VISIBLE);
         emptyText.setVisibility(View.GONE);
-        Api.browse(sort, null, page, 20, new Api.Callback<List<Title>>() {
-            @Override public void onResult(List<Title> res) {
+        Api.browsePage(sort, null, requestedPage, 20, new Api.Callback<Api.TitlePage>() {
+            @Override public void onResult(Api.TitlePage result) {
                 runOnUiThread(() -> {
+                    if (request != requestSerial || isFinishing() || isDestroyed()) return;
                     loading.setVisibility(View.GONE);
-                    loadingMore = false;
+                    loadingRequest = false;
                     if (!append) items.clear();
-                    items.addAll(res);
+                    if (!append || result.page >= requestedPage) items.addAll(result.items);
+                    page = result.page;
+                    hasNextPage = result.hasNextPage;
                     adapter.notifyDataSetChanged();
-                    findViewById(R.id.btn_more).setVisibility(res.size() >= 20 ? View.VISIBLE : View.GONE);
+                    findViewById(R.id.btn_more).setVisibility(hasNextPage ? View.VISIBLE : View.GONE);
                     emptyText.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
                 });
             }
             @Override public void onError(Exception e) {
                 runOnUiThread(() -> {
+                    if (request != requestSerial || isFinishing() || isDestroyed()) return;
                     loading.setVisibility(View.GONE);
-                    loadingMore = false;
+                    loadingRequest = false;
                     Toast.makeText(BrowseActivity.this, "Couldn't load. Check your connection.", Toast.LENGTH_SHORT).show();
                 });
             }

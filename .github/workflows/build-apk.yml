@@ -2,11 +2,18 @@ name: Build AniFlick APK
 
 on:
   push:
-    branches: [master]
+    branches: [master, "fix/**"]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/build-apk.yml'
+  pull_request:
     paths:
       - 'mobile/**'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -29,7 +36,7 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug -p mobile --stacktrace
+        run: gradle :app:testDebugUnitTest :app:assembleDebug -p mobile --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:

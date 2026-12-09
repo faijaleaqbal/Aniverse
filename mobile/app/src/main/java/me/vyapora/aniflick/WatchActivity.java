@@ -64,10 +64,8 @@ public class WatchActivity extends AppCompatActivity {
         plp.height = screenW * 9 / 16;
         playerContainer.setLayoutParams(plp);
 
-        // Record the watch (feeds Continue Watching + History, like the website).
-        if (Auth.isLoggedIn(this) && title.slug != null) {
-            Api.postProgress(title.slug, ep, 0, getIntent().getIntExtra("duration", 0));
-        }
+        // The native embed does not expose verified playback progress.
+        // Opening it must not overwrite a position saved on the web.
         trackRow = findViewById(R.id.track_row);
         epLabel = findViewById(R.id.ep_label);
         btnPrev = findViewById(R.id.btn_prev);
@@ -201,7 +199,7 @@ public class WatchActivity extends AppCompatActivity {
             }
         });
 
-        selectPlayer(Players.ZOKO);
+        selectPlayer(Players.defaultPlayer(title));
         setupEpisodeStrip();
         loadUpNext();
     }
@@ -308,6 +306,10 @@ public class WatchActivity extends AppCompatActivity {
     }
 
     private void selectPlayer(String id) {
+        if (Players.urlFor(id, title, ep, zokoTrack) == null) {
+            Toast.makeText(this, "This player isn't available for this title.", Toast.LENGTH_SHORT).show();
+            return;
+        }
         player = id;
         refreshPlayerButtons();
         loadCurrent();
@@ -362,10 +364,18 @@ public class WatchActivity extends AppCompatActivity {
             webView.getWebChromeClient().onHideCustomView();
             return;
         }
-        if (webView.canGoBack()) {
-            webView.goBack();
-            return;
-        }
         super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        if (webView != null) {
+            if (customView != null) webView.getWebChromeClient().onHideCustomView();
+            webView.stopLoading();
+            if (webView.getParent() instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) webView.getParent()).removeView(webView);
+            }
+            webView.destroy();
+        }
+        super.onDestroy();
     }
 }
