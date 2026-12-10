@@ -43,7 +43,7 @@ import {
   ZOKO_DEFAULT_COLOR,
 } from "./config.js";
 import { db } from "./db.js";
-import { resolveSlug } from "./catalog.js";
+import { resolveSlug, VERIFIED_ANILIST_BY_MAL } from "./catalog.js";
 import { buildEmbedUrl, ZOKO_SOURCES, ZOKO_TRACKS } from "./zoko.js";
 import { checkDubAvailability } from "./dub-check.js";
 import { resolveAnimegg } from "./animegg.js";
@@ -98,7 +98,7 @@ import {
   titleView,
 } from "./utils.js";
 import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
-import { renderDetailHtml } from "./seo.js";
+import { CANONICAL_ORIGIN, catalogueCards, pageTemplate, renderDetailHtml, renderSitemap } from "./seo.js";
 import { resolveTmdbInfo } from "./tmdb.js";
 import { checkVidstream3Availability, withHindiAvailability } from "./hindi.js";
 
@@ -947,7 +947,8 @@ function catalogIndex() {
   const byAnilist = new Map();
   for (const row of rows) {
     if (row.mal_id != null) byMal.set(Number(row.mal_id), row);
-    if (row.anilist_id != null) byAnilist.set(Number(row.anilist_id), row);
+    const id = VERIFIED_ANILIST_BY_MAL.get(row.mal_id);
+    if (id) byAnilist.set(id, row);
   }
   /* Probe-backed DUB counts by slug, so a live result that IS a catalog
      title carries the SAME dub number as its spotlight/detail cards. */
@@ -960,7 +961,7 @@ function catalogIndex() {
    as the fallback — the two catalogs disagree on some ids). */
 function catalogRowFor(live, index) {
   if (!live) return null;
-  if (live.malId != null && index.byMal.has(live.malId)) return index.byMal.get(live.malId);
+  if (live.malId != null) return index.byMal.get(live.malId) || null;
   if (live.anilistId != null && index.byAnilist.has(live.anilistId)) return index.byAnilist.get(live.anilistId);
   return null;
 }
@@ -1365,7 +1366,11 @@ app.get("/api/live/:anilistId", async (req, res, next) => {
       return res.status(404).json({ ok: false, error: "not_available" });
     }
     const index = catalogIndex();
-    res.json({ ok: true, title: withCatalogSlug(title, index) });
+    res.json({ ok: true, title: {
+      ...withCatalogSlug(title, index),
+      relations: title.relations?.map(item => withCatalogSlug(item, index)),
+      recommendations: title.recommendations?.map(item => withCatalogSlug(item, index)),
+    } });
   } catch (err) {
     if (err instanceof AniListBusyError) return busyResponse(res);
     next(err);
@@ -2395,6 +2400,14 @@ app.use((req, res, next) => {
 });
 
 app.get(["/detail", "/detail.html"], (req, res, next) => {
+  if (req.query.live !== undefined) {
+    const live = req.query.live;
+    if (typeof live !== "string" || !/^[1-9]\d*$/.test(live)) return next();
+    const row = catalogIndex().byAnilist.get(Number(live));
+    if (!row) return next();
+    // Keep the live URL. Resume history and reminders can use the live ID.
+    return res.set("Cache-Control", "no-store").type("html").send(renderDetailHtml(titleView(row), { liveId: live }));
+  }
   const rawSlug =
     typeof req.query.slug === "string"
       ? req.query.slug.trim()
@@ -2442,13 +2455,9 @@ const NO_CACHE_FILE_OPTS = {
    query string (?live=…&ep=…), same as /watch.html does today. These sit
    after all /api/* routes and the static handler, so neither is affected. */
 const NAMED_PAGES = {
-  home: "home.html",
-  browse: "browse.html",
   watch: "watch.html",
   detail: "detail.html",
-  schedule: "schedule.html",
   genres: "genres.html",
-  "az-list": "az-list.html",
   profile: "profile.html",
   settings: "settings.html",
   faq: "faq.html",
@@ -2468,6 +2477,75 @@ const NAMED_PAGES = {
      validated on GET — the page is static; the POST endpoint validates. */
   "reset-password": "reset-password.html",
 };
+function publicTitles() {
+  return db.prepare("SELECT * FROM titles ORDER BY name COLLATE NOCASE, slug").all().map(titleView);
+}
+
+const sitemapPages = ["/", "/home", "/browse", "/genres", "/az-list", "/schedule",
+  "/hindi-dubbed-anime", "/about", "/contact", "/dmca", "/faq", "/guides", "/news", "/privacy", "/terms"];
+
+// The offline availability map is keyed by show. Only the first season
+// with no episode offset can inherit an episode-one check from that map.
+function hindiCollection(titles) {
+  return titles.filter(t => t.hindiAvailable && t.tmdbSeason === 1 && t.tmdbEpisodeOffset === 0);
+}
+
+app.get("/hindi-dubbed-anime", (_req, res) => {
+  const titles = hindiCollection(publicTitles());
+  const title = "Hindi Dubbed Anime | AniFlick";
+  const intro = "Explore curated anime with Hindi audio identified for the opening episode. Open a title and check the server options for the episode you want.";
+  const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
+  const html = pageTemplate("browse")
+    .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
+    .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
+    .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
+    .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
+  const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime</h1>
+    <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
+    <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
+  res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
+});
+
+app.get("/schedule", (_req, res) => {
+  const now = new Date();
+  const dates = Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(now.getTime() - ((now.getUTCDay() + 6 - index + 7) % 7) * 86400000);
+    return day.toISOString().slice(0, 10);
+  });
+  let i = 0;
+  const html = pageTemplate("schedule").replace("<!-- date range -->", "Recent airing dates (UTC)")
+    .replaceAll('<time class="tab-day-date"></time>', () => {
+      const date = dates[i++];
+      return `<time class="tab-day-date" datetime="${date}">${date.slice(5)}</time>`;
+    });
+  res.type("html").set("Cache-Control", "no-cache").send(html);
+});
+
+app.get("/az-list", (req, res) => {
+  const letters = ["All", "0-9", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  const links = letters.map(letter => {
+    const url = letter === "All" ? "/az-list" : "/az-list?letter=" + letter;
+    return `<a class="az-chip" href="${url}">${letter}</a>`;
+  });
+  const letter = String(req.query.letter || "all").toUpperCase();
+  const titles = publicTitles().filter(t => letter === "ALL" ||
+    (letter === "0-9" ? /^\d/.test(t.name) : t.name.toUpperCase().startsWith(letter)));
+  res.type("html").set("Cache-Control", "no-cache").send(pageTemplate("az-list")
+    .replace("<!-- letter links -->", () => links.join(""))
+    .replace("<!-- catalogue cards -->", () => catalogueCards(titles)));
+});
+
+app.get("/sitemap.xml", (_req, res) => {
+  res.type("application/xml").set("Cache-Control", "no-cache").send(renderSitemap(publicTitles(), sitemapPages));
+});
+
+app.get(["/home", "/browse"], (req, res) => {
+  const name = req.path.slice(1).toLowerCase().replace(/\/$/, "");
+  const titles = name === "browse" && Object.keys(req.query).length ? [] : publicTitles();
+  const cards = catalogueCards(name === "home" ? titles.slice(0, 6) : titles);
+  res.type("html").set("Cache-Control", "no-cache").send(pageTemplate(name).replace("<!-- catalogue cards -->", () => cards));
+});
+
 for (const [name, file] of Object.entries(NAMED_PAGES)) {
   app.get(`/${name}`, (req, res) => {
     res.sendFile(path.join(SITE_ROOT, file), NO_CACHE_FILE_OPTS);

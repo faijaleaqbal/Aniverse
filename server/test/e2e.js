@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, unlinkSync } from "node:fs";
+import { readFileSync as readFile, writeFileSync, unlinkSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+// Source assertions compare the same text on Windows and Unix checkouts.
+function readFileSync(path, encoding) {
+  const contents = readFile(path, encoding);
+  return encoding === "utf8" ? contents.replaceAll("\r\n", "\n") : contents;
+}
+
 /* Self-contained test database: a temporary seeded + enriched DB (see
    setup-db.js). `npm test` needs no manual seed/metadata steps and never
    touches the live database. */
@@ -431,12 +437,12 @@ async function runTests() {
     const NAMED_PAGE_CHECKS = [
       ["/", "AniFlick - Watch Anime Online Free"],
       ["/home", "Watch Anime Online Free - AniFlick | Hindi Dubbed, Sub &amp; Dub"],
-      ["/browse", "Browse Anime - AniFlick (Zoro UI × Aizen Motion)"],
+      ["/browse", "Browse Anime by Genre, Format and Year | AniFlick"],
       ["/watch", "Watch Anime - AniFlick (Zoro UI × Aizen Engine)"],
       ["/detail", "Anime Details - AniFlick (Zoro UI × Aizen Motion)"],
-      ["/schedule", "Broadcast Schedule - AniFlick (Zoro UI × Aizen Motion)"],
-      ["/genres", "Anime Genres - AniFlick (Zoro UI × Aizen Motion)"],
-      ["/az-list", "A-Z Anime List - AniFlick (Zoro UI × Aizen Motion)"],
+      ["/schedule", "Anime Airing Schedule and Episode Times | AniFlick"],
+      ["/genres", "Explore Anime Genres | AniFlick"],
+      ["/az-list", "A–Z Anime Title Index | AniFlick"],
       ["/profile", "My Profile | AniFlick"],
       ["/settings", "Settings | AniFlick"],
       ["/faq", "Frequently Asked Questions | AniFlick"],
@@ -4101,7 +4107,7 @@ async function runTests() {
       const seriesHtml = await seriesRes.text();
       assert.ok(seriesHtml.includes('<base href="/">'), "/anime/:slug includes <base href=\"/\">");
       assert.ok(
-        seriesHtml.includes("<title>Watch Jujutsu Kaisen English Sub/Dub Online — AniFlick</title>"),
+        seriesHtml.includes("<title>Jujutsu Kaisen | AniFlick</title>"),
         "pretty URL serves per-anime <title>"
       );
       const descMatch = seriesHtml.match(/<meta name="description" content="([^"]*)">/);
@@ -4136,7 +4142,7 @@ async function runTests() {
       const legacyRes = await fetch(`${baseUrl}/detail.html?slug=kagerou-protocol`);
       assert.equal(legacyRes.status, 200);
       const legacyHtml = await legacyRes.text();
-      assert.ok(legacyHtml.includes("<title>Watch Jujutsu Kaisen English Sub/Dub Online — AniFlick</title>"));
+      assert.ok(legacyHtml.includes("<title>Jujutsu Kaisen | AniFlick</title>"));
       assert.ok(legacyHtml.includes('<link rel="canonical" href="https://aniflick.duckdns.org/anime/kagerou-protocol">'));
 
       // Unknown /anime/<slug> returns branded 404
@@ -4157,8 +4163,13 @@ async function runTests() {
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/kagerou-protocol</loc>"));
       assert.ok(xml.includes("<loc>https://aniflick.duckdns.org/anime/paper-cranes-at-dawn</loc>"));
       assert.ok(!xml.includes("detail.html?slug="), "sitemap must not use detail.html?slug=");
-      const locCount = (xml.match(/<loc>/g) || []).length;
-      assert.equal(locCount, 31, "sitemap has all 31 URLs (13 static + 18 catalog)");
+      const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => new URL(m[1]));
+      const paths = urls.map(u => u.pathname);
+      assert.equal(new Set(paths).size, paths.length);
+      assert.ok(urls.every(u => !u.search));
+      assert.deepEqual(paths.filter(p => p.startsWith("/anime/")).sort(),
+        db.prepare("SELECT slug FROM titles ORDER BY slug").all().map(t => "/anime/" + t.slug));
+      assert.ok(paths.includes("/az-list") && paths.includes("/hindi-dubbed-anime"));
     });
 
     await test("SEO: static pages include canonical and Open Graph tags", async () => {
@@ -6113,7 +6124,6 @@ async function runTests() {
         "24 Nov 2026",
         "Vidstream-3",
         "Nxsha",
-        "850+",
         "v2.3",
         "Aniverse",
         "AniFlick",
@@ -6286,7 +6296,7 @@ async function runTests() {
 
       for (const file of ["home.html", "index.html", "watch.html", "login.html", "404.html"]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes('<script src="/js/cookie-consent.js?v=1"></script>'), `${file} includes cookie-consent.js?v=1`);
+        assert.ok(html.includes('<script src="/js/cookie-consent.js?v=2"></script>'), `${file} includes cookie-consent.js?v=2`);
       }
       for (const excluded of ["google6cd0b735e15bd00c.html", "turnstile-widget.html"]) {
         const html = readFileSync(`${pagesDir}/${excluded}`, "utf8");

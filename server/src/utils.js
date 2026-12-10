@@ -1,6 +1,7 @@
 import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { resolveTmdbInfo } from "./tmdb.js";
+import { VERIFIED_ANILIST_BY_MAL } from "./catalog.js";
 import { withHindiAvailability } from "./hindi.js";
 
 const scrypt = promisify(scryptCallback);
@@ -143,6 +144,8 @@ export function userView(row) {
 
 export function titleView(row) {
   if (!row) return null;
+  // Older databases can retain a pre-correction season ID until the next seed.
+  const anilistId = VERIFIED_ANILIST_BY_MAL.get(row.mal_id) ?? row.anilist_id ?? null;
   const coverLocal = row.cover_local || null;
   const coverRemote = row.cover_remote || null;
   const bannerLocal = row.banner_local || null;
@@ -160,7 +163,7 @@ export function titleView(row) {
     tagline: row.tagline,
     synopsis: row.synopsis,
     malId: row.mal_id != null ? Number(row.mal_id) : null,
-    anilistId: row.anilist_id != null ? Number(row.anilist_id) : null,
+    anilistId,
     // Real metadata (Phase 1). `name` already carries the real display title.
     oldTitle: row.old_title || null,
     realTitle: row.real_title || row.name,
@@ -180,7 +183,7 @@ export function titleView(row) {
     bannerRemote,
     ...withHindiAvailability(
       resolveTmdbInfo({
-        anilistId: row.anilist_id != null ? Number(row.anilist_id) : null,
+        anilistId,
         malId: row.mal_id != null ? Number(row.mal_id) : null,
         kind: row.kind,
         preferMal: true,

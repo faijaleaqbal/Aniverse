@@ -12,6 +12,58 @@ const browser = await chromium.launch(bundledChromium ? {
   executablePath: await bundledChromium.executablePath(), args: bundledChromium.args,
 } : {});
 try {
+ const crawler = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+ const reader = await crawler.newPage();
+ const catalogue = (await (await crawler.request.get(base + '/api/titles?limit=100')).json()).titles;
+ for (const entry of ['/home', '/browse']) {
+   await reader.goto(base + entry);
+   const cards = reader.locator('#zoro-main-grid article a');
+   assert.equal(await cards.count(), entry === '/browse' ? catalogue.length : 6);
+   for (const href of (await cards.evaluateAll(nodes => nodes.map(n => n.getAttribute('href')))).slice(0, 5)) {
+     const title = catalogue.find(t => href === '/anime/' + t.slug);
+     const link = reader.getByRole('link', { name: title.name, exact: true }).first();
+     const [response] = await Promise.all([reader.waitForNavigation(), link.click()]);
+     assert.equal(response.status(), 200);
+     assert.equal(await reader.getByRole('heading', {level: 1}).innerText(), title.name);
+     assert.equal(await reader.locator('#detail-synopsis').innerText(), title.synopsis);
+     assert.equal(await reader.locator('link[rel=canonical]').getAttribute('href'), 'https://aniflick.duckdns.org' + href);
+     await reader.goBack();
+   }
+ }
+ for (const [live, slug] of [[20, 'sea-of-stars'], [21, 'ronin-of-the-neon-ward'], [113415, 'kagerou-protocol'],
+   [124194, 'zero-gravity-club'], [131681, 'salt-and-cinder']]) {
+   assert.equal((await reader.goto(base + '/detail?live=' + live)).status(), 200);
+   assert.equal(await reader.locator('h1').innerText(), catalogue.find(t => t.slug === slug).name);
+   assert.ok((await reader.locator('link[rel=canonical]').getAttribute('href')).endsWith('/anime/' + slug));
+   assert.ok((await reader.locator('#detail-watch-now').getAttribute('href')).includes('live=' + live));
+ }
+ for (const id of [10087, 114446]) {
+   await reader.goto(base + '/detail?live=' + id);
+   assert.equal(await reader.locator('link[rel=canonical]').count(), 0);
+ }
+ const sitemap = await (await crawler.request.get(base + '/sitemap.xml')).text();
+ for (const [,url] of sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+   assert.equal((await crawler.request.get(base + new URL(url).pathname, {maxRedirects:0})).status(), 200, url);
+ }
+ await reader.goto(base + '/hindi-dubbed-anime');
+ assert.equal(await reader.locator('h1').innerText(), 'Hindi Dubbed Anime');
+ const hindi = catalogue.filter(t => t.hindiAvailable && t.tmdbSeason === 1 && t.tmdbEpisodeOffset === 0);
+ assert.ok(hindi.length);
+ assert.deepEqual((await reader.locator('article a').allTextContents()).map(s => s.trim()).sort(), hindi.map(t => t.name).sort());
+ await crawler.close();
+ console.log('PASS JavaScript-disabled catalogue navigation, five legacy identities, sitemap HTTP status and Hindi collection');
+ const mobile = await browser.newContext({viewport:{width:390,height:844}});
+ const bannerPage = await mobile.newPage();
+ await bannerPage.goto(base + '/about');
+ const privacy = bannerPage.locator('.aniflick-cc-link');
+ await privacy.focus();
+ await bannerPage.keyboard.press('Tab');
+ await bannerPage.keyboard.press('Shift+Tab');
+ const box = await privacy.boundingBox();
+ assert.ok(box.height >= 44 && box.width >= 44);
+ assert.ok(await privacy.evaluate(el => el.matches(':focus-visible') && getComputedStyle(el).outlineStyle !== 'none'));
+ assert.ok((await bannerPage.locator('.aniflick-cc-actions').boundingBox()).y >= box.y + box.height + 8);
+ await mobile.close();
  const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
  await ctx.route(/^(?!http:\/\/127\.0\.0\.1:)/,async r=>{
    if (r.request().resourceType()==='document') await r.fulfill({body:'Mock external embed'});
@@ -95,6 +147,13 @@ try {
  await page.route('**/api/browse?*',r=>r.fulfill({json:result}));
  await page.goto(base+'/home');
  await visible('#spotlight-rotation');
+ const categories = page.getByRole('group', {name: 'Top 10 category'}).getByRole('button');
+ await categories.first().focus();
+ await page.keyboard.press('Tab');
+ await page.keyboard.press('Space');
+ assert.equal(await categories.nth(1).getAttribute('aria-pressed'), 'true');
+ assert.ok(await categories.nth(1).evaluate(el => el === document.activeElement));
+ await page.locator('#spotlight-rotation').focus();
  assert.equal(await page.locator('.aizen-intro-overlay').count(),0);
  assert.equal(await page.locator('#spotlight-rotation').innerText(),'Play slides');
  assert.equal(await page.locator('.spotlight-slide[inert]').count(),2);

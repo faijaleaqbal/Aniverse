@@ -1,11 +1,12 @@
 # AniFlick
 
-> AniFlick is a free anime streaming website. Watch 14,000+ anime online in HD — Hindi dubbed, subbed and dubbed. No sign-up required.
+> AniFlick is a free anime streaming website. Browse anime series and films with subtitles and dubbed audio where available. No sign-up required.
 
 ## Pages
 
 - [Home](https://aniflick.duckdns.org/home)
 - [Browse Anime](https://aniflick.duckdns.org/browse)
+- [Hindi Dubbed Anime](https://aniflick.duckdns.org/hindi-dubbed-anime)
 - [Genres](https://aniflick.duckdns.org/genres)
 - [Schedule](https://aniflick.duckdns.org/schedule)
 - [News](https://aniflick.duckdns.org/news)
@@ -18,8 +19,7 @@
 
 ## Highlights
 
-- 14,000+ anime catalog
-- 850+ Hindi dubbed titles, verified at episode 1
+- AniList-powered discovery and a curated title catalogue
 - Players: Zoko (sub/dub), TVplus, Vidstream-3 (Hindi), Nxsha (Hindi)
 - Free, no sign-up required
 
