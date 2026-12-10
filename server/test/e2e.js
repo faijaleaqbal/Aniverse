@@ -972,7 +972,7 @@ async function runTests() {
       const idSets = results.map((r) => r.items.map((t) => t.anilistId).join(","));
       assert.equal(new Set(idSets).size, 1, "every concurrent caller must get the SAME result set");
       for (const r of results) assert.equal(r.total, r.items.length, "total is the snapshot count");
-      assert.equal(anilistRequests.length, 3, "one build = 3 page fetches, not 5 builds x 3 pages");
+      assert.equal(anilistRequests.length, 1, "one build = one page fetch, not 5 builds");
       resetAniListMock();
     });
 
@@ -1017,7 +1017,7 @@ async function runTests() {
     });
 
     // 22c. A one-time AniList failure is healed by the single retry inside
-    //     anilistQuery: the first 3 page fetches 500, their retries succeed,
+    //     anilistQuery: the first snapshot fetch 500s, its retry succeeds,
     //     and the search answers 200 with real results.
     await test("anilistQuery retries once: search succeeds after a one-time AniList failure", async () => {
       clearAniListCache();
@@ -1025,7 +1025,7 @@ async function runTests() {
       let n = 0;
       anilistResponder = async () => {
         n++;
-        if (n <= 3) {
+        if (n <= 1) {
           return jsonResponse({ errors: [{ message: "Upstream boom", status: 500 }] }, 500);
         }
         return jsonResponse({
@@ -1043,7 +1043,40 @@ async function runTests() {
       assert.equal(data.ok, true);
       assert.equal(data.liveAvailable, true);
       assert.ok(data.results.some((t) => t.anilistId === 987654));
-      assert.equal(anilistRequests.length, 6, "3 failed pages + 3 retried pages, no more");
+      assert.equal(anilistRequests.length, 2, "1 failed page + 1 retried page, no more");
+      resetAniListMock();
+    });
+
+    // 22d. A 429 is NOT retried: retrying into an empty per-minute budget just
+    //     burns the next window. It also opens a fast-fail window so the rest
+    //     of the burst never reaches AniList, and the response tells the UI
+    //     how long to wait.
+    await test("a 429 is not retried and opens a fast-fail window with retryAfterMs", async () => {
+      clearAniListCache();
+      anilistRequests.length = 0;
+      anilistResponder = async () =>
+        new Response(JSON.stringify({ errors: [{ message: "Too Many Requests.", status: 429 }] }), {
+          status: 429,
+          headers: { "Content-Type": "application/json", "x-ratelimit-reset": "30" },
+        });
+
+      const res = await fetch(`${baseUrl}/api/search?q=rate-limited-query`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.liveAvailable, false);
+      assert.ok(data.retryAfterMs > 0, "the degraded response carries the reset wait");
+      assert.equal(anilistRequests.length, 1, "the 429 must not be retried");
+
+      /* While the budget is empty, a second search fails fast WITHOUT a new
+         AniList request. */
+      const res2 = await fetch(`${baseUrl}/api/search?q=another-query`);
+      assert.equal(res2.status, 200);
+      const data2 = await res2.json();
+      assert.equal(data2.liveAvailable, false);
+      assert.equal(anilistRequests.length, 1, "no network call while rate-limited");
+
+      /* A cache clear resets the simulated window so the suite is independent. */
+      clearAniListCache();
       resetAniListMock();
     });
 
@@ -1056,9 +1089,9 @@ async function runTests() {
       const data = await res.json();
       assert.equal(data.pageInfo.total, 0);
       const afterFirst = anilistRequests.length;
-      /* 3 snapshot pages + 3 token-fallback fetches (the query has 3
+      /* 1 snapshot page + 3 token-fallback fetches (the query has 3
          significant tokens: definitely, match, xyz — all return empty). */
-      assert.equal(afterFirst, 6, "one snapshot build (3) + token fallback (3)");
+      assert.equal(afterFirst, 4, "one snapshot page (1) + token fallback (3)");
       const res2 = await fetch(`${baseUrl}/api/search?q=definitely-no-match-xyz`);
       assert.equal(res2.status, 200);
       const data2 = await res2.json();
