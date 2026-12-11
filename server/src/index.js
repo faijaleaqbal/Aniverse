@@ -1030,14 +1030,13 @@ function busyResponse(res) {
 
 /* GET /api/search?q=<query>&page=<n>
    LOCAL catalog matches first ("On AniFlick"), AniList results below
-   ("More results"). An AniList result that IS a catalog title (same MAL id)
-   is dropped from the LIVE list (never a duplicate live row) but still
-   appears in the results grid, marked with its catalog slug — so a search
-   for a catalog title surfaces that exact season, not only its sequels. */
+   ("More results") when grouped=1. The default flat results retain catalog
+   twins with their slug for clients that only render the results array. */
 app.get("/api/search", async (req, res, next) => {
   try {
     const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
     const page = Math.max(toInt(req.query.page, 1), 1);
+    const grouped = req.query.grouped === "1";
     const index = catalogIndex();
 
     if (!q) {
@@ -1070,7 +1069,7 @@ app.get("/api/search", async (req, res, next) => {
     }
 
     const localRows = localSearchRows(q);
-    if (!liveAvailable) {
+    if (!liveAvailable && !grouped) {
       const views = localRows.map((row) => withDubCount(titleView(row)));
       const total = views.length;
       const lastPage = Math.max(1, Math.ceil(total / SEARCH_PAGE_SIZE));
@@ -1087,48 +1086,33 @@ app.get("/api/search", async (req, res, next) => {
         pageInfo: { total, currentPage: safePage, lastPage, hasNextPage: safePage < lastPage },
       });
     }
-    /* Catalog entries for this query: the text matches, PLUS any catalog
-       title that the live results revealed (same MAL id) — that title is
-       shown once, under "On AniFlick", and dropped from the live list.
-       The twin check runs over the WHOLE snapshot, so a catalog title is
-       never shown twice and never appears on two different pages. */
-    const localBySlug = new Map();
-    for (const row of localRows) localBySlug.set(row.slug, row);
-
-    const allResults = [];
-    for (const item of live.items) {
+    const localBySlug = new Map(localRows.map((row) => [row.slug, row]));
+    let allResults = [];
+    for (const item of live?.items || []) {
       const row = catalogRowFor(item, index);
-      if (row) {
-        if (!localBySlug.has(row.slug)) {
-          localBySlug.set(row.slug, row);
-          localRows.push(row);
-        }
-        /* The twin ALSO stays in the results grid, in its proper place.
-           Dedupe keeps it out of the LIVE list (no second live row for the
-           same AniList id), but the grid still shows the catalog title —
-           otherwise searching a catalog title surfaces only its other
-           seasons/movies and never the season the catalog actually has.
-           It carries the catalog slug + probe-backed dub count so the grid
-           card agrees with the curated card. */
-        allResults.push(withCatalogSlug(item, index));
-        continue;
-      }
+      if (row) localBySlug.set(row.slug, row);
       allResults.push(withCatalogSlug(item, index));
+    }
+
+    const localViews = Array.from(localBySlug.values(), (row) => withDubCount(titleView(row)));
+    const curated = localViews.slice(0, 12);
+    if (grouped) {
+      allResults = [...localViews.slice(curated.length), ...allResults.filter((item) => !item.catalogSlug)];
     }
 
     /* One stable result set for the whole query: every page is a slice of
        it, so the total never changes and no page repeats another page. */
-    const total = allResults.length;
-    const lastPage = Math.max(1, Math.ceil(total / SEARCH_PAGE_SIZE));
+    const total = allResults.length + (grouped ? curated.length : 0);
+    const lastPage = Math.max(1, Math.ceil(allResults.length / SEARCH_PAGE_SIZE));
     const safePage = Math.min(page, lastPage);
     const start = (safePage - 1) * SEARCH_PAGE_SIZE;
     const results = allResults.slice(start, start + SEARCH_PAGE_SIZE);
 
     /* The curated shelf ("On AniFlick") belongs to the FIRST page only —
        repeating it on every page would show the same titles twice. */
-    const local = safePage === 1 ? localRows.slice(0, 12).map((row) => withDubCount(titleView(row))) : [];
+    const local = safePage === 1 ? curated : [];
     const related = relatedSearchTerms(
-      allResults.length ? allResults : localRows.map((row) => titleView(row)),
+      grouped ? [...curated, ...allResults] : (allResults.length ? allResults : localViews),
       q
     );
 
@@ -1139,7 +1123,7 @@ app.get("/api/search", async (req, res, next) => {
       local,
       results,
       related,
-      liveAvailable: true,
+      liveAvailable,
       pageInfo: {
         total,
         currentPage: safePage,

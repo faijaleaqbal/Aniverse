@@ -3,7 +3,6 @@
 
   var STORAGE_KEY = "aniflick-cookie-consent";
   var BANNER_ID = "aniflick-cookie-consent";
-  var STYLE_ID = "aniflick-cookie-consent-style";
 
   function readConsent() {
     try {
@@ -21,98 +20,8 @@
     }
   }
 
-  function injectStyle() {
-    try {
-      if (document.getElementById(STYLE_ID)) return;
-      var style = document.createElement("style");
-      style.id = STYLE_ID;
-      style.textContent =
-        "#" + BANNER_ID + " {" +
-          "position: fixed;" +
-          "bottom: 0;" +
-          "left: 0;" +
-          "right: 0;" +
-          "z-index: 9500;" +
-          "background: #171a23;" +
-          "border-top: 1px solid #262a35;" +
-          "color: #e8e8e8;" +
-          "font-family: Outfit, sans-serif;" +
-          "font-size: 13px;" +
-          "line-height: 1.45;" +
-          "padding: 10px 14px;" +
-          "box-sizing: border-box;" +
-        "}" +
-        "#" + BANNER_ID + " .aniflick-cc-inner {" +
-          "display: flex;" +
-          "align-items: center;" +
-          "justify-content: center;" +
-          "max-width: 1100px;" +
-          "margin: 0 auto;" +
-          "gap: 12px;" +
-        "}" +
-        "#" + BANNER_ID + " .aniflick-cc-text {" +
-          "margin: 0;" +
-        "}" +
-        "#" + BANNER_ID + " .aniflick-cc-link {" +
-          "color: #cae962;" +
-          "text-decoration: underline;" +
-          "text-underline-offset: 2px;" +
-          "white-space: nowrap;" +
-        "}" +
-        "#" + BANNER_ID + " .aniflick-cc-actions {" +
-          "display: flex;" +
-          "align-items: center;" +
-          "gap: 8px;" +
-          "flex-shrink: 0;" +
-        "}" +
-        "#" + BANNER_ID + " .aniflick-cc-accept {" +
-          "background: #cae962;" +
-          "color: #0c0d12;" +
-          "font-weight: 700;" +
-          "font-family: inherit;" +
-          "font-size: 13px;" +
-          "line-height: 1.3;" +
-          "border: none;" +
-          "border-radius: 6px;" +
-          "padding: 6px 16px;" +
-          "cursor: pointer;" +
-          "white-space: nowrap;" +
-        "}" +
-        "#" + BANNER_ID + " .aniflick-cc-dismiss {" +
-          "background: transparent;" +
-          "color: #9aa0ae;" +
-          "border: none;" +
-          "border-radius: 6px;" +
-          "font-family: inherit;" +
-          "font-size: 15px;" +
-          "line-height: 1;" +
-          "padding: 6px 8px;" +
-          "cursor: pointer;" +
-        "}" +
-        "@media (max-width: 640px) {" +
-          "#" + BANNER_ID + " .aniflick-cc-inner {" +
-            "flex-direction: column;" +
-            "align-items: stretch;" +
-            "gap: 10px;" +
-          "}" +
-          "#" + BANNER_ID + " .aniflick-cc-text {" +
-            "text-align: left;" +
-          "}" +
-          "#" + BANNER_ID + " .aniflick-cc-actions {" +
-            "width: 100%;" +
-          "}" +
-          "#" + BANNER_ID + " .aniflick-cc-accept {" +
-            "flex: 1;" +
-          "}" +
-        "}";
-      var target = document.head || document.documentElement;
-      if (target) target.appendChild(style);
-    } catch (e) {}
-  }
-
   function applyBaseStyles(els) {
-    /* Also mirror styles via CSSOM so the banner still renders properly
-       under strict Content-Security-Policy (style-src 'self'). */
+    /* CSSOM property assignments work under style-src 'self'. */
     var b = els.banner.style;
     b.position = "fixed";
     b.bottom = "0";
@@ -210,8 +119,6 @@
       if (!document.body) return;
       if (document.getElementById(BANNER_ID)) return;
       if (readConsent()) return;
-
-      injectStyle();
 
       var banner = document.createElement("div");
       banner.id = BANNER_ID;
