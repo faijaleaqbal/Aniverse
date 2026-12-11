@@ -2126,50 +2126,12 @@
     return res;
   }
 
-  function initSearch() {
-    const input = document.getElementById("zoro-search-input");
-    const dropdown = document.getElementById("zoro-search-dropdown");
-    if (!input || !dropdown) return;
-
-    const header = document.querySelector(".zoro-header");
-    const headerActions = header ? header.querySelector(".header-actions") : null;
-    const searchWrapper = input.closest(".search-wrapper");
-    let mobileSearchBtn = document.getElementById("btn-mobile-search");
-
-    if (header && headerActions && !mobileSearchBtn) {
-      mobileSearchBtn = document.createElement("button");
-      mobileSearchBtn.type = "button";
-      mobileSearchBtn.id = "btn-mobile-search";
-      mobileSearchBtn.className = "icon-action-btn mobile-search-toggle";
-      mobileSearchBtn.setAttribute("aria-label", "Toggle Search");
-      mobileSearchBtn.setAttribute("aria-expanded", "false");
-      mobileSearchBtn.innerHTML =
-        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>';
-      const userSlot = document.getElementById("header-user-slot");
-      if (userSlot && userSlot.parentElement === headerActions) {
-        headerActions.insertBefore(mobileSearchBtn, userSlot);
-      } else {
-        headerActions.appendChild(mobileSearchBtn);
-      }
-
-      mobileSearchBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        const nextOpen = !header.classList.contains("mobile-search-open");
-        header.classList.toggle("mobile-search-open", nextOpen);
-        mobileSearchBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
-        if (nextOpen) {
-          setTimeout(() => input.focus(), 20);
-        } else {
-          closeDropdown();
-        }
-      });
-    }
-
-    function closeMobileSearch() {
-      if (header) header.classList.remove("mobile-search-open");
-      if (mobileSearchBtn) mobileSearchBtn.setAttribute("aria-expanded", "false");
-    }
-
+  /* One search type-ahead implementation for every search box on the site:
+     the header box (browse/genres/schedule/…) and the large home hero box.
+     Both show the same live AniList results, library matches, related genres
+     and busy/retry states. */
+  function attachLiveSearch(input, dropdown, options = {}) {
+    const form = options.form || null;
     let debounceTimer = null;
     let searchToken = 0;
     let activeIndex = -1;
@@ -2318,33 +2280,16 @@
 
     // Close dropdown on outside click
     document.addEventListener("click", (e) => {
-      if (!input.contains(e.target) && !dropdown.contains(e.target)) {
-        closeDropdown();
-        if (
-          searchWrapper &&
-          !searchWrapper.contains(e.target) &&
-          (!mobileSearchBtn || !mobileSearchBtn.contains(e.target))
-        ) {
-          closeMobileSearch();
-        }
-      }
+      if (input.contains(e.target) || dropdown.contains(e.target)) return;
+      closeDropdown();
+      if (typeof options.onOutsideClick === "function") options.onOutsideClick(e);
     });
 
     function submitSearch() {
       const q = input.value.trim();
       if (!q) return;
       closeDropdown();
-      const isBrowsePage = window.location.pathname.endsWith("browse") || window.location.pathname.endsWith("/browse");
-      if (isBrowsePage) {
-        const url = new URL(window.location);
-        url.searchParams.set("q", q);
-        window.history.replaceState({}, "", url.toString());
-        if (typeof window.__onSearchLiveFilter === "function") {
-          window.__onSearchLiveFilter(q);
-        }
-      } else {
-        window.location.href = `/browse?q=${encodeURIComponent(q)}`;
-      }
+      if (typeof options.onSubmit === "function") options.onSubmit(q);
     }
 
     input.addEventListener("keydown", (e) => {
@@ -2372,16 +2317,111 @@
         closeDropdown();
         input.value = "";
         input.blur();
-        closeMobileSearch();
+        if (typeof options.onEscape === "function") options.onEscape();
       }
     });
 
     // Submit on search button click
-    const searchBtn = input.parentElement ? input.parentElement.querySelector(".search-btn") : null;
+    const searchBtn = options.button || (input.parentElement ? input.parentElement.querySelector(".search-btn") : null);
     if (searchBtn) {
       searchBtn.addEventListener("click", (e) => {
         e.preventDefault();
         submitSearch();
+      });
+    }
+
+    if (form) {
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        submitSearch();
+      });
+    }
+
+    return { closeDropdown, submitSearch };
+  }
+
+  function initSearch() {
+    const input = document.getElementById("zoro-search-input");
+    const dropdown = document.getElementById("zoro-search-dropdown");
+    if (!input || !dropdown) return;
+
+    const header = document.querySelector(".zoro-header");
+    const headerActions = header ? header.querySelector(".header-actions") : null;
+    const searchWrapper = input.closest(".search-wrapper");
+    let mobileSearchBtn = document.getElementById("btn-mobile-search");
+    let headerSearch = null;
+
+    if (header && headerActions && !mobileSearchBtn) {
+      mobileSearchBtn = document.createElement("button");
+      mobileSearchBtn.type = "button";
+      mobileSearchBtn.id = "btn-mobile-search";
+      mobileSearchBtn.className = "icon-action-btn mobile-search-toggle";
+      mobileSearchBtn.setAttribute("aria-label", "Toggle Search");
+      mobileSearchBtn.setAttribute("aria-expanded", "false");
+      mobileSearchBtn.innerHTML =
+        '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>';
+      const userSlot = document.getElementById("header-user-slot");
+      if (userSlot && userSlot.parentElement === headerActions) {
+        headerActions.insertBefore(mobileSearchBtn, userSlot);
+      } else {
+        headerActions.appendChild(mobileSearchBtn);
+      }
+
+      mobileSearchBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const nextOpen = !header.classList.contains("mobile-search-open");
+        header.classList.toggle("mobile-search-open", nextOpen);
+        mobileSearchBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+        if (nextOpen) {
+          setTimeout(() => input.focus(), 20);
+        } else {
+          if (headerSearch) headerSearch.closeDropdown();
+          closeMobileSearch();
+        }
+      });
+    }
+
+    function closeMobileSearch() {
+      if (header) header.classList.remove("mobile-search-open");
+      if (mobileSearchBtn) mobileSearchBtn.setAttribute("aria-expanded", "false");
+    }
+
+    headerSearch = attachLiveSearch(input, dropdown, {
+      onOutsideClick: (e) => {
+        if (
+          searchWrapper &&
+          !searchWrapper.contains(e.target) &&
+          (!mobileSearchBtn || !mobileSearchBtn.contains(e.target))
+        ) {
+          closeMobileSearch();
+        }
+      },
+      onEscape: closeMobileSearch,
+      onSubmit: (q) => {
+        const isBrowsePage = window.location.pathname.endsWith("browse") || window.location.pathname.endsWith("/browse");
+        if (isBrowsePage) {
+          const url = new URL(window.location);
+          url.searchParams.set("q", q);
+          window.history.replaceState({}, "", url.toString());
+          if (typeof window.__onSearchLiveFilter === "function") {
+            window.__onSearchLiveFilter(q);
+          }
+        } else {
+          window.location.href = `/browse?q=${encodeURIComponent(q)}`;
+        }
+      },
+    });
+
+    /* The home page hides the header box on desktop in favour of the large
+       hero search, so give that box the same live results. */
+    const homeInput = document.getElementById("viewer-home-search");
+    const homeDropdown = document.getElementById("viewer-home-search-dropdown");
+    if (homeInput && homeDropdown) {
+      attachLiveSearch(homeInput, homeDropdown, {
+        form: homeInput.closest("form"),
+        onSubmit: (q) => {
+          window.location.href = `/browse?q=${encodeURIComponent(q)}`;
+        },
       });
     }
   }

@@ -78,8 +78,17 @@ body.drawer-open { overflow: hidden; }
   gap: .65rem 1.5rem;
   padding-block: .8rem;
 }
-.viewer-home-entry .viewer-home-search { flex: 1 1 22rem; min-width: 0; }
+.viewer-home-entry .viewer-home-search { flex: 1 1 22rem; min-width: 0; position: relative; }
 .viewer-home-entry .viewer-search-controls { flex-wrap: nowrap; }
+/* The home hero search shows the same live type-ahead as the header. */
+.viewer-home-entry .viewer-home-search-dropdown {
+  top: calc(100% + .35rem);
+  right: 0;
+  left: 0;
+  width: auto;
+  z-index: 300;
+  max-height: min(60vh, 26rem);
+}
 .viewer-home-entry .viewer-search-controls input { min-width: 0; flex: 1 1 auto; }
 .viewer-home-entry .viewer-search-controls button { flex: 0 0 auto; }
 .viewer-home-entry .viewer-home-shortcuts { gap: .5rem; }
