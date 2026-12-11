@@ -715,6 +715,11 @@ async function runTests() {
         data.results.some((t) => t.malId === 700),
         "other live Naruto results must still be listed"
       );
+
+      const grouped = await (await fetch(`${baseUrl}/api/search?q=Naruto&grouped=1`)).json();
+      assert.deepEqual(grouped.local.map((t) => t.slug), ["sea-of-stars"]);
+      assert.deepEqual(grouped.results.map((t) => t.anilistId), [700]);
+      assert.equal(grouped.pageInfo.total, 2, "the web total includes each title once");
       resetAniListMock();
     });
 
@@ -6293,10 +6298,11 @@ async function runTests() {
       const script = readFileSync(`${pagesDir}/js/cookie-consent.js`, "utf8");
       assert.ok(script.includes("aniflick-cookie-consent"), "cookie-consent.js uses aniflick-cookie-consent key");
       assert.ok(script.includes("/privacy"), "cookie-consent.js links to /privacy");
+      assert.ok(!script.includes('createElement("style")'), "cookie consent works under style-src 'self'");
 
       for (const file of ["home.html", "index.html", "watch.html", "login.html", "404.html"]) {
         const html = readFileSync(`${pagesDir}/${file}`, "utf8");
-        assert.ok(html.includes('<script src="/js/cookie-consent.js?v=2"></script>'), `${file} includes cookie-consent.js?v=2`);
+        assert.ok(html.includes('<script src="/js/cookie-consent.js?v=3"></script>'), `${file} includes cookie-consent.js?v=3`);
       }
       for (const excluded of ["google6cd0b735e15bd00c.html", "turnstile-widget.html"]) {
         const html = readFileSync(`${pagesDir}/${excluded}`, "utf8");

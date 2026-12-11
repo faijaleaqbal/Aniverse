@@ -2255,7 +2255,7 @@
     }
 
     async function runSearch(q, token) {
-      const res = await api(`/api/search?q=${encodeURIComponent(q)}&page=1`);
+      const res = await api(`/api/search?q=${encodeURIComponent(q)}&page=1&grouped=1`);
 
       if (token !== searchToken) return;
 
@@ -3120,14 +3120,14 @@
       const pageItems = isBrowse
         ? list.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
         : list;
-      grid.innerHTML = pageItems.map((t, i) => {
+      grid.innerHTML = pageItems.map((t) => {
         
         const cardHref = isBrowse ? detailHref(t.slug) : watchHref(t.slug, t.episodes || 1);
         const name = displayTitleName(t);
         return `
         <div class="zoro-card" data-slug="${t.slug}" data-genres="${t.genres ? t.genres.join(" ") : ""}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${cardHref}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async" fetchpriority="${i < 6 ? "high" : "low"}">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" width="180" height="252" loading="lazy" decoding="async" fetchpriority="low">
             <div class="zoro-play-overlay">
               <div class="zoro-play-circle">▶</div>
             </div>
@@ -3806,7 +3806,7 @@
       updateHeading(null, null);
       let path;
       if (isSearch()) {
-        path = `/api/search?q=${encodeURIComponent(state.q)}&page=${state.page}`;
+        path = `/api/search?q=${encodeURIComponent(state.q)}&page=${state.page}&grouped=1`;
       } else {
         const qs = new URLSearchParams();
         qs.set("sort", state.sort);
