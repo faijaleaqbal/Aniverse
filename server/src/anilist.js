@@ -47,6 +47,29 @@ export class AniListNotFoundError extends Error {
   }
 }
 
+/* 429 from AniList: the per-minute request budget is empty. This is NOT a
+   transient blip — retrying immediately only burns the next window, and the
+   old blanket retry did exactly that (a burst of searches kept the shared
+   server IP pinned at zero for minutes). It carries when the budget resets
+   so the route can tell the UI how long to wait. */
+export class AniListRateLimitError extends AniListBusyError {
+  constructor(message = "AniList rate limit", retryAfterMs = 0) {
+    super(message);
+    this.name = "AniListRateLimitError";
+    this.retryAfterMs = Math.max(0, Number(retryAfterMs) || 0);
+  }
+}
+
+/* AniList allows 30 requests/min unauthenticated, and EVERY visitor's search
+   is proxied through this one server, so the budget is shared site-wide.
+   Once it is empty every request 429s. Remember the reset moment and fail
+   fast (no network, no retry) until then — hammering makes it worse. */
+let anilistBlockedUntil = 0;
+
+export function getAniListRetryAfterMs() {
+  return Math.max(0, anilistBlockedUntil - Date.now());
+}
+
 /* (query + variables) -> { at, ttl, value }. Lazy expiry on read + a size cap
    with oldest-first eviction keeps the Map bounded without a timer. */
 const cache = new Map();
@@ -81,6 +104,7 @@ export function clearAniListCache() {
   yearCountInFlight.clear();
   azSnapshotInFlight.clear();
   genreCache = null;
+  anilistBlockedUntil = 0;
 }
 
 /* Shared media fields for every query (spec). isAdult: false and
@@ -100,14 +124,14 @@ export const MEDIA_FIELDS = `
   externalLinks { id url site type }
 `;
 
-/* POST the GraphQL query with an 8s timeout. 429 / 5xx / timeout / network
-   failure all surface as AniListBusyError -> the routes answer HTTP 502
+/* POST the GraphQL query with an 8s timeout. 5xx / timeout / network failure
+   surface as AniListBusyError -> the routes answer HTTP 502
    {error:"search_busy"} and the UI degrades to the local catalog.
    Transient failures are retried ONCE after a short delay (user order
    2026-11-29: search showed "Service is busy" on a ~2min AniList blip
    even though the catalog was fine) — a blip that heals in under a second
-   never reaches the user. A definitive miss (GraphQL "Not Found") is never
-   retried. */
+   never reaches the user. A definitive miss (GraphQL "Not Found") and a 429
+   (empty rate-limit budget) are never retried. */
 const ANILIST_RETRY_DELAY_MS = 400;
 
 export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
@@ -115,11 +139,18 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
   const hit = cacheGet(key);
   if (hit) return hit;
 
+  /* The shared budget is already exhausted: fail fast instead of firing a
+     request (and a retry) that can only 429 again. */
+  const blockedFor = anilistBlockedUntil - Date.now();
+  if (blockedFor > 0) {
+    throw new AniListRateLimitError("AniList rate limit window is empty", blockedFor);
+  }
+
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       return await anilistQueryOnce(query, variables, ttlMs);
     } catch (err) {
-      if (err instanceof AniListNotFoundError) throw err;
+      if (err instanceof AniListNotFoundError || err instanceof AniListRateLimitError) throw err;
       if (attempt === 0) {
         await new Promise((r) => setTimeout(r, ANILIST_RETRY_DELAY_MS));
         continue;
@@ -146,7 +177,19 @@ async function anilistQueryOnce(query, variables, ttlMs) {
   } catch {
     throw new AniListBusyError("AniList request failed or timed out");
   }
-  if (res.status === 429 || res.status >= 500) {
+  if (res.status === 429) {
+    if (res.body) await res.body.cancel().catch(() => {});
+    const resetSec = Number(res.headers.get("x-ratelimit-reset"));
+    let retryAfterMs = 60_000;
+    if (Number.isFinite(resetSec) && resetSec > 0) {
+      /* AniList sends seconds-until-reset; tolerate an absolute epoch too. */
+      retryAfterMs = resetSec > 1e9 ? Math.max(1000, resetSec * 1000 - Date.now()) : resetSec * 1000;
+    }
+    retryAfterMs = Math.min(retryAfterMs, 5 * 60 * 1000);
+    anilistBlockedUntil = Math.max(anilistBlockedUntil, Date.now() + retryAfterMs);
+    throw new AniListRateLimitError("AniList rate limit exhausted", retryAfterMs);
+  }
+  if (res.status >= 500) {
     if (res.body) await res.body.cancel().catch(() => {});
     throw new AniListBusyError(`AniList responded ${res.status}`);
   }
@@ -462,14 +505,20 @@ function pageResult(pageData) {
    5,000 matches on page 1 and 26 on page 3), and consecutive pages can hand
    back the SAME titles — which made the site's page 2 largely repeat page 1.
    So the search is served from a SNAPSHOT: one fixed set of results is
-   fetched (3 AniList pages x 50), de-duplicated by AniList id, screened for
-   adult content, and cached for 30 minutes. Every page of a given query is
-   then a slice of that one immutable set — the total never moves, no page
-   repeats another page's titles, and there is never a page past the end. */
+   fetched, de-duplicated by AniList id, screened for adult content, and
+   cached. Every page of a given query is then a slice of that one immutable
+   set — the total never moves, no page repeats another page's titles, and
+   there is never a page past the end.
+
+   ONE page (50 candidates) is enough for 4 result pages and keeps the shared
+   unauthenticated AniList budget (30 req/min for the whole server) from being
+   burned by type-ahead: the old 3-page fetch multiplied every keystroke by
+   three and exhausted the budget after ~10 searches a minute, which is what
+   made search silently fall back to an empty local-only list. */
 export const SEARCH_PAGE_SIZE = 12;
-const SEARCH_SNAPSHOT_PAGES = 3;
+const SEARCH_SNAPSHOT_PAGES = 1;
 const SEARCH_SNAPSHOT_PER_PAGE = 50;
-const SEARCH_SNAPSHOT_TTL_MS = 30 * 60 * 1000;
+const SEARCH_SNAPSHOT_TTL_MS = 6 * 60 * 60 * 1000;
 
 /* In-flight snapshot builds, keyed by the normalized query. The search page
    fires concurrent /api/search calls (dropdown + grid); without dedup every
@@ -480,9 +529,8 @@ const SEARCH_SNAPSHOT_TTL_MS = 30 * 60 * 1000;
    (success or failure). */
 const snapshotInFlight = new Map();
 
-/* Build one snapshot: 3 pages in parallel, per-page success tracked. A
-   failing page contributes fewer titles — but if ALL pages fail the build
-   throws AniListBusyError (the route answers 502 search_busy) instead of
+/* Build one snapshot from a single 50-row AniList page. A failure throws
+   AniListBusyError (the route degrades to the local catalog) instead of
    returning an empty set that would then be cached as a real "no results". */
 async function buildSearchSnapshot(q) {
   const query = `query ($search: String, $page: Int, $perPage: Int) {
@@ -490,8 +538,6 @@ async function buildSearchSnapshot(q) {
       media(search: $search, type: ANIME, sort: SEARCH_MATCH, isAdult: false, format_not: MUSIC) { ${MEDIA_FIELDS} }
     }
   }`;
-  /* The three pages are fetched in parallel — one slow page must not serialise
-     the others. A failing page just contributes fewer titles. */
   const pages = await Promise.all(
     Array.from({ length: SEARCH_SNAPSHOT_PAGES }, (_, i) =>
       anilistQuery(query, { search: q, page: i + 1, perPage: SEARCH_SNAPSHOT_PER_PAGE })
@@ -503,7 +549,7 @@ async function buildSearchSnapshot(q) {
     )
   );
   if (pages.every((p) => !p.ok)) {
-    throw new AniListBusyError("AniList search failed on every page");
+    throw new AniListBusyError("AniList search failed");
   }
 
   const seen = new Set();

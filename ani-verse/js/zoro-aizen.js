@@ -2224,66 +2224,97 @@
       dropdown.classList.add("is-open");
 
       const token = ++searchToken;
-      debounceTimer = setTimeout(async () => {
-        const res = await api(`/api/search?q=${encodeURIComponent(q)}&page=1&grouped=1`);
+      /* 500ms, not 300ms: each unique query costs one AniList call against a
+         budget shared by the whole site, so a slower debounce lets a whole
+         title be typed before any request goes out. */
+      debounceTimer = setTimeout(() => runSearch(q, token), 500);
+    });
 
-        if (token !== searchToken) return;
+    function relatedChipsHtml(terms) {
+      if (!terms || !terms.length) return "";
+      return `<div class="search-related-row" aria-label="Related genres"><span class="search-related-label">Related</span><div class="search-related-chips">${terms.map((term) => `<a class="search-related-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div></div>`;
+    }
 
-        const rawLocal = (res.ok && res.data && Array.isArray(res.data.local)) ? res.data.local : [];
-        const rawMore = (res.ok && res.data && Array.isArray(res.data.results)) ? res.data.results : [];
+    function showSearchBusy(retryAfterMs) {
+      const wait = Number(retryAfterMs) > 0
+        ? ` Try again in about ${Math.ceil(Number(retryAfterMs) / 1000)}s.`
+        : "";
+      dropdown.innerHTML = `<div class="search-dropdown-msg search-dropdown-busy">Live search is busy right now.${wait} <button type="button" class="search-retry-btn">Retry</button></div>`;
+      const retryBtn = dropdown.querySelector(".search-retry-btn");
+      if (retryBtn) {
+        retryBtn.addEventListener("click", () => {
+          const next = input.value.trim();
+          if (next.length < 2) return;
+          dropdown.innerHTML = `<div class="search-dropdown-msg">Searching…</div>`;
+          dropdown.classList.add("is-open");
+          runSearch(next, ++searchToken);
+        });
+      }
+      activeIndex = -1;
+      dropdown.classList.add("is-open");
+    }
 
-        if (!res.ok) {
+    async function runSearch(q, token) {
+      const res = await api(`/api/search?q=${encodeURIComponent(q)}&page=1&grouped=1`);
+
+      if (token !== searchToken) return;
+
+      const rawLocal = (res.ok && res.data && Array.isArray(res.data.local)) ? res.data.local : [];
+      const rawMore = (res.ok && res.data && Array.isArray(res.data.results)) ? res.data.results : [];
+      const liveAvailable = !!(res.ok && res.data && res.data.liveAvailable !== false);
+
+      /* Degraded mode: the live catalog is busy/rate-limited. Show any library
+         matches with an honest note; if there are none, offer Retry instead of
+         the misleading "No anime found". */
+      if (!res.ok || !liveAvailable) {
+        let localTitles = rankSearchResults(rawLocal, q).slice(0, 4);
+        if (!localTitles.length) {
           const localRes = await api(`/api/titles?q=${encodeURIComponent(q)}&limit=6`);
           if (token !== searchToken) return;
           const rawFallback = (localRes.ok && localRes.data && Array.isArray(localRes.data.titles))
             ? localRes.data.titles : [];
-          const localTitles = rankSearchResults(rawFallback, q).slice(0, 4);
-          const fallbackRelated = relatedSearchTerms(localTitles, q);
-          const relatedHtml = fallbackRelated.length
-            ? `<div class="search-related-row" aria-label="Related genres"><span class="search-related-label">Related</span><div class="search-related-chips">${fallbackRelated.map((term) => `<a class="search-related-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div></div>`
-            : "";
-          dropdown.innerHTML = localTitles.length
-            ? `<div class="search-dropdown-busy">${escapeHtml(LIVE_BUSY_MESSAGE)}</div>` +
-              localTitles.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("") +
-              relatedHtml
-            : `<div class="search-dropdown-msg search-dropdown-busy">${escapeHtml(LIVE_BUSY_MESSAGE)}</div>`;
+          localTitles = rankSearchResults(rawFallback, q).slice(0, 4);
+        }
+        if (localTitles.length) {
+          dropdown.innerHTML =
+            `<div class="search-dropdown-busy">Live results are temporarily unavailable — showing library matches.</div>` +
+            localTitles.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("") +
+            relatedChipsHtml(relatedSearchTerms(localTitles, q));
           activeIndex = -1;
           dropdown.classList.add("is-open");
           return;
         }
+        showSearchBusy(res.ok && res.data ? res.data.retryAfterMs : 0);
+        return;
+      }
 
-        const local = rankSearchResults(rawLocal, q).slice(0, 4);
-        const more = rankSearchResults(rawMore, q).slice(0, 6);
-        const apiRelated = (res.data && Array.isArray(res.data.related))
-          ? res.data.related.filter((g) => typeof g === "string" && g.trim()).slice(0, 6)
-          : null;
-        const relatedGenres = (apiRelated && apiRelated.length)
-          ? apiRelated
-          : relatedSearchTerms([...local, ...more], q);
+      const local = rankSearchResults(rawLocal, q).slice(0, 4);
+      const more = rankSearchResults(rawMore, q).slice(0, 6);
+      const apiRelated = (res.data && Array.isArray(res.data.related))
+        ? res.data.related.filter((g) => typeof g === "string" && g.trim()).slice(0, 6)
+        : null;
+      const relatedGenres = (apiRelated && apiRelated.length)
+        ? apiRelated
+        : relatedSearchTerms([...local, ...more], q);
 
-        if (!local.length && !more.length) {
-          dropdown.innerHTML = `<div class="search-dropdown-msg search-dropdown-empty">No anime found for "${escapeHtml(q)}"</div>`;
-          activeIndex = -1;
-          dropdown.classList.add("is-open");
-          return;
-        }
-
-        const relatedHtml = relatedGenres.length
-          ? `<div class="search-related-row" aria-label="Related genres"><span class="search-related-label">Related</span><div class="search-related-chips">${relatedGenres.map((term) => `<a class="search-related-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div></div>`
-          : "";
-
-        dropdown.innerHTML =
-          (local.length
-            ? `<div class="search-group-label">On AniFlick</div>` + local.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("")
-            : "") +
-          (more.length
-            ? `<div class="search-group-label">More results</div>` + more.map((t) => searchRowHtml(t, liveDetailHref(t), q)).join("")
-            : "") +
-          relatedHtml;
+      if (!local.length && !more.length) {
+        dropdown.innerHTML = `<div class="search-dropdown-msg search-dropdown-empty">No anime found for "${escapeHtml(q)}"</div>`;
         activeIndex = -1;
         dropdown.classList.add("is-open");
-      }, 300);
-    });
+        return;
+      }
+
+      dropdown.innerHTML =
+        (local.length
+          ? `<div class="search-group-label">On AniFlick</div>` + local.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("")
+          : "") +
+        (more.length
+          ? `<div class="search-group-label">More results</div>` + more.map((t) => searchRowHtml(t, liveDetailHref(t), q)).join("")
+          : "") +
+        relatedChipsHtml(relatedGenres);
+      activeIndex = -1;
+      dropdown.classList.add("is-open");
+    }
 
     // Close dropdown on outside click
     document.addEventListener("click", (e) => {

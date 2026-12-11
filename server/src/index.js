@@ -64,6 +64,7 @@ import {
   searchAniList,
   relatedSearchTerms,
   SEARCH_PAGE_SIZE,
+  getAniListRetryAfterMs,
   browseAniList,
   withRealYearTotal,
   getLiveTitle,
@@ -1023,9 +1024,15 @@ function localSearchRows(q) {
 
 /* AniList is down / rate-limited / slow: HTTP 502 {error:"search_busy"}.
    The UI shows "Service is busy — try again in a moment." and the local
-   catalog keeps rendering. Never a stack trace, never a crash. */
+   catalog keeps rendering. Never a stack trace, never a crash.
+   retryAfterMs lets the UI show an honest countdown when the shared
+   per-minute budget is empty instead of retrying into the same wall. */
 function busyResponse(res) {
-  return res.status(502).json({ ok: false, error: "search_busy" });
+  return res.status(502).json({
+    ok: false,
+    error: "search_busy",
+    retryAfterMs: getAniListRetryAfterMs(),
+  });
 }
 
 /* GET /api/search?q=<query>&page=<n>
@@ -1083,6 +1090,7 @@ app.get("/api/search", async (req, res, next) => {
         results: views.slice(start, start + SEARCH_PAGE_SIZE),
         related: relatedSearchTerms(views, q),
         liveAvailable: false,
+        retryAfterMs: getAniListRetryAfterMs(),
         pageInfo: { total, currentPage: safePage, lastPage, hasNextPage: safePage < lastPage },
       });
     }
