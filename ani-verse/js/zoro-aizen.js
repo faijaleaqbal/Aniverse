@@ -1629,6 +1629,11 @@
           e.preventDefault();
           e.stopPropagation();
           setDrawer(false);
+          const homeInput = document.getElementById("viewer-home-search");
+          if (homeInput) {
+            homeInput.focus();
+            return;
+          }
           const header = document.querySelector(".zoro-header");
           const input = document.getElementById("zoro-search-input");
           if (header) header.classList.add("mobile-search-open");
@@ -2341,6 +2346,17 @@
   }
 
   function initSearch() {
+    const homeInput = document.getElementById("viewer-home-search");
+    const homeDropdown = document.getElementById("viewer-home-search-dropdown");
+    if (homeInput && homeDropdown) {
+      attachLiveSearch(homeInput, homeDropdown, {
+        form: homeInput.closest("form"),
+        onSubmit: (q) => {
+          window.location.href = `/browse?q=${encodeURIComponent(q)}`;
+        },
+      });
+    }
+
     const input = document.getElementById("zoro-search-input");
     const dropdown = document.getElementById("zoro-search-dropdown");
     if (!input || !dropdown) return;
@@ -2411,19 +2427,6 @@
         }
       },
     });
-
-    /* The home page hides the header box on desktop in favour of the large
-       hero search, so give that box the same live results. */
-    const homeInput = document.getElementById("viewer-home-search");
-    const homeDropdown = document.getElementById("viewer-home-search-dropdown");
-    if (homeInput && homeDropdown) {
-      attachLiveSearch(homeInput, homeDropdown, {
-        form: homeInput.closest("form"),
-        onSubmit: (q) => {
-          window.location.href = `/browse?q=${encodeURIComponent(q)}`;
-        },
-      });
-    }
   }
 
   async function initSpotlightSlider() {
