@@ -143,26 +143,6 @@ body.drawer-open { overflow: hidden; }
   }
 }
 
-/* Home already has a primary search box. Keep quick search one click away
-   in the sticky header without rendering a second input above it. */
-@media (min-width: 901px) {
-  .home-page .zoro-header .header-inner { position: relative; }
-  .home-page .zoro-header .mobile-search-toggle { display: flex; }
-  .home-page .zoro-header .search-wrapper { display: none; }
-  .home-page .zoro-header.mobile-search-open .search-wrapper {
-    display: block;
-    position: absolute;
-    top: calc(100% + 1rem);
-    right: 2rem;
-    width: min(28rem, calc(100% - 4rem));
-    max-width: none;
-    padding: .65rem;
-    background: var(--bg-main);
-    border: 1px solid var(--border-subtle);
-    border-radius: .75rem;
-  }
-}
-
 /* Secondary information must stay readable on both surface palettes. */
 :root:not([data-theme="light"]) { --text-muted: #98a2b3; }
 :root[data-theme="light"] { --text-muted: #586477; }
