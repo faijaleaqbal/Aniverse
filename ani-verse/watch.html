@@ -6,6 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Watch Anime - AniFlick (Zoro UI × Aizen Engine)</title>
   <meta name="description" content="Watch high quality anime online on AniFlick. Free streaming with multi-server selection, subtitles and dubs.">
+  <!-- Warm the player origin while the watch script is still initialising.
+       First-request DNS+TLS to zokoanime.video measured ~1.1s + 0.5s, and the
+       iframe is only attached ~1s later, so the connection is ready by then. -->
+  <link rel="preconnect" href="https://zokoanime.video" crossorigin>
+  <link rel="dns-prefetch" href="https://zokoanime.video">
+  <link rel="dns-prefetch" href="https://embed.animetvplus.site">
   <link rel="preload" href="css/zoro-aizen.css?v=51" as="style">
   <link rel="preload" href="js/zoro-aizen.js?v=72" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
