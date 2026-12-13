@@ -1027,6 +1027,48 @@ async function runTests() {
       resetAniListMock();
     });
 
+    // 22b2. A previously cached search survives an upstream outage: instead of
+    //      turning into "live results are unavailable", the stale snapshot
+    //      keeps answering (for up to 24h). A cold query still degrades.
+    await test("GET /api/search serves a stale snapshot while AniList is down", async () => {
+      const { _expireSearchSnapshotsForTests } = await import("../src/anilist.js");
+      mockAniList({
+        mediaList: [
+          fakeMedia({
+            id: 918001,
+            idMal: 918001,
+            title: { romaji: "Stale Snapshot Show", english: "Stale Snapshot Show", native: null },
+          }),
+        ],
+      });
+      const warm = await fetch(`${baseUrl}/api/search?q=stale-snapshot-probe&grouped=1`);
+      assert.equal(warm.status, 200);
+      const warmData = await warm.json();
+      assert.equal(warmData.liveAvailable, true);
+      assert.equal(warmData.pageInfo.total, 1);
+
+      _expireSearchSnapshotsForTests();
+      anilistResponder = async () =>
+        jsonResponse({ errors: [{ message: "Upstream boom", status: 500 }] }, 500);
+      anilistRequests.length = 0;
+
+      const staleRes = await fetch(`${baseUrl}/api/search?q=stale-snapshot-probe&grouped=1`);
+      assert.equal(staleRes.status, 200);
+      const staleData = await staleRes.json();
+      assert.equal(staleData.liveAvailable, true, "stale snapshot keeps live search available");
+      assert.ok(
+        staleData.results.some((t) => t.anilistId === 918001),
+        "stale snapshot results are served"
+      );
+      assert.equal(staleData.pageInfo.total, 1);
+
+      const coldRes = await fetch(`${baseUrl}/api/search?q=cold-never-cached-probe&grouped=1`);
+      assert.equal(coldRes.status, 200);
+      const coldData = await coldRes.json();
+      assert.equal(coldData.liveAvailable, false, "a query with no snapshot still degrades honestly");
+      resetAniListMock();
+    });
+
     // 22c. A one-time AniList failure is healed by the single retry inside
     //     anilistQuery: the first snapshot fetch 500s, its retry succeeds,
     //     and the search answers 200 with real results.

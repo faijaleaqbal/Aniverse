@@ -77,7 +77,18 @@ const cache = new Map();
 function cacheGet(key) {
   const hit = cache.get(key);
   if (!hit) return null;
-  if (Date.now() - hit.at > hit.ttl) {
+  if (Date.now() - hit.at > hit.ttl) return null;
+  return hit.value;
+}
+
+/* Expired-but-recent entries are kept on purpose: a search snapshot can be
+   served again when AniList is down (stale-while-error), so an outage never
+   turns a previously working search into "live results are unavailable".
+   The size cap in cacheSet still evicts the oldest entries first. */
+function cacheGetStale(key, maxAgeMs) {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > maxAgeMs) {
     cache.delete(key);
     return null;
   }
@@ -134,7 +145,7 @@ export const MEDIA_FIELDS = `
    (empty rate-limit budget) are never retried. */
 const ANILIST_RETRY_DELAY_MS = 400;
 
-export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
+export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS, options = {}) {
   const key = JSON.stringify({ query, variables });
   const hit = cacheGet(key);
   if (hit) return hit;
@@ -146,12 +157,17 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
     throw new AniListRateLimitError("AniList rate limit window is empty", blockedFor);
   }
 
-  for (let attempt = 0; attempt < 2; attempt++) {
+  /* Search calls pass a shorter deadline + attempt budget so the API can
+     answer before the browser gives up (see buildSearchSnapshot). */
+  const attempts = Number(options.attempts) > 0 ? Math.max(1, Math.floor(Number(options.attempts))) : 2;
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : TIMEOUT_MS;
+
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await anilistQueryOnce(query, variables, ttlMs);
+      return await anilistQueryOnce(query, variables, ttlMs, timeoutMs);
     } catch (err) {
       if (err instanceof AniListNotFoundError || err instanceof AniListRateLimitError) throw err;
-      if (attempt === 0) {
+      if (attempt < attempts - 1) {
         await new Promise((r) => setTimeout(r, ANILIST_RETRY_DELAY_MS));
         continue;
       }
@@ -162,15 +178,19 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS) {
   throw new AniListBusyError("AniList request failed");
 }
 
-async function anilistQueryOnce(query, variables, ttlMs) {
+async function anilistQueryOnce(query, variables, ttlMs, timeoutMs = TIMEOUT_MS) {
   const key = JSON.stringify({ query, variables });
   // The deadline covers both response headers and consumption of the body.
-  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  const signal = AbortSignal.timeout(timeoutMs);
+  const headers = { "Content-Type": "application/json", Accept: "application/json" };
+  /* Optional: a personal AniList token raises the shared budget from 30 to
+     90 requests/min. Set ANILIST_TOKEN in the service environment. */
+  if (process.env.ANILIST_TOKEN) headers.Authorization = `Bearer ${process.env.ANILIST_TOKEN}`;
   let res;
   try {
     res = await fetch(ANILIST_URL, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers,
       body: JSON.stringify({ query, variables }),
       signal,
     });
@@ -519,6 +539,14 @@ export const SEARCH_PAGE_SIZE = 12;
 const SEARCH_SNAPSHOT_PAGES = 1;
 const SEARCH_SNAPSHOT_PER_PAGE = 50;
 const SEARCH_SNAPSHOT_TTL_MS = 6 * 60 * 60 * 1000;
+/* Outage grace: an expired snapshot may still be served when AniList fails
+   within this window, so a transient blip never hides previously working
+   results behind the "live results are unavailable" notice. */
+const SEARCH_SNAPSHOT_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+/* Keep a cold search inside the browser's 10s API timeout: two 4s attempts
+   plus the retry delay (~8.4s), instead of the default 2 x 8s that the
+   browser aborts mid-flight and reports as a failed search. */
+const SEARCH_SNAPSHOT_ANILIST = { timeoutMs: 4000, attempts: 2 };
 
 /* In-flight snapshot builds, keyed by the normalized query. The search page
    fires concurrent /api/search calls (dropdown + grid); without dedup every
@@ -540,7 +568,7 @@ async function buildSearchSnapshot(q) {
   }`;
   const pages = await Promise.all(
     Array.from({ length: SEARCH_SNAPSHOT_PAGES }, (_, i) =>
-      anilistQuery(query, { search: q, page: i + 1, perPage: SEARCH_SNAPSHOT_PER_PAGE })
+      anilistQuery(query, { search: q, page: i + 1, perPage: SEARCH_SNAPSHOT_PER_PAGE }, undefined, SEARCH_SNAPSHOT_ANILIST)
         .then((data) => ({
           ok: true,
           media: data && data.Page && Array.isArray(data.Page.media) ? data.Page.media : [],
@@ -859,6 +887,11 @@ async function searchSnapshot(q) {
   const hit = cacheGet(key);
   if (hit) return hit;
 
+  /* Stale-while-error: keep the last good snapshot for a day. If AniList is
+     down/rate-limited when the 6h snapshot expires, answer with the stale
+     one instead of degrading to the (tiny) local library. */
+  const stale = cacheGetStale(key, SEARCH_SNAPSHOT_STALE_TTL_MS);
+
   const running = snapshotInFlight.get(key);
   if (running) return running;
 
@@ -873,11 +906,28 @@ async function searchSnapshot(q) {
       cacheSet(key, items, SEARCH_SNAPSHOT_TTL_MS);
       return items;
     })
+    .catch((err) => {
+      /* Never present an old empty snapshot as a real "no results" during an
+         outage; only a snapshot with titles is better than degrading. */
+      if (stale && stale.length) return stale;
+      throw err;
+    })
     .finally(() => {
       snapshotInFlight.delete(key);
     });
   snapshotInFlight.set(key, build);
   return build;
+}
+
+/* Test seam (same style as _setMailTransportForTests): age the cached search
+   snapshots so the suite can exercise stale-while-error without waiting six
+   hours. `beyondStale` also pushes them past the 24h grace window. */
+export function _expireSearchSnapshotsForTests({ beyondStale = false } = {}) {
+  const age = (beyondStale ? SEARCH_SNAPSHOT_STALE_TTL_MS : SEARCH_SNAPSHOT_TTL_MS) + 60_000;
+  for (const [key, entry] of cache) {
+    if (!key.startsWith("search-snapshot:")) continue;
+    entry.at = Date.now() - age;
+  }
 }
 
 /* The whole search result set for a query (stable, snapshot-backed). The

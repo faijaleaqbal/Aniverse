@@ -2202,21 +2202,30 @@
       return `<div class="search-related-row" aria-label="Related genres"><span class="search-related-label">Related</span><div class="search-related-chips">${terms.map((term) => `<a class="search-related-chip" href="browse?genre=${encodeURIComponent(term)}">${escapeHtml(term)}</a>`).join("")}</div></div>`;
     }
 
+    function wireRetryButton() {
+      const retryBtn = dropdown.querySelector(".search-retry-btn");
+      if (!retryBtn) return;
+      retryBtn.addEventListener("click", (e) => {
+        /* The click replaces the dropdown's HTML, detaching this button
+           before the event reaches the document-level outside-click handler;
+           without stopPropagation that handler would close the freshly
+           reopened search. */
+        e.preventDefault();
+        e.stopPropagation();
+        const next = input.value.trim();
+        if (next.length < 2) return;
+        dropdown.innerHTML = `<div class="search-dropdown-msg">Searching…</div>`;
+        dropdown.classList.add("is-open");
+        runSearch(next, ++searchToken);
+      });
+    }
+
     function showSearchBusy(retryAfterMs) {
       const wait = Number(retryAfterMs) > 0
         ? ` Try again in about ${Math.ceil(Number(retryAfterMs) / 1000)}s.`
         : "";
       dropdown.innerHTML = `<div class="search-dropdown-msg search-dropdown-busy">Live search is busy right now.${wait} <button type="button" class="search-retry-btn">Retry</button></div>`;
-      const retryBtn = dropdown.querySelector(".search-retry-btn");
-      if (retryBtn) {
-        retryBtn.addEventListener("click", () => {
-          const next = input.value.trim();
-          if (next.length < 2) return;
-          dropdown.innerHTML = `<div class="search-dropdown-msg">Searching…</div>`;
-          dropdown.classList.add("is-open");
-          runSearch(next, ++searchToken);
-        });
-      }
+      wireRetryButton();
       activeIndex = -1;
       dropdown.classList.add("is-open");
     }
@@ -2244,9 +2253,10 @@
         }
         if (localTitles.length) {
           dropdown.innerHTML =
-            `<div class="search-dropdown-busy">Live results are temporarily unavailable — showing library matches.</div>` +
+            `<div class="search-dropdown-busy">Live results are temporarily unavailable — showing library matches. <button type="button" class="search-retry-btn">Retry</button></div>` +
             localTitles.map((t) => searchRowHtml(t, detailHref(t.slug), q)).join("") +
             relatedChipsHtml(relatedSearchTerms(localTitles, q));
+          wireRetryButton();
           activeIndex = -1;
           dropdown.classList.add("is-open");
           return;

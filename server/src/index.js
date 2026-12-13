@@ -1070,6 +1070,11 @@ app.get("/api/search", async (req, res, next) => {
     } catch (err) {
       if (err instanceof AniListBusyError) {
         liveAvailable = false;
+        /* No query text in logs: searches are personal. The message + the
+           retry window are enough to diagnose an upstream outage/rate limit. */
+        console.warn(
+          `[search] live catalog unavailable (${err.name}); retryAfterMs=${getAniListRetryAfterMs()}`
+        );
       } else {
         throw err;
       }
