@@ -111,14 +111,14 @@ async function fetchHtml(url) {
  * Synchronously return cached Vidstream-3 availability (`true`, `false`, or `null` if unknown).
  * Never performs network I/O; safe for card list endpoints.
  */
-export function getKnownVidstream3Availability({ tmdbId, season = 1, episode = 1 } = {}) {
+export function getKnownVidstream3Availability({ tmdbId, season = 1, episode = 1, movie = false } = {}) {
   const id = Math.trunc(Number(tmdbId));
   const s = Math.trunc(Number(season));
   const ep = Math.trunc(Number(episode));
   if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(s) || s <= 0 || !Number.isFinite(ep) || ep <= 0) {
     return false;
   }
-  const hit = vidstream3Cache.get(`${id}:${s}-${ep}`);
+  const hit = vidstream3Cache.get(movie ? String(id) : `${id}:${s}-${ep}`);
   if (!hit || Date.now() - hit.at >= VIDSTREAM3_CACHE_TTL_MS) return null;
   return Boolean(hit.available);
 }
@@ -141,7 +141,7 @@ export function withHindiAvailability(tmdbInfo = {}) {
   const offset = Number(tmdbInfo.tmdbEpisodeOffset) > 0 ? Math.floor(Number(tmdbInfo.tmdbEpisodeOffset)) : 0;
   const mapped = HINDI_AVAILABILITY_BY_TMDB.get(Math.trunc(tmdbId));
   const hindiNitro = Boolean(mapped && mapped.nitro);
-  const liveKnown = getKnownVidstream3Availability({ tmdbId, season, episode: 1 + offset });
+  const liveKnown = getKnownVidstream3Availability({ tmdbId, season, episode: 1 + offset, movie: tmdbInfo.tmdbMovie === true });
   if (liveKnown !== null) {
     return { ...tmdbInfo, hindiAvailable: liveKnown || hindiNitro, hindiNitro };
   }
@@ -157,7 +157,7 @@ export function withHindiAvailability(tmdbInfo = {}) {
  * It fails open (`available: true, checked: false`) on transient network/5xx
  * errors so a working title is not hidden by a temporary upstream blip.
  */
-export async function checkVidstream3Availability({ tmdbId, season = 1, episode = 1 } = {}) {
+export async function checkVidstream3Availability({ tmdbId, season = 1, episode = 1, movie = false } = {}) {
   const id = Math.trunc(Number(tmdbId));
   const s = Math.trunc(Number(season));
   const ep = Math.trunc(Number(episode));
@@ -165,8 +165,8 @@ export async function checkVidstream3Availability({ tmdbId, season = 1, episode 
     return { ok: true, available: false, checked: true, reason: "invalid_params", embedUrl: null };
   }
 
-  const embedUrl = `${blakiteOrigin}/embed/${id}/${s}-${ep}`;
-  const key = `${id}:${s}-${ep}`;
+  const embedUrl = movie ? `${blakiteOrigin}/embed/${id}` : `${blakiteOrigin}/embed/${id}/${s}-${ep}`;
+  const key = movie ? String(id) : `${id}:${s}-${ep}`;
   const hit = vidstream3Cache.get(key);
   if (hit && Date.now() - hit.at < VIDSTREAM3_CACHE_TTL_MS) {
     return {

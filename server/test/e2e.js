@@ -147,6 +147,18 @@ function mockAniList({ mediaList = [], allMedia = null, alwaysFull = false, medi
     }
 
     const variables = (body && body.variables) || {};
+    if (query.includes("p0: Page(page: $page0")) {
+      const data = {};
+      for (let i = 0; variables["page" + i] != null; i++) {
+        const matching = (allMedia || mediaList).filter((item) => item.format === variables["format" + i]);
+        const offset = (variables["page" + i] - 1) * variables.perPage;
+        data["p" + i] = {
+          pageInfo: { hasNextPage: offset + variables.perPage < matching.length },
+          media: matching.slice(offset, offset + variables.perPage),
+        };
+      }
+      return jsonResponse({ data });
+    }
     const perPage = Number(variables.perPage) || 12;
     const page = Number(variables.page) || 1;
     let media;
@@ -1340,7 +1352,7 @@ async function runTests() {
       assert.equal(data.ok, true);
       assert.deepEqual(
         data.pageInfo,
-        { total: 157, currentPage: 1, lastPage: 14, hasNextPage: true },
+        { total: 157, exact: true, currentPage: 1, lastPage: 14, hasNextPage: true },
         "year view must show the real count and a real last page"
       );
 
@@ -4423,6 +4435,10 @@ async function runTests() {
         "getVidstream3EmbedUrl",
         "getNxshaEmbedUrl",
       ]);
+      assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: 372058, tmdbMovie: true }, 1),
+        "https://blakiteapi.xyz/embed/372058");
+      assert.equal(hindi.getVidstream3ApiPath({ tmdbId: 372058, tmdbMovie: true }, 1),
+        "/api/hindi/vidstream3?movie=1&tmdbId=372058");
       assert.equal(hindi.isHindiServer("vidstream3"), true);
       assert.equal(hindi.isHindiServer("nxsha"), true, "nxsha is a Hindi server");
       assert.equal(hindi.isHindiServer("zoko"), false);
@@ -4432,15 +4448,15 @@ async function runTests() {
       assert.equal(hindi.hasHindiPlayers(null), false);
       /* The badge shows ONLY when Hindi is confirmed (server hindiAvailable:
          true or a live probe cache hit) — a bare tmdbId no longer suffices. */
-      assert.ok(hindi.multiAudioBadge({ tmdbId: 31910, hindiAvailable: true }).includes("Multi Audio"));
+      assert.ok(hindi.multiAudioBadge({ tmdbId: 31910, hindiAvailable: true }).includes(">Hindi<"));
       assert.equal(hindi.multiAudioBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the card badge");
       assert.equal(hindi.multiAudioBadge({ tmdbId: null }), "");
       assert.equal(hindi.multiAudioBadge({ tmdbId: 209867, hindiAvailable: false }), "", "known-unavailable suppresses card Multi Audio badge");
-      assert.ok(hindi.multiAudioInlineBadge({ tmdbId: 31910, hindiAvailable: true }).includes("Multi Audio"));
+      assert.ok(hindi.multiAudioInlineBadge({ tmdbId: 31910, hindiAvailable: true }).includes(">Hindi<"));
       assert.equal(hindi.multiAudioInlineBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the inline badge");
       assert.equal(hindi.multiAudioInlineBadge({ tmdbId: null }), "");
       assert.equal(hindi.multiAudioInlineBadge({ tmdbId: 209867, hindiAvailable: false }), "");
-      assert.ok(hindi.multiAudioDetailBadge({ tmdbId: 31910, hindiAvailable: true }).includes("Multi Audio"));
+      assert.ok(hindi.multiAudioDetailBadge({ tmdbId: 31910, hindiAvailable: true }).includes(">Hindi<"));
       assert.equal(hindi.multiAudioDetailBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the detail badge");
       assert.equal(hindi.multiAudioDetailBadge({ tmdbId: null }), "");
       assert.equal(hindi.multiAudioDetailBadge({ tmdbId: 209867, hindiAvailable: false }), "");
@@ -5209,7 +5225,7 @@ async function runTests() {
 
           assert.ok(healthyRun.getVidstream3ProbeCalls() >= 1, "Vidstream-3 availability is probed automatically on title load");
           assert.equal(healthyRun.vidstream3Pill.hidden, false, "Vidstream-3 (Hindi) button is visible on load without clicking Play");
-          assert.ok(healthyRun.byId.get("watch-anime-badges").innerHTML.includes("Multi Audio"), "Multi Audio badge renders on load");
+          assert.ok(healthyRun.byId.get("watch-anime-badges").innerHTML.includes(">Hindi<"), "Multi Audio badge renders on load");
 
           const frame = healthyRun.byId.get("zoko-embed-frame");
           assert.ok(
@@ -6386,15 +6402,36 @@ async function runTests() {
       }
     });
 
-    await test("Hindi audio shelf lists known Hindi titles only, with pagination", async () => {
-      const res = await fetch(`${baseUrl}/api/browse?view=hindi-dubbed&perPage=1`);
-      assert.equal(res.status, 200);
-      const data = await res.json();
-      assert.equal(data.view, "hindi-dubbed");
-      assert.ok(data.pageInfo.total > 0, "fixture catalog contains Hindi titles");
-      assert.equal(data.results.length, 1);
-      assert.equal(data.results[0].hindiAvailable, true);
-      assert.equal(data.pageInfo.hasNextPage, data.pageInfo.total > 1);
+    await test("Hindi shelf and landing page include live titles with provider availability", async () => {
+      const known = [
+        fakeMedia({ id: 1735, idMal: 1735, title: { english: "Naruto: Shippuden" } }),
+        fakeMedia({ id: 21519, idMal: 32281, format: "MOVIE", title: { english: "Your Name." } }),
+      ];
+      mockAniList({ routes: [{
+        test: (_body, query) => query.includes("id_in: $ids"),
+        answer: ({ variables }) => jsonResponse({
+          data: { Page: { media: known.filter((title) => variables.ids.includes(title.id)) } },
+        }),
+      }] });
+      try {
+        const res = await fetch(baseUrl + "/api/browse?view=hindi-dubbed&perPage=1");
+        assert.equal(res.status, 200);
+        const data = await res.json();
+        assert.equal(data.view, "hindi-dubbed");
+        assert.equal(data.results.length, 1);
+        assert.equal(data.results[0].hindiAvailable, true);
+        assert.equal(data.pageInfo.lastPage, data.pageInfo.total);
+        assert.equal(data.pageInfo.hasNextPage, true);
+
+        const landing = await fetch(baseUrl + "/hindi-dubbed-anime");
+        const html = await landing.text();
+        assert.equal(landing.status, 200);
+        assert.ok(html.includes("Hindi Dubbed Anime (" + data.pageInfo.total + ")"));
+        assert.ok(html.includes("Naruto: Shippuden"));
+        assert.ok(html.includes("Your Name."));
+      } finally {
+        resetAniListMock();
+      }
     });
 
     await test("Watch page layout order, compact square episode grid, and preserved details hooks", async () => {
