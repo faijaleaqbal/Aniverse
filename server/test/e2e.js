@@ -3128,11 +3128,15 @@ async function runTests() {
       assert.ok(tag.includes('allow="fullscreen; autoplay"'), "the iframe keeps allow=fullscreen; autoplay");
 
       /* The map: Zoko null, every other server the exact sandbox literal —
-         except nxsha, which carries the user-approved allow-same-origin
-         exception (2026-11-29) so its Next.js app can call its own API. */
+         except backup (TVplus) and nxsha, which carry the user-approved
+         allow-same-origin exception so their own-origin assets/API work. */
       assert.equal(PLAYER_IFRAME_SANDBOX, expected, "the JS const is the exact sandbox literal");
       assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, null, "zoko (default) maps to null — no sandbox attribute");
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.backup, expected, "backup (TVplus) maps to the sandbox literal");
+      assert.equal(
+        PLAYER_IFRAME_SANDBOX_BY_SERVER.backup,
+        "allow-scripts allow-same-origin allow-forms allow-presentation",
+        "backup (TVplus) gets the allow-same-origin exception for FlixCloud modules"
+      );
       assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.megaplay, expected, "megaplay maps to the sandbox literal");
       assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.animegg, expected, "animegg maps to the sandbox literal");
 
@@ -4498,11 +4502,12 @@ async function runTests() {
       assert.ok(served.includes("getNxshaEmbedUrl"), "served JS has the Nxsha embed URL builder");
       assert.ok(served.includes("/embed/tv/"), "served JS builds nxsha.space embed URLs");
       assert.ok(served.includes("NXSHA_ORIGIN"), "served JS defines the nxsha origin");
-      /* TVplus never postMessages time/ready (opaque origin), so the backup
-         load branch must hide the spinner/cover itself — otherwise the
-         "Loading stream…" overlay covers the video forever. */
+      /* TVplus embeds FlixCloud, which needs its origin (allow-same-origin)
+         to load its module scripts; the backup load branch still hides the
+         spinner/cover itself so a slow ready message never leaves the
+         "Loading stream…" overlay over the video. */
       assert.ok(
-        served.includes("TVplus never postMessages time/ready"),
+        served.includes("Hide the spinner on iframe load; TVplus also posts a ready"),
         "served JS hides the spinner on TVplus iframe load"
       );
     });
@@ -5411,10 +5416,15 @@ async function runTests() {
       );
       assert.ok(!PLAYER_IFRAME_SANDBOX.includes("allow-same-origin"), "the sandbox literal has no allow-same-origin");
       assert.ok(PLAYER_IFRAME_SANDBOX.includes("allow-scripts"), "the sandbox literal keeps allow-scripts");
-      for (const server of ["backup", "megaplay", "animegg", "vidstream3"]) {
+      for (const server of ["megaplay", "animegg", "vidstream3"]) {
         assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER[server].includes("allow-same-origin"), `${server} sandbox has no allow-same-origin`);
       }
       assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, null, "Zoko stays unsandboxed by design");
+      for (const approved of ["backup", "nxsha"]) {
+        assert.ok(PLAYER_IFRAME_SANDBOX_BY_SERVER[approved].includes("allow-same-origin"), `${approved} keeps its approved allow-same-origin exception`);
+        assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER[approved].includes("allow-popups"), `${approved} still blocks popups`);
+        assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER[approved].includes("allow-top-navigation"), `${approved} still blocks top navigation`);
+      }
     });
 
     // B2/B3: cover URLs and kind/genre values are escaped in templates.

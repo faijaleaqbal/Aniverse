@@ -4696,17 +4696,23 @@
        player runs in an opaque origin: it can still play video (scripts,
        forms, presentation) but cannot read cookies, storage or the parent
        page. Zoko stays unsandboxed by design (it needs origin access for
-       its fullscreen bridge). EXCEPTION (user-approved 2026-11-29):
-       nxsha ONLY gets allow-same-origin — its Next.js app must call its
-       own API from JS and the API sends no Access-Control-Allow-Origin
-       header, so from an opaque origin the fetch is CORS-blocked and the
-       player never loads ("This page couldn't load", verified 4x in a
-       real browser). Every other server keeps the B1 literal. */
+       EXCEPTIONS (user-approved):
+       - nxsha ONLY gets allow-same-origin — its Next.js app must call its
+         own API from JS and the API sends no Access-Control-Allow-Origin
+         header, so from an opaque origin the fetch is CORS-blocked and the
+         player never loads ("This page couldn't load", verified 4x in a
+         real browser).
+       - backup (TVplus) gets allow-same-origin for the same reason: its
+         embed loads FlixCloud (flixcloud.cc), whose ES module scripts are
+         fetched in CORS mode. From an opaque origin those fail with
+         "Origin null is not allowed by Access-Control-Allow-Origin" and
+         the player stays stuck on "Initializing secure pipeline…".
+       Every other server keeps the B1 literal. */
     const PLAYER_IFRAME_SANDBOX = "allow-scripts allow-forms allow-presentation";
 
     const PLAYER_IFRAME_SANDBOX_BY_SERVER = {
       zoko: null,
-      backup: PLAYER_IFRAME_SANDBOX,
+      backup: "allow-scripts allow-same-origin allow-forms allow-presentation",
       megaplay: PLAYER_IFRAME_SANDBOX,
       animegg: PLAYER_IFRAME_SANDBOX,
       vidstream3: PLAYER_IFRAME_SANDBOX,
@@ -7296,16 +7302,10 @@
         if (activeServer === "backup") {
           markPlayerSettled();
           playerEp = currentEp;
-          // B1 sandbox (no allow-same-origin) makes the iframe opaque-origin, so
-          // its postMessage "ready" arrives with origin "null" and is ignored.
-          // Treat iframe load as ready (same as the Hindi branch) so the 45s
-          // backupFailTimer doesn't show a false "isn't responding" warning
-          // for a player that loaded and plays fine.
           playerReady = true;
-          if (backupFailTimer) { clearTimeout(backupFailTimer); backupFailTimer = null; }
-          // TVplus never postMessages time/ready (opaque origin), so nothing
-          // else hides the spinner — hide it here or the "Loading stream…"
-          // overlay covers the video forever while audio plays.
+          if (backupFailTimer) { backupFailTimer = null; }
+          // Hide the spinner on iframe load; TVplus also posts a ready
+          // message, but this covers any delay.
           if (spinner) spinner.hidden = true;
           if (coverOverlay) coverOverlay.style.display = "none";
           return;
