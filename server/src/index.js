@@ -1034,6 +1034,13 @@ function withCatalogSlug(live, index) {
       rec ? { ...rec, ...withHindiAvailability(rec) } : rec
     );
   }
+  if (live.anilistId && live.tmdbId) {
+    if (!hindiMetadata.has(live.anilistId) && hindiMetadata.size >= 640) {
+      hindiMetadata.delete(hindiMetadata.keys().next().value);
+    }
+    const { recommendations, relations, characters, ...metadata } = live;
+    hindiMetadata.set(live.anilistId, metadata);
+  }
   return live;
 }
 
@@ -1190,21 +1197,24 @@ app.get("/api/search", async (req, res, next) => {
    availability. This view therefore reads the catalog, never AniList, and it
    keeps working while AniList is down. Filters / sorts / pagination behave
    like every other browse view. */
-let hindiMetadata = [];
+const hindiMetadata = new Map();
 
 async function hindiCatalogue(index = catalogIndex()) {
   await warmHindiAvailability();
   const curated = publicTitles().filter((title) => title.hindiAvailable);
-  const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable);
+  const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable)
+    .filter((id) => !hindiMetadata.has(id));
   const titles = new Map(curated.map((title) => [title.anilistId || title.slug, title]));
   try {
+    // Cards and detail routes also populate this map. Keep their metadata
+    // usable when AniList is busy and recheck availability for every shelf read.
     const fresh = await getAniListTitlesByIds(ids);
-    if (Array.isArray(fresh) && fresh.length) hindiMetadata = fresh;
+    for (const media of fresh) withCatalogSlug(media, index);
   } catch (err) {
-    console.warn("[hindi] live metadata unavailable, using fallback:", err && err.message ? err.message : err);
+    console.warn("[hindi] live metadata unavailable, using cached metadata:", err?.message || err);
   }
-  for (const media of hindiMetadata) {
-    const title = withCatalogSlug({ ...media }, index);
+  for (const media of hindiMetadata.values()) {
+    const title = withHindiAvailability(media);
     if (title.hindiAvailable) titles.set(title.anilistId, title);
   }
   return [...titles.values()];
