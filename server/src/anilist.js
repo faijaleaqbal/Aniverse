@@ -318,7 +318,14 @@ function localCoverUrl(url) {
   return url;
 }
 
-function normalizeTrailer(trailer) {
+const TRAILER_OVERRIDES = new Map([
+  [154587, { site: "youtube", id: "Iwr1aLEDpe4" }],
+]);
+
+function normalizeTrailer(trailer, anilistId) {
+  const idOverride = Number(anilistId);
+  trailer = TRAILER_OVERRIDES.get(idOverride) || trailer ||
+    (idOverride === 1735 ? { site: "youtube", id: "22R0j8UKRzY" } : null);
   if (!trailer || typeof trailer !== "object") return null;
   const id = typeof trailer.id === "string" ? trailer.id.trim() : "";
   const site = typeof trailer.site === "string" ? trailer.site.trim().toLowerCase() : "";
@@ -397,7 +404,7 @@ export function mediaView(media) {
     popularity: media.popularity != null ? Number(media.popularity) : null,
     favourites: media.favourites != null ? Number(media.favourites) : null,
     nextAiringEpisode: media.nextAiringEpisode || null,
-    trailer: normalizeTrailer(media.trailer),
+    trailer: normalizeTrailer(media.trailer, media.id),
     is18plus: genres.includes("Ecchi"),
     ...resolveTmdbInfo({
       anilistId: media.id,
@@ -1407,7 +1414,6 @@ async function buildFilteredCount(genres, formats, statuses, tags = [], season =
   const args = ["type: ANIME", "isAdult: false", "format_not: MUSIC"];
   const vars = { page: 1, perPage: YEAR_COUNT_PAGE_SIZE };
   if (genres.length) { args.push("genre_in: $genre"); vars.genre = genres; }
-  if (formats.length) { args.push("format_in: $format"); vars.format = formats; }
   if (statuses.length) { args.push("status_in: $status"); vars.status = statuses; }
   if (tags.length) { args.push("tag_in: $tag"); vars.tag = tags; }
   if (season) { args.push("season: $season"); vars.season = season; }
@@ -1417,7 +1423,6 @@ async function buildFilteredCount(genres, formats, statuses, tags = [], season =
   if (startBefore != null) { args.push("startDate_lesser: $startBefore"); vars.startBefore = startBefore; }
   const varDecls = ["$page: Int", "$perPage: Int"];
   if (vars.genre) varDecls.push("$genre: [String]");
-  if (vars.format) varDecls.push("$format: [MediaFormat]");
   if (vars.status) varDecls.push("$status: [MediaStatus]");
   if (vars.tag) varDecls.push("$tag: [String]");
   if (vars.season) varDecls.push("$season: MediaSeason");
@@ -1425,48 +1430,47 @@ async function buildFilteredCount(genres, formats, statuses, tags = [], season =
   if (vars.maxScore != null) varDecls.push("$maxScore: Int");
   if (vars.startAfter != null) varDecls.push("$startAfter: FuzzyDateInt");
   if (vars.startBefore != null) varDecls.push("$startBefore: FuzzyDateInt");
-  const query = `query (${varDecls.join(", ")}) {
-    Page(page: $page, perPage: $perPage) {
-      ${PAGE_INFO_FIELDS}
-      media(${args.join(", ")}) { id isAdult format }
+  // AniList reports a placeholder total on pages before the final page.
+  // Count a disjoint set of formats, locating each final page by its rows.
+  const countFormats = formats.length ? [...new Set(formats)] :
+    ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA"];
+  const partitions = countFormats.map((format) => ({ format, low: 1, high: 100, total: 0 }));
+  while (partitions.some(({ low, high }) => low <= high)) {
+    const pending = partitions.filter(({ low, high }) => low <= high);
+    const declarations = varDecls.filter((decl) => !decl.startsWith("$page:"));
+    const parameters = { ...vars };
+    delete parameters.page;
+    const fields = pending.map((part, index) => {
+      const page = Math.floor((part.low + part.high) / 2);
+      declarations.push("$page" + index + ": Int", "$format" + index + ": MediaFormat");
+      parameters["page" + index] = page;
+      parameters["format" + index] = part.format;
+      return "p" + index + ": Page(page: $page" + index + ", perPage: $perPage) {" +
+        " pageInfo { hasNextPage } media(" + args.join(", ") + ", format: $format" + index + ") { id } }";
+    });
+    const query = "query (" + declarations.join(", ") + ") { " + fields.join(" ") + " }";
+    const data = await anilistQuery(query, parameters, YEAR_COUNT_LIVE_TTL_MS, { timeoutMs: 4000, attempts: 1 });
+    for (let index = 0; index < pending.length; index++) {
+      const part = pending[index];
+      const page = parameters["page" + index];
+      const result = data?.["p" + index];
+      if (!Array.isArray(result?.media)) return null;
+      const size = result.media.length;
+      if (size) {
+        part.total = (page - 1) * YEAR_COUNT_PAGE_SIZE + size;
+        if (result.pageInfo?.hasNextPage === false || size < YEAR_COUNT_PAGE_SIZE) {
+          part.low = part.high + 1;
+        } else if (page === 100) {
+          return null;
+        } else {
+          part.low = page + 1;
+        }
+      } else {
+        part.high = page - 1;
+      }
     }
-  }`;
-
-  const fetchCountPage = async (p) => {
-    const data = await anilistQuery(query, { ...vars, page: p }, YEAR_COUNT_LIVE_TTL_MS, { timeoutMs: 4000, attempts: 1 });
-    const pageData = data && data.Page;
-    const rawMedia = (pageData && Array.isArray(pageData.media)) ? pageData.media : [];
-    const mediaCount = rawMedia.filter((item) => item && item.id != null && !isAdultMedia(item) && !isMusicMedia(item)).length;
-    return { mediaCount, rawCount: rawMedia.length, pageInfo: pageData && pageData.pageInfo };
-  };
-
-  const p100 = await fetchCountPage(100);
-  if (p100.rawCount >= YEAR_COUNT_PAGE_SIZE) {
-    const reported = Number(p100.pageInfo && p100.pageInfo.total);
-    return Number.isFinite(reported) && reported > YEAR_COUNT_CAP_TOTAL ? reported : YEAR_COUNT_CAP_TOTAL;
   }
-  if (p100.rawCount > 0) {
-    return 99 * YEAR_COUNT_PAGE_SIZE + p100.mediaCount;
-  }
-
-  let low = 1;
-  let high = 99;
-  let lastPage = 0;
-  let lastCount = 0;
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    const res = await fetchCountPage(mid);
-    if (res.rawCount > 0) {
-      lastPage = mid;
-      lastCount = res.mediaCount;
-      if (res.rawCount < YEAR_COUNT_PAGE_SIZE) break;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-  if (lastPage === 0) return null;
-  return (lastPage - 1) * YEAR_COUNT_PAGE_SIZE + lastCount;
+  return partitions.reduce((total, part) => total + part.total, 0);
 }
 
 async function filteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
@@ -1518,15 +1522,18 @@ export async function withRealYearTotal(pageInfo, opts = {}) {
   }
   if (count == null) return pageInfo;
 
-  const lastPage = Math.max(1, Math.ceil(count / SEARCH_PAGE_SIZE));
+  const { perPage } = normalizeBrowseArgs(opts);
+  const lastPage = Math.max(1, Math.ceil(count / perPage));
   const currentPage = Number.isFinite(Number(pageInfo && pageInfo.currentPage))
     ? Math.floor(Number(pageInfo.currentPage))
     : 1;
   return {
     total: count,
+    exact: true,
     currentPage,
     lastPage,
-    hasNextPage: currentPage < lastPage,
+    ...(count > YEAR_COUNT_CAP_TOTAL ? { accessibleLastPage: Math.floor(YEAR_COUNT_CAP_TOTAL / perPage) } : {}),
+    hasNextPage: currentPage < Math.min(lastPage, Math.floor(YEAR_COUNT_CAP_TOTAL / perPage)),
   };
 }
 
@@ -1794,7 +1801,7 @@ export function normalizeBrowseArgs(query = {}) {
      10. Capped at 50 (AniList's own perPage ceiling). */
   const perPageRaw = Number(query.perPage);
   const perPage = Number.isFinite(perPageRaw) && perPageRaw > 0
-    ? Math.min(50, Math.floor(perPageRaw))
+    ? Math.max(1, Math.min(50, Math.floor(perPageRaw)))
     : 12;
 
   return {
@@ -1841,6 +1848,26 @@ export async function browseAniList(opts = {}) {
   return pageResult(data && data.Page);
 }
 
+export async function getAniListTitlesByIds(ids) {
+  const query = `query ($ids: [Int]) {
+    Page(page: 1, perPage: 50) {
+      media(id_in: $ids, type: ANIME, isAdult: false, format_not: MUSIC) { ${MEDIA_FIELDS} season tags { name isMediaSpoiler } }
+    }
+  }`;
+  const requests = [];
+  for (let start = 0; start < ids.length; start += 50) {
+    requests.push(anilistQuery(query, { ids: ids.slice(start, start + 50) }, BROWSE_TTL_MS));
+  }
+  const pages = await Promise.all(requests);
+  return pages.flatMap((data) => (data?.Page?.media || [])
+    .filter((media) => media && !isAdultMedia(media) && !isMusicMedia(media))
+    .map((media) => ({
+      ...mediaView(media),
+      season: media.season,
+      tags: (media.tags || []).filter((tag) => !tag.isMediaSpoiler).map((tag) => tag.name),
+    })));
+}
+
 /* Live title alias mappings (e.g. user-facing alternate IDs) */
 const LIVE_ID_ALIASES = {
   167728: 159042, // Reincarnated as a Sword S2 anime ID
@@ -1879,21 +1906,22 @@ export async function getLiveTrailer(anilistId) {
   let id = Number(anilistId);
   if (!Number.isFinite(id) || id <= 0) return null;
   id = LIVE_ID_ALIASES[id] || id;
+  if (TRAILER_OVERRIDES.has(id)) return normalizeTrailer(null, id);
   const fullQuery = `query ($id: Int) {
     Media(id: $id, type: ANIME, isAdult: false, format_not: MUSIC) { ${LIVE_DETAIL_FIELDS} }
   }`;
   const fullHit = cacheGet(JSON.stringify({ query: fullQuery, variables: { id: Math.trunc(id) } }));
   if (fullHit && fullHit.Media) {
-    return normalizeTrailer(fullHit.Media.trailer);
+    return normalizeTrailer(fullHit.Media.trailer, id);
   }
   const query = `query ($id: Int) {
     Media(id: $id, type: ANIME, isAdult: false, format_not: MUSIC) { id trailer { id site thumbnail } }
   }`;
   try {
     const data = await anilistQuery(query, { id: Math.trunc(id) }, LIVE_TITLE_TTL_MS, { timeoutMs: 2000, attempts: 1 });
-    return data && data.Media ? normalizeTrailer(data.Media.trailer) : null;
+    return normalizeTrailer(data?.Media?.trailer, id);
   } catch {
-    return null;
+    return normalizeTrailer(null, id);
   }
 }
 

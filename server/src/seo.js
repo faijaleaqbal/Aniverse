@@ -139,10 +139,12 @@ export function pageTemplate(name) {
 }
 
 export function catalogueCards(titles) {
-  return titles.map(title => {
+  return titles.map((title, index) => {
     const poster = title.cover || `/img/covers/${encodeURIComponent(title.slug)}.jpg`;
-    return `<article class="zoro-card"><a href="/anime/${encodeURIComponent(title.slug)}">
-      <span class="zoro-card-poster"><img src="${escapeHtml(poster)}" width="180" height="270" alt="" loading="lazy" decoding="async"></span>
+    const slug = title.catalogSlug || title.slug;
+    const href = slug ? "/anime/" + encodeURIComponent(slug) : "/detail?live=" + encodeURIComponent(title.anilistId);
+    return `<article class="zoro-card"><a href="${escapeHtml(href)}">
+      <span class="zoro-card-poster"><img src="${escapeHtml(poster)}" width="180" height="270" alt="" loading="${index < 6 ? "eager" : "lazy"}" decoding="async"></span>
       <span class="zoro-card-title">${escapeHtml(title.name)}</span></a></article>`;
   }).join("\n");
 }

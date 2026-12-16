@@ -70,6 +70,13 @@ export function extractTmdbFromExternalLinks(externalLinks) {
  * Checks AniList externalLinks first, then the Fribb AniList/MAL mapping.
  * Returns tmdbId: null for films/music or unmapped titles.
  */
+export function hindiMappedAniListIds(isAvailable) {
+  const ids = [...ANILIST_TO_TMDB]
+    .filter(([, info]) => info.season === 1 && info.epOffset === 0 && isAvailable(info))
+    .map(([id]) => id);
+  return [...ids, 21519];
+}
+
 export function resolveTmdbInfo({
   anilistId,
   malId,
@@ -80,6 +87,9 @@ export function resolveTmdbInfo({
 } = {}) {
   const fmt = String(format || "").toUpperCase();
   const k = String(kind || "").toLowerCase();
+  if (Number(anilistId) === 21519 || Number(malId) === 32281) {
+    return { tmdbId: 372058, tmdbSeason: 1, tmdbEpisodeOffset: 0, tmdbMovie: true };
+  }
   if (fmt === "MOVIE" || fmt === "MUSIC" || k === "film") {
     return { tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0 };
   }

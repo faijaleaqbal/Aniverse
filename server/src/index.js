@@ -68,6 +68,8 @@ import {
   browseAniList,
   withRealYearTotal,
   getLiveTitle,
+  getAniListTitlesByIds,
+  normalizeBrowseArgs,
   getLiveTrailer,
   getAiringSchedule,
   warmAniListCaches,
@@ -101,7 +103,7 @@ import {
 } from "./utils.js";
 import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
 import { CANONICAL_ORIGIN, catalogueCards, pageTemplate, renderDetailHtml, renderSitemap } from "./seo.js";
-import { resolveTmdbInfo } from "./tmdb.js";
+import { hindiMappedAniListIds, resolveTmdbInfo } from "./tmdb.js";
 import { checkVidstream3Availability, withHindiAvailability } from "./hindi.js";
 
 const app = express();
@@ -718,6 +720,7 @@ app.get("/api/auth/me", (req, res) => {
   res.json({
     ok: true,
     user: userView(req.user),
+    titleLang: userSettingsView(db.prepare("SELECT title_lang FROM user_settings WHERE user_id = ?").get(req.user.id)).title_lang,
     stats: {
       watchlistCount,
       continueCount,
@@ -1004,6 +1007,11 @@ function withCatalogSlug(live, index) {
     }
   }
   Object.assign(live, withHindiAvailability(live));
+  // Episode-one probes returned distinct English audio on Zoko for these live titles.
+  if (live.malId === 1735 || live.malId === 32281) {
+    live.dubAvailable = true;
+    if (live.malId === 32281) live.dubCount = 1;
+  }
   if (Array.isArray(live.recommendations)) {
     live.recommendations = live.recommendations.map((rec) =>
       rec ? { ...rec, ...withHindiAvailability(rec) } : rec
@@ -1167,7 +1175,65 @@ app.get("/api/search", async (req, res, next) => {
    like every other browse view. */
 const DUBBED_PAGE_SIZE = 12;
 
-function catalogDubBrowse(query = {}, language = "en") {
+let hindiMetadata = [];
+
+async function hindiCatalogue(index = catalogIndex()) {
+  const curated = publicTitles().filter((title) => title.hindiAvailable &&
+    (title.tmdbSeason === 1 && title.tmdbEpisodeOffset === 0));
+  const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable);
+  const titles = new Map(curated.map((title) => [title.anilistId || title.slug, title]));
+  try {
+    hindiMetadata = await getAniListTitlesByIds(ids);
+  } catch (err) {
+    if (!(err instanceof AniListBusyError) || !hindiMetadata.length) throw err;
+  }
+  for (const media of hindiMetadata) {
+    const title = withCatalogSlug({ ...media }, index);
+    if (title.hindiAvailable) titles.set(title.anilistId, title);
+  }
+  return [...titles.values()];
+}
+
+function filterHindiCatalogue(titles, query) {
+  const { genres, formats, statuses, tags, year, season, minScore, maxScore,
+    startAfter, startBefore, perPage, page } = normalizeBrowseArgs(query);
+  const matches = titles.filter((title) => {
+    const date = title.startDate;
+    const fuzzyDate = date?.year ? date.year * 10000 + (date.month || 0) * 100 + (date.day || 0) : null;
+    return (!genres.length || genres.some((genre) => title.genres?.includes(genre))) &&
+      (!formats.length || formats.includes(title.format || (title.kind === "Film" ? "MOVIE" : "TV"))) &&
+      (!statuses.length || statuses.includes(title.status)) &&
+      (!tags.length || tags.some((tag) => title.tags?.includes(tag))) &&
+      (!year || (title.seasonYear || title.year) === year) &&
+      (!season || title.season === season) &&
+      (minScore == null || (title.score != null && title.score > minScore)) &&
+      (maxScore == null || (title.score != null && title.score < maxScore)) &&
+      (startAfter == null || (fuzzyDate != null && fuzzyDate > startAfter)) &&
+      (startBefore == null || (fuzzyDate != null && fuzzyDate < startBefore));
+  });
+  const sort = String(query.sort || "").toLowerCase();
+  const compare = {
+    az: (a, b) => a.name.localeCompare(b.name),
+    name: (a, b) => a.name.localeCompare(b.name),
+    top: (a, b) => (b.score || 0) - (a.score || 0),
+    popular: (a, b) => (b.popularity || 0) - (a.popularity || 0),
+    episodes: (a, b) => (b.episodes || 0) - (a.episodes || 0),
+  }[sort] || ((a, b) => (b.year || 0) - (a.year || 0));
+  matches.sort((a, b) => compare(a, b) || a.name.localeCompare(b.name));
+
+  const total = matches.length;
+  const lastPage = Math.max(1, Math.ceil(total / perPage));
+  const currentPage = Math.min(page, lastPage);
+  return {
+    ok: true,
+    page: currentPage,
+    view: "hindi-dubbed",
+    results: matches.slice((currentPage - 1) * perPage, currentPage * perPage),
+    pageInfo: { total, currentPage, lastPage, hasNextPage: currentPage < lastPage, perPage },
+  };
+}
+
+function catalogDubBrowse(query = {}) {
   const genre = String(query.genre || "").trim().toLowerCase();
   const yearRaw = Number(query.year);
   const year = Number.isFinite(yearRaw) && yearRaw > 1800 && yearRaw < 2200 ? Math.floor(yearRaw) : null;
@@ -1197,24 +1263,6 @@ function catalogDubBrowse(query = {}, language = "en") {
     top: "t.score DESC, t.year DESC, t.slug ASC",
     popular: "t.score DESC, t.year DESC, t.slug ASC",
   }[sortKey] || "t.year DESC, t.slug ASC";
-
-  if (language === "hi") {
-    // AniList does not expose audio availability. For this shelf, use the
-    // mapped/probed Hindi availability of AniFlick's own catalog only.
-    const matching = db.prepare(`SELECT t.* FROM titles t ${whereSql} ORDER BY ${orderSql}`)
-      .all(...params).map((row) => titleView(row)).filter((title) => title.hindiAvailable === true);
-    const total = matching.length;
-    const lastPage = Math.max(1, Math.ceil(total / perPage));
-    const currentPage = Math.min(page, lastPage);
-    return {
-      ok: true,
-      page: currentPage,
-      view: "hindi-dubbed",
-      note: "Showing all curated AniFlick titles with verified Hindi audio support (AniList does not expose Hindi dub metadata).",
-      results: matching.slice((currentPage - 1) * perPage, currentPage * perPage).map((title) => ({ ...title, catalogSlug: title.slug })),
-      pageInfo: { total, currentPage, lastPage, hasNextPage: currentPage < lastPage, perPage },
-    };
-  }
 
   const total = db
     .prepare(`SELECT COUNT(DISTINCT t.slug) AS c FROM titles t JOIN dub_checks d ON d.title_slug = t.slug AND d.available = 1 ${whereSql}`)
@@ -1253,10 +1301,10 @@ app.get("/api/browse", async (req, res, next) => {
     const index = catalogIndex();
     const view = String(req.query.view || "").toLowerCase();
 
-    /* The dubbed shelf is catalog-only (see catalogDubBrowse). */
-    if (view === "dubbed" || view === "hindi-dubbed") {
-      return res.json(catalogDubBrowse(req.query, view === "hindi-dubbed" ? "hi" : "en"));
-    }
+    /* English dub checks come from the local catalogue. The Hindi shelf also
+       includes live titles matched to the provider's availability map. */
+    if (view === "hindi-dubbed") return res.json(filterHindiCatalogue(await hindiCatalogue(index), req.query));
+    if (view === "dubbed") return res.json(catalogDubBrowse(req.query));
 
     /* A type view (?view=movie|ona|special|tv) is a format preset. It wins
        over a ?format= param so ?view=movie can never silently mean "TV". */
@@ -1278,11 +1326,7 @@ app.get("/api/browse", async (req, res, next) => {
       page: req.query.page,
     };
     const live = await browseAniList(browseArgs);
-    /* AniList caps a multi-page total at 5,000 for ANY filter, so a year view
-       would show "5,000+ titles" / "Page 1 of 416+" no matter how small the
-       year. Count the year's titles server-side and replace pageInfo. The grid
-       results, sort and page size are untouched; a non-year view or a failed
-       count keeps AniList's own pageInfo. */
+    // Count capped filter results independently from the sorted grid.
     const pageInfo = await withRealYearTotal(live.pageInfo, browseArgs);
     res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
     res.json({
@@ -1748,7 +1792,7 @@ function parseHindiQuery(query = {}) {
   if (tmdbId == null || tmdbId <= 0 || season == null || season <= 0 || episode == null || episode <= 0) {
     return null;
   }
-  return { tmdbId, season, episode };
+  return { tmdbId, season, episode, movie: query.movie === "1" };
 }
 
 app.get("/api/hindi/vidstream3", async (req, res, next) => {
@@ -2551,16 +2595,15 @@ function publicTitles() {
 const sitemapPages = ["/", "/home", "/browse", "/genres", "/az-list", "/schedule",
   "/hindi-dubbed-anime", "/about", "/contact", "/dmca", "/faq", "/guides", "/news", "/privacy", "/terms"];
 
-// The offline availability map is keyed by show. Only the first season
-// with no episode offset can inherit an episode-one check from that map.
-function hindiCollection(titles) {
-  return titles.filter(t => t.hindiAvailable && t.tmdbSeason === 1 && t.tmdbEpisodeOffset === 0);
-}
-
-app.get("/hindi-dubbed-anime", (_req, res) => {
-  const titles = hindiCollection(publicTitles());
+app.get("/hindi-dubbed-anime", async (_req, res, next) => {
+  let titles;
+  try {
+    titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    return next(err);
+  }
   const title = "Hindi Dubbed Anime | AniFlick";
-  const intro = `Explore ${titles.length} curated anime with Hindi audio identified for the opening episode. Hindi availability is tracked only for AniFlick's curated catalog because AniList does not expose Hindi dub metadata.`;
+  const intro = `Explore ${titles.length} anime with Hindi audio identified for the opening episode.`;
   const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
   const html = pageTemplate("browse")
     .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
@@ -2608,7 +2651,13 @@ app.get("/sitemap.xml", (_req, res) => {
 
 app.get(["/home", "/browse"], (req, res) => {
   const name = req.path.slice(1).toLowerCase().replace(/\/$/, "");
-  const titles = name === "browse" && Object.keys(req.query).length ? [] : publicTitles();
+  const q = typeof req.query.q === "string" ? req.query.q.trim().slice(0, 100) : "";
+  let titles = [];
+  if (name === "home" || !Object.keys(req.query).length) {
+    titles = publicTitles();
+  } else if (q && toInt(req.query.page, 1) === 1) {
+    titles = localSearchRows(q).slice(0, 6).map(titleView);
+  }
   const cards = catalogueCards(name === "home" ? titles.slice(0, 6) : titles);
   res.type("html").set("Cache-Control", "no-cache").send(pageTemplate(name).replace("<!-- catalogue cards -->", () => cards));
 });
