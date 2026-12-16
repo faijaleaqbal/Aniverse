@@ -11,7 +11,14 @@
        iframe is only attached ~1s later, so the connection is ready by then. -->
   <link rel="preconnect" href="https://zokoanime.video" crossorigin>
   <link rel="dns-prefetch" href="https://zokoanime.video">
+  <!-- TVplus is the automatic fallback when Zoko fails. Warm its origin and
+       FlixCloud (the player it embeds) up front so a mid-load fallback does
+       not pay DNS+TLS twice and the stream starts sooner. -->
+  <link rel="preconnect" href="https://embed.animetvplus.site" crossorigin>
   <link rel="dns-prefetch" href="https://embed.animetvplus.site">
+  <link rel="preconnect" href="https://flixcloud.cc" crossorigin>
+  <link rel="dns-prefetch" href="https://flixcloud.cc">
+  <link rel="dns-prefetch" href="https://fetch8.flixcloud.cc">
   <link rel="preload" href="css/zoro-aizen.css?v=51" as="style">
   <link rel="preload" href="js/zoro-aizen.js?v=74" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
