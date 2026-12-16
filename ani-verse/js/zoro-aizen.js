@@ -1352,9 +1352,7 @@
   function searchRowHtml(t, href, query = "") {
     const isLive = !!(t && t.live);
     const formatLabel = isLive ? liveFormatLabel(t) : (t && t.kind) || "Series";
-    const epLabel = isLive
-      ? (t && t.episodes != null ? `EP ${t.episodes}` : "ONGOING")
-      : (subCount(t) ? `EP ${subCount(t)}` : "ONGOING");
+    const epLabel = isUpcoming(t) ? upcomingLabel(t) : subCount(t) ? `EP ${subCount(t)}` : "ONGOING";
     const metaBits = [];
     if (t && t.year) metaBits.push(`<span>${escapeHtml(String(t.year))}</span>`);
     metaBits.push(`<span>${escapeHtml(formatLabel)}</span>`);
@@ -3314,7 +3312,7 @@
         : list;
       grid.innerHTML = pageItems.map((t) => {
         
-        const cardHref = isBrowse ? detailHref(t.slug) : watchHref(t.slug, t.episodes || 1);
+        const cardHref = isBrowse || isUpcoming(t) ? detailHref(t.slug) : watchHref(t.slug, t.episodes || 1);
         const name = displayTitleName(t);
         return `
         <div class="zoro-card" data-slug="${t.slug}" data-genres="${t.genres ? t.genres.join(" ") : ""}" data-title="${escapeHtml(name)}">
@@ -3878,7 +3876,7 @@
       }
       if (pageInfo?.countedAt) {
         const date = new Date(pageInfo.countedAt + "T00:00:00Z").toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
-        text = ["Count checked " + date + ".", text].filter(Boolean).join(" ");
+        text = ["AniList matches counted " + date + ". AniFlick excludes titles that fail its content filters.", text].filter(Boolean).join(" ");
       }
       else if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
       else if (viewIsHindiDubbed) {
@@ -4674,7 +4672,7 @@
             <span><strong>Studio:</strong> ${escapeHtml(t.studio)}</span>
             <span><strong>Genres:</strong> ${t.genres ? t.genres.map((g) => escapeHtml(genreLabel(g))).join(", ") : "Action"}</span>
           </div>
-          <a class="btn-zoro-primary btn-tooltip-watch" href="${watchHref(t.slug, 1)}">▶ Watch Now</a>
+          ${isUpcoming(t) ? `<span>${escapeHtml(upcomingLabel(t))}</span>` : `<a class="btn-zoro-primary btn-tooltip-watch" href="${watchHref(t.slug, 1)}">▶ Watch Now</a>`}
         `;
 
         const rect = card.getBoundingClientRect();
@@ -5117,7 +5115,7 @@
       writeTitleServer(progressKey, target);
       applyIframeSandbox(target);
       applyServerUI();
-      return "Hindi preference carried over.";
+      return null;
     }
 
     let activeServer = "zoko";
@@ -8481,10 +8479,8 @@
     const next = t.nextAiringEpisode || null;
     const isFilm = t.format === "MOVIE";
     
-    const airedCount = next && next.episode
-      ? Math.max(0, Number(next.episode) - 1)
-      : (t.episodes != null ? Number(t.episodes) : 0);
-    const episodesUnknown = t.episodes == null && !next;
+    const airedCount = subCount(t) || 0;
+    const episodesUnknown = t.episodes == null && !next && !isUpcoming(t);
 
     const canonicalPath = t.catalogSlug
       ? `/anime/${encodeURIComponent(t.catalogSlug)}`
@@ -8947,7 +8943,9 @@
 
     const epList = document.getElementById("detail-episode-list");
     if (epList) {
-      if (!episodes.length) {
+      if (isUpcoming(t)) {
+        epList.innerHTML = `<p class="ep-empty-msg">${escapeHtml(upcomingLabel(t))}</p>`;
+      } else if (!episodes.length || t.status === "CANCELLED") {
         epList.innerHTML = `<p class="ep-empty-msg">No episodes available for this title.</p>`;
       } else {
         epList.innerHTML = episodes

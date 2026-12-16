@@ -450,8 +450,8 @@ async function runTests() {
       ["/", "AniFlick - Watch Anime Online Free"],
       ["/home", "Watch Anime Online Free - AniFlick | Hindi Dubbed, Sub &amp; Dub"],
       ["/browse", "Browse Anime by Genre, Format and Year | AniFlick"],
-      ["/watch", "Watch Anime - AniFlick"],
-      ["/detail", "Anime Details - AniFlick"],
+      ["/watch?slug=frieren-beyond-journeys-end&ep=1", "Watch Anime - AniFlick"],
+      ["/my-list", "My List | AniFlick"],
       ["/schedule", "Anime Airing Schedule and Episode Times | AniFlick"],
       ["/genres", "Explore Anime Genres | AniFlick"],
       ["/az-list", "A–Z Anime Title Index | AniFlick"],
@@ -474,6 +474,19 @@ async function runTests() {
         assert.ok(body.includes(`<title>${title}</title>`), `${route} served the wrong page`);
       });
     }
+
+    await test("Watch and detail reject invalid IDs and episode numbers before sending a player", async () => {
+      for (const route of [
+        "/watch?slug=frieren-beyond-journeys-end&ep=999",
+        "/watch?live=185660&ep=-5",
+        "/watch?live=abc&ep=1",
+        "/detail?live=abc",
+      ]) {
+        const res = await fetch(baseUrl + route);
+        assert.equal(res.status, 404, route);
+        assert.ok(!(await res.text()).includes('id="zoko-embed-frame"'), route);
+      }
+    });
 
     await test("GET /home footer links to all info pages + Discord + Request", async () => {
       const res = await fetch(`${baseUrl}/home`);
