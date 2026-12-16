@@ -4199,6 +4199,21 @@ async function runTests() {
       // Unknown /anime/<slug> returns branded 404
       const missingRes = await fetch(`${baseUrl}/anime/not-a-real-anime-slug`);
       assert.equal(missingRes.status, 404);
+
+      // Old codename slug redirects 301 to meaningful canonical slug, and SSR detail includes poster & metadata
+      const oldFrierenRes = await fetch(`${baseUrl}/anime/cobalt-season`, { redirect: "manual" });
+      assert.equal(oldFrierenRes.status, 301);
+      assert.equal(oldFrierenRes.headers.get("location"), "/anime/frieren-beyond-journeys-end");
+      const frierenRes = await fetch(`${baseUrl}/anime/frieren-beyond-journeys-end`);
+      assert.equal(frierenRes.status, 200);
+      const frierenHtml = await frierenRes.text();
+      assert.ok(frierenHtml.includes('id="detail-cover" src="/img/covers/frieren-beyond-journeys-end.jpg"'), "SSR detail includes poster src");
+      assert.ok(frierenHtml.includes('SUB 28'), "SSR detail includes SUB 28 badge");
+      assert.ok(frierenHtml.includes('<strong>Studios:</strong>'), "SSR detail includes studio metadata");
+      const frierenApi = await (await fetch(`${baseUrl}/api/titles/cobalt-season`)).json();
+      assert.equal(frierenApi.ok, true);
+      assert.equal(frierenApi.title.slug, "frieren-beyond-journeys-end");
+      assert.equal(frierenApi.episodes.length, 28);
     });
 
     await test("SEO: /sitemap.xml lists pretty /anime/<slug> URLs and static pages", async () => {

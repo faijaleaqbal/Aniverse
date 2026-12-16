@@ -984,7 +984,7 @@ function withCatalogSlug(live, index) {
        catalog twin's curated episode count fills that gap, so the same title
        shows the same number on every surface (Browse, search, detail and
        More Like This). */
-    if (live.episodes == null && row.episodes != null) {
+    if (row.episodes != null) {
       live.episodes = Number(row.episodes);
     }
     if (live.tmdbId == null) {
@@ -2395,7 +2395,7 @@ app.get(["/detail", "/detail.html"], (req, res, next) => {
     const row = catalogIndex().byAnilist.get(Number(live));
     if (!row) return next();
     // Keep the live URL. Resume history and reminders can use the live ID.
-    return res.set("Cache-Control", "no-store").type("html").send(renderDetailHtml(titleView(row), { liveId: live }));
+    return res.set("Cache-Control", "no-store").type("html").send(renderDetailHtml(withDubCount(titleView(row)), { liveId: live }));
   }
   const rawSlug =
     typeof req.query.slug === "string"
@@ -2408,7 +2408,7 @@ app.get(["/detail", "/detail.html"], (req, res, next) => {
   const row = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
   if (!row) return next();
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  return res.type("html").send(renderDetailHtml(titleView(row)));
+  return res.type("html").send(renderDetailHtml(withDubCount(titleView(row))));
 });
 
 app.use(
@@ -2555,8 +2555,11 @@ app.get("/anime/:slug", (req, res, next) => {
   const slug = resolveSlug(req.params.slug);
   const row = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
   if (!row) return next();
+  if (req.params.slug !== slug) {
+    return res.redirect(301, `/anime/${encodeURIComponent(slug)}`);
+  }
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  return res.type("html").send(renderDetailHtml(titleView(row)));
+  return res.type("html").send(renderDetailHtml(withDubCount(titleView(row))));
 });
 
 // Fallback for HTML routing if requested without extension.

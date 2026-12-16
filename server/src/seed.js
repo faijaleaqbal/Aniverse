@@ -1,5 +1,5 @@
 import { db } from "./db.js";
-import { CATALOG } from "./catalog.js";
+import { CATALOG, SLUG_ALIASES } from "./catalog.js";
 import { IS_PROD } from "./config.js";
 import { hashPassword, nowIso } from "./utils.js";
 
@@ -70,6 +70,47 @@ export async function seed() {
   `);
 
   const tx = db.transaction(() => {
+    // Migrate any rows still stored under retired slugs (from SLUG_ALIASES)
+    // to their new canonical slug so enriched metadata, dub checks, episodes,
+    // and user history/watchlist/progress are preserved.
+    for (const [oldSlug, newSlug] of Object.entries(SLUG_ALIASES)) {
+      if (oldSlug === newSlug) continue;
+      const oldRow = db.prepare("SELECT * FROM titles WHERE slug = ?").get(oldSlug);
+      if (!oldRow) continue;
+      const newRow = db.prepare("SELECT slug FROM titles WHERE slug = ?").get(newSlug);
+      if (!newRow) {
+        const nextCoverLocal = oldRow.cover_local === `img/covers/${oldSlug}.jpg`
+          ? `img/covers/${newSlug}.jpg`
+          : oldRow.cover_local;
+        const nextBannerLocal = oldRow.banner_local === `img/banners/${oldSlug}.jpg`
+          ? `img/banners/${newSlug}.jpg`
+          : oldRow.banner_local;
+        db.prepare(`
+          INSERT INTO titles (
+            slug, name, kind, year, episodes, runtime_min, genres, tone, studio,
+            tagline, synopsis, mal_id, anilist_id, created_at, old_title, real_title,
+            romaji_title, native_title, score, status, studios, anilist_genres,
+            anilist_episodes, cover_local, banner_local, cover_remote, banner_remote
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          newSlug, oldRow.name, oldRow.kind, oldRow.year, oldRow.episodes, oldRow.runtime_min,
+          oldRow.genres, oldRow.tone, oldRow.studio, oldRow.tagline, oldRow.synopsis,
+          oldRow.mal_id, oldRow.anilist_id, oldRow.created_at, oldRow.old_title, oldRow.real_title,
+          oldRow.romaji_title, oldRow.native_title, oldRow.score, oldRow.status, oldRow.studios,
+          oldRow.anilist_genres, oldRow.anilist_episodes, nextCoverLocal, nextBannerLocal,
+          oldRow.cover_remote, oldRow.banner_remote
+        );
+      }
+      db.prepare("UPDATE OR IGNORE episodes SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("UPDATE OR IGNORE dub_checks SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("UPDATE OR IGNORE watchlist SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("UPDATE OR IGNORE watch_progress SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("UPDATE history SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("UPDATE comments SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("UPDATE OR IGNORE votes SET title_slug = ? WHERE title_slug = ?").run(newSlug, oldSlug);
+      db.prepare("DELETE FROM titles WHERE slug = ?").run(oldSlug);
+    }
+
     let titleCount = 0;
     let episodeCount = 0;
 
@@ -170,7 +211,7 @@ export async function seed() {
       `);
       insertWatchlist.run(userId, "kagerou-protocol", now);
       insertWatchlist.run(userId, "ronin-of-the-neon-ward", now);
-      insertWatchlist.run(userId, "iron-bloom", now);
+      insertWatchlist.run(userId, "fullmetal-alchemist-brotherhood", now);
 
       db.prepare(`
         INSERT OR REPLACE INTO watch_progress (user_id, title_slug, episode_num, position_sec, duration_sec, updated_at)
