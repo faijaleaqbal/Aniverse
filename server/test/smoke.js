@@ -415,62 +415,12 @@ test("extractTmdbFromExternalLinks and resolveTmdbInfo resolve TV TMDB ids and r
   );
 });
 
-test("withHindiAvailability uses the swept map (Vidstream-3 OR Nitro) — all Hindi the players carry is shown", () => {
+test("Hindi badges require an episode verification even for previously mapped titles", () => {
   clearHindiCaches();
-  assert.deepEqual(
-    withHindiAvailability({ tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0 }),
-    { tmdbId: null, tmdbSeason: null, tmdbEpisodeOffset: 0, hindiAvailable: false, hindiNitro: false }
-  );
-  /* Frieren (209867): no Vidstream-3, Nitro-only — still Hindi, badge allowed. */
-  assert.deepEqual(
-    withHindiAvailability({ tmdbId: 209867, tmdbSeason: 1, tmdbEpisodeOffset: 0 }),
-    { tmdbId: 209867, tmdbSeason: 1, tmdbEpisodeOffset: 0, hindiAvailable: true, hindiNitro: true }
-  );
-  /* Naruto (46260): both players. */
-  assert.equal(
-    withHindiAvailability({ tmdbId: 46260, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
-    true
-  );
-  assert.equal(
-    withHindiAvailability({ tmdbId: 46260, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
-    true,
-    "Naruto is Nitro-carried too"
-  );
-  /* Wild Last Boss (280042): Vidstream-3 carries it — Hindi shows. (User order
-     2026-11-29: all player Hindi is shown; Wild Last Boss IS officially
-     Hindi dubbed on Crunchyroll — ANN, Sept 2025 — the anilumi list that
-     the removed official-only gate used had missed it.) */
-  assert.equal(
-    withHindiAvailability({ tmdbId: 280042, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
-    true,
-    "Wild Last Boss is Vidstream-3-carried, Hindi shows"
-  );
-  assert.equal(
-    withHindiAvailability({ tmdbId: 280042, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
-    false,
-    "Wild Last Boss has no Nitro copy"
-  );
-  /* Monster (30981): Nitro carries it — Hindi shows via Nitro. */
-  assert.equal(
-    withHindiAvailability({ tmdbId: 30981, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
-    true,
-    "Monster is Nitro-carried, Hindi shows"
-  );
-  assert.equal(
-    withHindiAvailability({ tmdbId: 30981, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiNitro,
-    true,
-    "Monster's Nitro copy is Hindi"
-  );
-  /* Cowboy Bebop (30991): swept, neither player — badge must stay hidden. */
-  assert.equal(
-    withHindiAvailability({ tmdbId: 30991, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
-    false
-  );
-  /* Unswept title: defaults to false, never null. */
-  assert.equal(
-    withHindiAvailability({ tmdbId: 999999, tmdbSeason: 1, tmdbEpisodeOffset: 0 }).hindiAvailable,
-    false
-  );
+  for (const tmdbId of [null, 209867, 46260, 280042, 30981, 30991, 999999]) {
+    const title = { tmdbId, tmdbSeason: 1, tmdbEpisodeOffset: 0 };
+    assert.equal(withHindiAvailability(title).hindiAvailable, false);
+  }
 });
 
 /* Genre/tag routing: Isekai is an AniList TAG, not a genre — it must never

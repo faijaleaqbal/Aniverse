@@ -627,8 +627,21 @@
     return base.replace(/[\s.,;:!?-]+$/, "") + "…";
   }
 
+  function isUpcoming(t) {
+    return t?.status === "NOT_YET_RELEASED";
+  }
+
+  function upcomingLabel(t) {
+    const date = t.nextAiringEpisode?.airingAt;
+    const release = date ? formatAiringDate(date) : liveAiredDisplay(t).replace(/ –$/, "");
+    return "Upcoming · " + (release === "—" ? "Release date TBA" : release);
+  }
+
   function subCount(t) {
-    const n = Number(t && t.episodes);
+    if (isUpcoming(t) || t?.status === "CANCELLED") return null;
+    const next = t?.nextAiringEpisode;
+    const aired = next?.episode > 0 ? next.episode - (next.airingAt > Date.now() / 1000 ? 1 : 0) : null;
+    const n = Number(t?.subEpisodes ?? aired ?? t?.episodes);
     return Number.isFinite(n) && n > 0 ? n : null;
   }
   function subBadge(t) {
@@ -637,7 +650,7 @@
     return `<span class="badge-mini-sub">SUB ${n}</span>`;
   }
   function dubBadge(t) {
-    if (!t || !(t.dubCount > 0 || t.dubAvailable)) return "";
+    if (!t || isUpcoming(t) || t.status === "CANCELLED" || !(t.dubCount > 0 || t.dubAvailable)) return "";
     return "<span class=\"badge-mini-dub\">DUB" + (t.dubCount > 0 ? " " + t.dubCount : "") + "</span>";
   }
   function detailHref(slug) {
@@ -811,19 +824,15 @@
 
   /* __HINDI_PLAYER_LOGIC_START__ */
   const VIDSTREAM3_SERVER_ID = "vidstream3";
-  const VIDSTREAM3_ORIGIN = "https://blakiteapi.xyz";
-  const NXSHA_SERVER_ID = "nxsha";
-  const NXSHA_ORIGIN = "https://nxsha.space";
-  const HINDI_AVAIL_SS_KEY = "av_vidstream3_avail_v1";
-  const HINDI_AVAIL_MEM = new Map();
+  const NXSHA_SERVER_ID = "nxsha"; // Legacy preference value.
+  const HINDI_FAILURES = "av_hindi_failed_episodes";
 
   function isHindiServer(server) {
     return server === VIDSTREAM3_SERVER_ID || server === NXSHA_SERVER_ID;
   }
 
   function hasHindiPlayers(t) {
-    const id = Number(t && t.tmdbId);
-    return Number.isFinite(id) && id > 0;
+    return !isUpcoming(t) && Number(t?.tmdbId) > 0;
   }
 
   function getHindiSeasonEpisode(t, epNum) {
@@ -836,45 +845,21 @@
     return { season, ep };
   }
 
-  function getCachedHindiAvailability(tmdbId, season, ep) {
-    const id = Math.floor(Number(tmdbId));
-    const s = Math.floor(Number(season)) || 1;
-    const e = Math.floor(Number(ep)) || 1;
-    if (!Number.isFinite(id) || id <= 0) return null;
-    const key = `${id}:${s}-${e}`;
-    if (HINDI_AVAIL_MEM.has(key)) return HINDI_AVAIL_MEM.get(key);
-    try {
-      if (typeof sessionStorage !== "undefined") {
-        const raw = sessionStorage.getItem(HINDI_AVAIL_SS_KEY);
-        if (raw) {
-          const map = JSON.parse(raw);
-          if (map && typeof map[key] === "boolean") {
-            HINDI_AVAIL_MEM.set(key, map[key]);
-            return map[key];
-          }
-        }
-      }
-    } catch {}
-    return null;
+  function hindiEpisodeKey(t, epNum) {
+    const { season, ep } = getHindiSeasonEpisode(t, epNum);
+    return t?.tmdbMovie ? String(t.tmdbId) : `${t?.tmdbId}:${season}-${ep}`;
   }
 
-  function setCachedHindiAvailability(tmdbId, season, ep, available) {
-    const id = Math.floor(Number(tmdbId));
-    const s = Math.floor(Number(season)) || 1;
-    const e = Math.floor(Number(ep)) || 1;
-    if (!Number.isFinite(id) || id <= 0 || typeof available !== "boolean") return;
-    const key = `${id}:${s}-${e}`;
-    HINDI_AVAIL_MEM.set(key, available);
+  function hindiFailed(t, epNum, record = false) {
     try {
-      if (typeof sessionStorage !== "undefined") {
-        const raw = sessionStorage.getItem(HINDI_AVAIL_SS_KEY);
-        const map = raw ? JSON.parse(raw) : {};
-        map[key] = available;
-        const keys = Object.keys(map);
-        if (keys.length > 200) delete map[keys[0]];
-        sessionStorage.setItem(HINDI_AVAIL_SS_KEY, JSON.stringify(map));
+      const failed = JSON.parse(sessionStorage.getItem(HINDI_FAILURES) || "{}");
+      const key = hindiEpisodeKey(t, epNum);
+      if (record) {
+        failed[key] = Date.now();
+        sessionStorage.setItem(HINDI_FAILURES, JSON.stringify(failed));
       }
-    } catch {}
+      return Date.now() - Number(failed[key]) < 180000;
+    } catch { return false; }
   }
 
   function isHindiBadgeAllowed(t) {
@@ -882,11 +867,7 @@
   }
 
   function isHindiConfirmedAvailable(t) {
-    if (!hasHindiPlayers(t)) return false;
-    if (t.hindiAvailable === true) return true;
-    if (t.hindiAvailable === false) return false;
-    const { season, ep } = getHindiSeasonEpisode(t, 1);
-    return getCachedHindiAvailability(t.tmdbId, season, ep) === true;
+    return hasHindiPlayers(t) && t.hindiAvailable === true && !hindiFailed(t, 1);
   }
 
   function multiAudioBadge(t) {
@@ -908,21 +889,6 @@
     return `/api/hindi/vidstream3?tmdbId=${Math.floor(Number(t.tmdbId))}&season=${season}&episode=${ep}`;
   }
 
-  function getVidstream3EmbedUrl(t, epNum) {
-    if (!hasHindiPlayers(t)) return null;
-    if (t.tmdbMovie === true) return VIDSTREAM3_ORIGIN + "/embed/" + Math.floor(Number(t.tmdbId));
-    const { season, ep } = getHindiSeasonEpisode(t, epNum);
-    return `${VIDSTREAM3_ORIGIN}/embed/${Math.floor(Number(t.tmdbId))}/${season}-${ep}`;
-  }
-
-  /* Nxsha (Hindi) — embed forces Hindi via ?lang=hi. No live server-side
-     availability probe: nxsha's API 403s from the datacenter IP, so the
-     sweep map (titleData.hindiNitro) gates the button instead. */
-  function getNxshaEmbedUrl(t, epNum) {
-    if (!hasHindiPlayers(t)) return null;
-    const { season, ep } = getHindiSeasonEpisode(t, epNum);
-    return `${NXSHA_ORIGIN}/embed/tv/${Math.floor(Number(t.tmdbId))}/${season}/${ep}?lang=hi`;
-  }
   /* __HINDI_PLAYER_LOGIC_END__ */
 
   function liveFormatLabel(t) {
@@ -998,7 +964,9 @@
   function timeSinceLabel(unixSeconds) {
     const ts = Number(unixSeconds);
     if (!Number.isFinite(ts) || ts <= 0) return "";
-    const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+    const diff = Math.floor(Date.now() / 1000) - ts;
+    if (diff < 0) return "";
+    if (diff < 60) return "Just aired";
     const minutes = Math.floor(diff / 60);
     if (minutes < 60) return `${Math.max(1, minutes)}m ago`;
     const hours = Math.floor(minutes / 60);
@@ -1089,9 +1057,7 @@
       <div class="zoro-card" data-anilist-id="${escapeHtml(t.anilistId)}" data-title="${escapeHtml(name)}">
         <a class="zoro-card-poster" href="${href}">
           <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="${opts.eager ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(!!opts.eager)}>
-          <div class="zoro-play-overlay">
-            <div class="zoro-play-circle">▶</div>
-          </div>
+          ${isUpcoming(t) ? "" : '<div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>'}
           ${multiAudioBadge(t)}
           <div class="zoro-poster-badges">
             <div class="badges-left">
@@ -1106,7 +1072,7 @@
           <div class="zoro-card-submeta">
             <span>${escapeHtml(typeLabel)}</span>${cardYearPart(t)}${score ? ` • <span class="text-zoro-lime">★ ${score}</span>` : ""}
           </div>
-          ${opts.submeta ? `<div class="zoro-card-submeta live-ep-time">${opts.submeta}</div>` : ""}
+          ${isUpcoming(t) ? `<div class="zoro-card-submeta">${escapeHtml(upcomingLabel(t))}</div>` : opts.submeta ? `<div class="zoro-card-submeta live-ep-time">${opts.submeta}</div>` : ""}
         </div>
       </div>
     `;
@@ -1993,6 +1959,21 @@
       a.hidden = Boolean(currentUser);
     });
     updateMobileDrawerUser();
+    const nav = document.querySelector(".header-nav");
+    let listLink = nav?.querySelector("[data-guest-list]");
+    if (nav && !listLink) {
+      listLink = document.createElement("a");
+      listLink.className = "nav-link";
+      listLink.href = "/my-list";
+      listLink.dataset.guestList = "";
+      listLink.textContent = "My List";
+      if (location.pathname === "/my-list") {
+        listLink.classList.add("active");
+        listLink.setAttribute("aria-current", "page");
+      }
+      nav.append(listLink);
+    }
+    if (listLink) listLink.hidden = Boolean(currentUser);
     if (!slot) return;
     slot.removeAttribute("aria-busy");
 
@@ -2591,7 +2572,7 @@
             <h2 class="spotlight-title"><a class="spotlight-title-link" href="${dHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a></h2>
             <div class="spotlight-badges">
               ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
-              ${t.dubCount > 0 || t.dubAvailable ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
+              ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
               ${multiAudioDetailBadge(t)}
               ${eighteenBadge(t)}
               <span class="badge badge-type">${escapeHtml(typeLabel)}</span>
@@ -2600,10 +2581,10 @@
             </div>
             <p class="spotlight-desc">${escapeHtml(truncateWords(t.synopsis || t.tagline || "", 200))}</p>
             <div class="spotlight-actions">
-              <a class="btn-watch-now" href="${wHref}">
+              ${isUpcoming(t) ? `<span>${escapeHtml(upcomingLabel(t))}</span>` : `<a class="btn-watch-now" href="${wHref}">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>
                 Watch Now
-              </a>
+              </a>`}
               <a class="btn-detail" href="${dHref}">+ Detail</a>
             </div>
           </div>
@@ -2733,6 +2714,7 @@
           if (teKey) byTitleEp.set(teKey, idx);
         } else {
           const winner = pickBetter(result[idx], item);
+          if (item.progressKeys) winner.progressKeys = [...(result[idx].progressKeys || []), ...item.progressKeys];
           result[idx] = winner;
           byId.set(idKey, idx);
           byId.set(identityOf(winner), idx);
@@ -2742,8 +2724,20 @@
       return result;
     }
 
+    const viewAll = document.getElementById("continue-view-all");
+    const all = section.dataset.viewAll === "true";
+    const clear = document.getElementById("continue-clear");
+    if (viewAll && currentUser) viewAll.href = "/profile#continue";
+    if (clear) clear.onclick = () => {
+      if (!window.confirm("Clear all Continue Watching entries on this device?")) return;
+      removeGuestProgress();
+      initContinueWatchingRail();
+    };
+
     function renderContinueItems(rawItems) {
-      const items = dedupeContinueItems(rawItems);
+      const unique = dedupeContinueItems(rawItems);
+      const items = all ? unique : unique.slice(0, 12);
+      if (clear) clear.hidden = Boolean(currentUser) || !items.length;
       const latest = items.find((item) => (item.slug || item.liveId) && viewerCanResume(item.positionSec, item.durationSec));
       if (lead) {
         if (!latest) hideResumeLead();
@@ -2763,7 +2757,7 @@
       }
 
       row.innerHTML = items
-        .map((item) => {
+        .map((item, index) => {
           const poster = item.cover || COVER_FALLBACK;
           const safeName = escapeText(item.titleName || item.slug || `Anime #${item.liveId || ""}`);
           const epNum = item.episodeNum || 1;
@@ -2803,12 +2797,19 @@
                 <a class="btn-zoro-primary btn-continue-resume" href="${resumeHref}">
                   ▶ Resume
                 </a>
+                ${item.progressKeys ? `<button type="button" class="btn-zoro-secondary" data-remove-progress="${index}" aria-label="Remove ${safeName} from Continue Watching">Remove</button>` : ""}
               </div>
             </div>
           `;
         })
         .join("");
 
+      row.querySelectorAll("[data-remove-progress]").forEach((button) => {
+        button.onclick = () => {
+          removeGuestProgress([items[Number(button.dataset.removeProgress)]]);
+          initContinueWatchingRail();
+        };
+      });
       row.querySelectorAll(".progress-fill-zoro[data-progress]").forEach((el) => {
         el.style.width = `${el.dataset.progress}%`;
       });
@@ -2834,6 +2835,7 @@
             const pos = Number(record.t) || 0;
             byKey.set(key, {
               slug: live ? null : key,
+              progressKeys: [key],
               liveId: live ? live[1] : null,
               anilistId: Number(record.anilistId) > 0 ? Number(record.anilistId) : (live ? Number(live[1]) : null),
               malId: Number(record.malId) > 0 ? Number(record.malId) : null,
@@ -2847,14 +2849,15 @@
             });
           }
         }
-        localItems = Array.from(byKey.values()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
+        localItems = Array.from(byKey.values()).sort((a, b) => b.updatedAt - a.updatedAt);
       } catch { /* Local progress can be unavailable in private browsing. */ }
 
       if (localItems.length === 0) {
         hideResumeLead();
-        section.hidden = true;
-        section.style.display = "none";
-        row.innerHTML = "";
+        section.hidden = !all;
+        section.style.display = all ? "" : "none";
+        row.innerHTML = all ? "<p>No episodes in Continue Watching.</p>" : "";
+        if (clear) clear.hidden = true;
         return;
       }
 
@@ -2879,7 +2882,6 @@
         if (ticket !== continueRailRequest) return;
       }
 
-      localItems = dedupeContinueItems(localItems);
       renderContinueItems(localItems);
       return;
     }
@@ -3402,7 +3404,7 @@
   const ANILIST_TOTAL_CAP = 5000;
 
   function browseCountLabel(pageInfo, count, searchMode) {
-    const rawTotal = pageInfo && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
+    const rawTotal = pageInfo?.total != null && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
     if (rawTotal == null) {
       return count != null && searchMode ? `${count} ${count === 1 ? "title" : "titles"}` : "";
     }
@@ -3413,11 +3415,9 @@
   }
 
   function browsePaginationBounds(hasFilter, pageInfo, current) {
-    const bounded = !!(hasFilter && pageInfo && !pageInfo.exact && Number(pageInfo.total) >= ANILIST_TOTAL_CAP);
-    const last = bounded
-      ? (pageInfo.hasNextPage ? current + 1 : current)
-      : ((pageInfo && Number(pageInfo.lastPage)) || current);
-    return { bounded, last: Math.min(last, pageInfo?.accessibleLastPage || last) };
+    const bounded = pageInfo?.accessibleLastPage != null && pageInfo.lastPage == null;
+    const last = bounded ? current + Number(Boolean(pageInfo.hasNextPage)) : Number(pageInfo?.lastPage) || current;
+    return { bounded, last };
   }
   /* __BROWSE_LABEL_LOGIC_END__ */
 
@@ -3454,7 +3454,16 @@
     const relatedSearchBar = document.getElementById("related-search-bar");
 
     const params = new URLSearchParams(window.location.search);
-    const view = (params.get("view") || "").toLowerCase();
+    const audio = (params.get("audio") || "").toLowerCase();
+    const view = audio === "dub" ? "dubbed" : (params.get("view") || "").toLowerCase();
+    const viewIsEnglishSub = audio === "sub";
+    const selectedAudio = viewIsEnglishSub ? "english-sub" : view;
+    document.querySelectorAll("[data-audio-view]").forEach((link) => {
+      if (link.dataset.audioView === selectedAudio) {
+        link.classList.add("active");
+        link.setAttribute("aria-current", "page");
+      }
+    });
     const kind = (params.get("kind") || "").toLowerCase();
     
     const viewIsTopAiring = view === "top-airing";
@@ -3783,7 +3792,8 @@
       if (state.startAfter) p.set("startAfter", state.startAfter);
       if (state.startBefore) p.set("startBefore", state.startBefore);
       if (state.page > 1) p.set("page", String(state.page));
-      if (view) p.set("view", view);
+      if (audio) p.set("audio", audio);
+      else if (view) p.set("view", view);
       if (kind) p.set("kind", kind);
       const qs = p.toString();
       window.history.replaceState({}, "", `browse${qs ? `?${qs}` : ""}`);
@@ -3826,8 +3836,10 @@
         title = `All Anime <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsHindiDubbed) {
         title = `Hindi <span class="accent">Dub</span>`;
+      } else if (viewIsEnglishSub) {
+        title = "English Sub";
       } else if (viewIsDubbed) {
-        title = `Dubbed <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
+        title = `English Dub <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsMovie) {
         title = `Movies <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "")}</span>`;
       } else if (viewFormat) {
@@ -3843,8 +3855,10 @@
       if (subheadingEl) {
         if (viewIsAll) {
           subheadingEl.textContent = "Trending titles across the full catalog. No subtitle-availability filter is applied.";
+        } else if (viewIsEnglishSub) {
+          subheadingEl.textContent = "Curated titles with tracked subtitled episodes.";
         } else if (viewIsDubbed || viewIsHindiDubbed) {
-          subheadingEl.textContent = "Showing AniFlick catalog titles with known dub availability.";
+          subheadingEl.textContent = "Showing AniFlick catalog titles with verified dub availability.";
         } else {
           const bits = [];
           if (chips.length > 1) bits.push(chips.slice(1).join(" · "));
@@ -3858,9 +3872,17 @@
       const note = document.getElementById("browse-view-note");
       if (!note) return;
       let text = "";
-      if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
+      if (pageInfo?.accessibleLastPage && pageInfo.lastPage == null) {
+        const limit = "Browse shows up to " + pageInfo.accessibleLastPage + " pages. Refine your filters for more results.";
+        text = pageInfo.total == null ? "Total unavailable. " + limit : limit;
+      }
+      if (pageInfo?.countedAt) {
+        const date = new Date(pageInfo.countedAt + "T00:00:00Z").toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
+        text = ["Count checked " + date + ".", text].filter(Boolean).join(" ");
+      }
+      else if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
       else if (viewIsHindiDubbed) {
-        const total = pageInfo && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
+        const total = pageInfo?.total != null && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
         text = total != null
           ? `Showing ${total.toLocaleString()} tracked catalog ${total === 1 ? "title" : "titles"} with verified Hindi audio. Hindi dub availability is limited to tracked catalog titles and varies by episode.`
           : "Hindi audio tracked in AniFlick’s catalog; availability is limited to tracked titles and varies by episode.";
@@ -3910,10 +3932,7 @@
       html += `<button class="page-btn" type="button" data-page="${current + 1}"${current >= last ? " disabled" : ""} aria-label="Next page">Next ›</button>`;
       
       if (bounded) {
-        const lastFloor = (pageInfo && Number(pageInfo.lastPage)) || last;
-        html += `<span class="page-btn page-btn-static" aria-live="polite">Page ${current} of ${lastFloor}+</span>`;
-      } else if (pageInfo.accessibleLastPage && pageInfo.accessibleLastPage < pageInfo.lastPage) {
-        html += '<span class="page-btn page-btn-static">Pages available: ' + last.toLocaleString() + '</span>';
+        html += `<span class="page-btn page-btn-static" aria-live="polite">Page ${current}</span>`;
       } else if (last > 1) {
         html += `<span class="page-btn page-btn-static" aria-live="polite">Page ${current} of ${last}</span>`;
       }
@@ -3921,36 +3940,23 @@
       paginationWrap.hidden = false;
     }
 
-    async function renderLibraryFallback() {
-      renderLiveNotice(LIVE_LIBRARY_MESSAGE, "library");
-      const res = await api("/api/titles?limit=18");
-      const titles = (res.ok && res.data && Array.isArray(res.data.titles)) ? res.data.titles : [];
-      if (!titles.length) {
-        grid.innerHTML = `<div class="zoro-empty-state"><h3 class="zoro-empty-state-title">Nothing to show</h3><p class="zoro-empty-state-msg">The catalog could not be reached right now. Please try again in a moment.</p></div>`;
-        return;
-      }
-      grid.innerHTML = titles.map((t, i) => {
-        const name = displayTitleName(t);
-        return `
-        <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
-          <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(i < 6)}>
-            <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
-            ${multiAudioBadge(t)}
-            <div class="zoro-poster-badges">
-              <div class="badges-left">${subBadge(t)}${dubBadge(t)}</div>
-            </div>
-          </a>
-          <div class="zoro-card-info">
-            <a class="zoro-card-title" href="${detailHref(t.slug)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
-            <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
-          </div>
-        </div>`;
-      }).join("");
-      attachTooltipListeners();
+    function renderBrowseError(limited) {
+      renderLiveNotice(null);
+      grid.innerHTML = `<div class="zoro-empty-state">
+        <h3 class="zoro-empty-state-title">${limited ? "Page outside the browsing limit" : "Catalogue temporarily unavailable"}</h3>
+        <p class="zoro-empty-state-msg">${limited ? "Return to page 1 or refine your filters." : "Your filters are saved. Try loading the results again."}</p>
+        <button class="btn-zoro-primary" id="browse-retry" type="button">${limited ? "Return to page 1" : "Retry"}</button>
+      </div>`;
+      document.getElementById("browse-retry").onclick = () => {
+        if (limited) {
+          state.page = 1;
+          updateUrl();
+        }
+        load();
+      };
       if (paginationWrap) {
         paginationWrap.hidden = true;
-        paginationWrap.innerHTML = "";
+        paginationWrap.replaceChildren();
       }
       markContentReady();
     }
@@ -4009,7 +4015,8 @@
         const qs = new URLSearchParams();
         qs.set("sort", state.sort);
         
-        if (view) qs.set("view", view);
+        if (audio) qs.set("audio", audio);
+        else if (view) qs.set("view", view);
         if (kind) qs.set("kind", kind);
         if (state.genre) qs.set("genre", state.genre);
         if (state.format) qs.set("format", state.format);
@@ -4031,24 +4038,11 @@
 
       if (!res.ok) {
         if (isSearch()) {
-          /* A failed SEARCH must never show library titles as "results"
-             (a search for 'Trap in a dating' showed Solo Leveling +
-             Frieren under a 'Library mode' banner when AniList was busy).
-             The library fallback is for browse only. */
           renderSearchError();
           updateHeading(null, null);
           return;
         }
-        if (viewIsDubbed || viewIsHindiDubbed) {
-          renderLiveNotice("This audio shelf is unavailable right now.", "busy");
-          grid.innerHTML = '<div class="zoro-empty-state"><button class="btn-zoro-primary" type="button" id="audio-shelf-retry">Retry loading this shelf</button></div>';
-          const retry = document.getElementById("audio-shelf-retry");
-          if (retry) retry.addEventListener("click", load);
-          if (paginationWrap) paginationWrap.hidden = true;
-          markContentReady();
-          return;
-        }
-        await renderLibraryFallback();
+        renderBrowseError(res.data?.error === "page_limit");
         updateHeading(null, null);
         return;
       }
@@ -4402,7 +4396,7 @@
 
     function updateHeading(pageInfo) {
       if (!headingEl) return;
-      const total = pageInfo && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
+      const total = pageInfo?.total != null && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
       const capped = !!(pageInfo && pageInfo.capped);
       const countPart = total == null ? "" : ` <span class="accent">(${total.toLocaleString()}${capped ? "+" : ""} ${total === 1 && !capped ? "title" : "titles"})</span>`;
       const label = state.letter === "all" ? "A-Z <span class=\"accent\">Anime List</span>"
@@ -4597,7 +4591,7 @@
       { id: "live-top-rated-grid", path: "/api/browse?sort=top&page=1", mode: "browse" },
       
       { id: "live-new-on-grid", path: "/api/browse?sort=newest&page=1", mode: "browse" },
-      { id: "live-latest-episodes-grid", path: "/api/airing?page=1", mode: "airing" },
+      { id: "live-latest-episodes-grid", path: "/api/airing?page=1&mode=recent", mode: "airing" },
       { id: "live-most-favorite-grid", path: "/api/browse?sort=favourites&page=1", mode: "browse" },
       { id: "live-latest-completed-grid", path: "/api/browse?sort=completed&status=FINISHED&page=1", mode: "browse" },
     ];
@@ -4620,7 +4614,9 @@
       }
 
       if (rail.mode === "airing") {
-        el.innerHTML = results.map((row) => {
+        const airedRows = results.filter((row) => row.airingAt <= Date.now() / 1000 && !isUpcoming(row.media));
+        if (section) section.hidden = airedRows.length === 0;
+        el.innerHTML = airedRows.map((row) => {
           const media = row.media || {};
           const aired = timeSinceLabel(row.airingAt);
           return renderLiveCard(media, {
@@ -5057,10 +5053,7 @@
 
     const SS_SERVER_KEY = "av_player_server";
     const SS_SERVER_MAP_KEY = "av_player_server_by_title";
-    /* The Hindi server is a preference, not a per-title accident: Vidstream-3
-       and Nxsha are the same Hindi audio under different player names, so
-       choosing either one carries to every later title (and to the other
-       name when the first can't serve the episode). */
+    // Carry the Hindi audio preference between titles.
     const LS_HINDI_PREF_KEY = "av_hindi_pref";
     const BACKUP_ORIGIN = "https://embed.animetvplus.site";
     const MEGAPLAY_ORIGIN = "https://megaplay.buzz";
@@ -5100,18 +5093,8 @@
       } catch {}
     }
 
-    /* The Hindi server to use for this title: Vidstream-3 when it can serve
-       the episode, otherwise Nxsha (the same Hindi audio under the other
-       player name) when the sweep map carries the title. */
     function pickHindiServerForTitle() {
-      if (!hasHindiPlayers(titleData)) return null;
-      if (titleData.hindiAvailable === false && titleData.hindiNitro !== true) return null;
-      if (vidstream3State === "unavailable") {
-        return titleData.hindiNitro === true ? NXSHA_SERVER_ID : null;
-      }
-      if (titleData.hindiNitro === true && vidstream3State === "available") return VIDSTREAM3_SERVER_ID;
-      if (vidstream3State === "available") return VIDSTREAM3_SERVER_ID;
-      return titleData.hindiNitro === true ? NXSHA_SERVER_ID : VIDSTREAM3_SERVER_ID;
+      return hasHindiPlayers(titleData) && !hindiFailed(titleData, currentEp) ? VIDSTREAM3_SERVER_ID : null;
     }
 
     /* Apply the global Hindi preference after the title loads, before the
@@ -5126,15 +5109,15 @@
           applyIframeSandbox("zoko");
         }
         applyServerUI();
-        return "Hindi isn't available for this title, so it's playing in English/Sub. Pick a server above if you prefer another one.";
+        preferredTrack = "sub";
+        return "Hindi is unavailable for this episode. Switched to Sub.";
       }
       if (activeServer === target) return null;
       activeServer = target;
       writeTitleServer(progressKey, target);
       applyIframeSandbox(target);
       applyServerUI();
-      const label = target === NXSHA_SERVER_ID ? "Nxsha" : "Vidstream-3";
-      return `Hindi preference carried over — switched to ${label} (Hindi).`;
+      return "Hindi preference carried over.";
     }
 
     let activeServer = "zoko";
@@ -5179,67 +5162,29 @@
 
     let vidstream3State = "unknown";
     let hindiProbedKey = "";
-    let hindiProbeToken = 0;
     let hindiProbePromise = null;
 
     function ensureVidstream3Probed(epNum) {
-      if (!hasHindiPlayers(titleData)) {
-        vidstream3State = "unavailable";
-        applyServerUI();
-        return Promise.resolve(false);
-      }
-      const { season, ep } = getHindiSeasonEpisode(titleData, epNum);
-      const nextHindiKey = `${titleData.tmdbId}:${season}-${ep}`;
-      if (nextHindiKey !== hindiProbedKey) {
-        hindiProbedKey = nextHindiKey;
-        hindiProbeToken++;
-        const cached = getCachedHindiAvailability(titleData.tmdbId, season, ep);
-        if (cached === true) {
-          vidstream3State = "available";
-        } else if (cached === false) {
-          vidstream3State = "unavailable";
-        } else {
-          const offset = Number(titleData && titleData.tmdbEpisodeOffset) > 0
-            ? Math.floor(Number(titleData.tmdbEpisodeOffset))
-            : 0;
-          vidstream3State = ep === 1 + offset && titleData && titleData.hindiAvailable === true
-            ? "available"
-            : "unknown";
-        }
-        applyServerUI();
-        hindiProbePromise = probeVidstream3(epNum)
-          .then((ok) => {
-            applyServerUI();
-            return ok;
-          })
-          .catch(() => true);
-      }
-      return hindiProbePromise || Promise.resolve(vidstream3State === "available");
-    }
-
-    async function probeVidstream3(epNum) {
       const path = getVidstream3ApiPath(titleData, epNum);
-      if (!path) {
+      if (!path || hindiFailed(titleData, epNum)) {
+        hindiProbedKey = "";
         vidstream3State = "unavailable";
-        return false;
+        return Promise.resolve(null);
       }
-      const token = hindiProbeToken;
-      try {
-        const res = await api(path, { timeoutMs: 15000 });
-        if (token !== hindiProbeToken) return false;
-        const d = res && res.data;
-        // Fail open on transient API error so a working title is not hidden.
-        const ok = !(res && res.ok && d && d.available === false);
-        vidstream3State = ok ? "available" : "unavailable";
-        if (res && res.ok && d && d.checked !== false && titleData && titleData.tmdbId) {
-          const { season, ep } = getHindiSeasonEpisode(titleData, epNum);
-          setCachedHindiAvailability(titleData.tmdbId, season, ep, ok);
-        }
-        return ok;
-      } catch {
-        if (token === hindiProbeToken) vidstream3State = "available";
-        return true;
+      if (path !== hindiProbedKey) {
+        hindiProbedKey = path;
+        vidstream3State = epNum === 1 && isHindiConfirmedAvailable(titleData) ? "available" : "unknown";
+        hindiProbePromise = api(path, { timeoutMs: 5800 }).then((res) => {
+          const stream = res.ok && res.data?.available === true ? res.data.stream : null;
+          if (hindiProbedKey === path) {
+            vidstream3State = stream ? "available" : "unavailable";
+            applyServerUI();
+          }
+          return stream;
+        });
+        applyServerUI();
       }
+      return hindiProbePromise;
     }
 
     const BACKUP_ID_EXCEPTIONS = {
@@ -5307,7 +5252,7 @@
     const ZOKO_NO_PLAYBACK_DEADLINE_MS = 45000;
     const ZOKO_PROBE_ABORT_MS = 20000;
     const BACKUP_NO_READY_TIMEOUT_MS = 45000;
-    const HINDI_NO_LOAD_TIMEOUT_MS = 30000;
+    const HINDI_NO_LOAD_TIMEOUT_MS = 8500;
     
     const MEGAPLAY_NO_PLAY_TIMEOUT_MS = 12000;
     let loadToken = 0;
@@ -5404,8 +5349,8 @@
             showAnimeggFailureOffer("The animegg player isn't responding.");
           }
         } else if (isHindiServer(server)) {
-          if (!fallbackFromUnavailableServer("Hindi is unavailable for this title. Switched to the default player.")) {
-            showHindiFailureOffer(server === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
+          if (!fallbackFromUnavailableServer("Hindi is unavailable for this episode. Switched to Sub.")) {
+            showHindiFailureOffer("Hindi is unavailable for this episode.");
           }
         } else fallbackToBackup("Main player isn't responding — switched to TVplus player.");
       }, SWITCH_SETTLE_TIMEOUT_MS);
@@ -5480,19 +5425,17 @@
 
     function fallbackFromUnavailableServer(noticeMessage) {
       const fromServer = activeServer;
-      if (fromServer === VIDSTREAM3_SERVER_ID && titleData && titleData.hindiNitro === true) {
-        switchServer(NXSHA_SERVER_ID);
-        const msg = "Vidstream-3 (Hindi) is not available for this episode — switched to Nxsha (Hindi).";
-        showFallbackNotice(msg);
-        showToast(msg, "!", 4500);
-        return true;
+      if (isHindiServer(fromServer)) {
+        hindiFailed(titleData, currentEp, true);
+        vidstream3State = "unavailable";
+        preferredTrack = "sub";
       }
       const nextServer = pickWorkingFallbackServer(fromServer);
       if (!nextServer) return false;
       if (overlay) overlay.hidden = true;
       switchServer(nextServer, false);
       const msg = noticeMessage || (isHindiServer(fromServer)
-        ? "Hindi is unavailable for this title. Switched to the default player."
+        ? "Hindi is unavailable for this episode. Switched to Sub."
         : "Selected player is not available — switched to a working player.");
       if (nextServer === "backup") showBackupNote(msg);
       else showFallbackNotice(msg);
@@ -5647,25 +5590,100 @@
       }, ANIMEGG_NO_PLAY_TIMEOUT_MS);
     }
 
-    function armHindiFailureDetection(token) {
-      if (hindiFailTimer) clearTimeout(hindiFailTimer);
-      hindiFailTimer = setTimeout(() => {
-        hindiFailTimer = null;
-        if (token !== loadToken || !isHindiServer(activeServer) || playerReady) return;
+    let hindiVideo = null;
+    let hindiHls = null;
+
+    function closeHindiVideo() {
+      if (!hindiVideo) return;
+      const video = hindiVideo;
+      hindiVideo = null;
+      hindiHls?.destroy();
+      hindiHls = null;
+      video.remove();
+      video.removeAttribute("src");
+      video.load();
+      if (iframe) iframe.hidden = false;
+    }
+
+    function failHindi(token) {
+      if (token !== loadToken || !isHindiServer(activeServer)) return;
+      if (spinner) spinner.hidden = true;
+      if (coverOverlay) coverOverlay.style.display = "none";
+      if (!fallbackFromUnavailableServer()) {
         markPlayerSettled();
+        closeHindiVideo();
+        applyServerUI();
+        showHindiFailureOffer("Hindi is unavailable for this episode.");
+      }
+    }
+
+    function armHindiFailureDetection(token) {
+      clearTimeout(hindiFailTimer);
+      hindiFailTimer = setTimeout(() => failHindi(token), HINDI_NO_LOAD_TIMEOUT_MS);
+    }
+
+    function playHindi(stream, token, resumeTime, autoplay) {
+      const video = document.createElement("video");
+      hindiVideo = video;
+      video.className = "player-stage-video";
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.setAttribute("aria-label", "Hindi video player");
+      iframe.hidden = true;
+      iframe.after(video);
+      const active = () => hindiVideo === video && token === loadToken;
+      video.addEventListener("loadedmetadata", () => {
+        if (active() && resumeTime < video.duration - 5) video.currentTime = resumeTime;
+      });
+      video.addEventListener("canplay", () => {
+        if (!active()) return;
+        clearTimeout(hindiFailTimer);
+        markPlayerSettled();
+        playerReady = true;
+        playerEp = currentEp;
         if (spinner) spinner.hidden = true;
         if (coverOverlay) coverOverlay.style.display = "none";
-        if (!fallbackFromUnavailableServer("Hindi is unavailable for this title. Switched to the default player.")) {
-          showHindiFailureOffer(activeServer === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
+      });
+      video.addEventListener("timeupdate", () => {
+        if (!active() || !playerReady || video.seeking) return;
+        currentPosition = video.currentTime;
+        duration = video.duration;
+        if (Date.now() - lastProgressSync >= 10000) {
+          lastProgressSync = Date.now();
+          flushProgress();
         }
-      }, HINDI_NO_LOAD_TIMEOUT_MS);
+      });
+      video.addEventListener("waiting", () => {
+        if (active() && playerReady && !video.paused) armHindiFailureDetection(token);
+      });
+      video.addEventListener("pause", () => {
+        if (active() && playerReady) {
+          clearTimeout(hindiFailTimer);
+          flushProgress();
+        }
+      });
+      video.addEventListener("error", () => {
+        if (active()) failHindi(token);
+      });
+      if (stream.type === "hls" && window.Hls?.isSupported()) {
+        hindiHls = new window.Hls({ enableWorker: false });
+        hindiHls.on(window.Hls.Events.ERROR, (_event, error) => {
+          if (active() && error.fatal) failHindi(token);
+        });
+        hindiHls.loadSource(stream.url);
+        hindiHls.attachMedia(video);
+      } else {
+        video.src = stream.url;
+      }
+      if (autoplay) video.play().catch(() => {});
     }
 
     function switchServer(server, explicit = true) {
       if (server !== "zoko" && server !== "backup" && server !== ANIMEGG_SERVER_ID && !isHindiServer(server)) return;
       if (isHindiServer(server) && !hasHindiPlayers(titleData)) return;
       if (server === VIDSTREAM3_SERVER_ID && vidstream3State === "unavailable") return;
-      if (server === NXSHA_SERVER_ID && (!titleData || titleData.hindiNitro !== true)) return;
+      if (server === NXSHA_SERVER_ID) server = VIDSTREAM3_SERVER_ID;
       if (server === activeServer) return;
       
       /* Server choice is remembered per title, but the Hindi choice is a
@@ -5691,6 +5709,7 @@
       // takes effect on a clean browsing context rather than a reused frame.
       rebuildIframe();
       writeTitleServer(progressKey, server);
+      closeHindiVideo();
       clearPlayerTimersAndProbes();
       hideResumeNote();
       playerReady = false;
@@ -5711,10 +5730,7 @@
     function updateWatchBadges() {
       const badgesEl = document.getElementById("watch-anime-badges");
       if (!badgesEl || !titleData) return;
-      const showMultiAudio = hasHindiPlayers(titleData) && (
-        vidstream3State === "available" ||
-        (titleData.hindiNitro === true && vidstream3State === "unavailable")
-      );
+      const showMultiAudio = vidstream3State === "available" && !hindiFailed(titleData, currentEp);
       const badgeParts = [
         '<span class="badge badge-sub">SUB</span>',
         titleData.dubCount > 0 || titleData.dubAvailable || dubAvailability.get(Number(currentEp)) === true
@@ -5730,21 +5746,13 @@
       const onBackup = activeServer === "backup";
       const onMegaPlay = activeServer === "megaplay";
       const onAnimegg = activeServer === ANIMEGG_SERVER_ID;
-      const onVidstream3 = activeServer === VIDSTREAM3_SERVER_ID;
-      const onNxsha = activeServer === NXSHA_SERVER_ID;
-      const onHindi = onVidstream3 || onNxsha;
+      const onHindi = isHindiServer(activeServer);
       const hindiAvailable = hasHindiPlayers(titleData);
       if (serverSwitcher) {
         serverSwitcher.querySelectorAll(".server-pill").forEach((p) => {
           p.classList.toggle("active", p.dataset.server === activeServer);
           if (p.dataset.server === VIDSTREAM3_SERVER_ID) {
             p.hidden = !hindiAvailable || vidstream3State !== "available";
-          }
-          if (p.dataset.server === NXSHA_SERVER_ID) {
-            /* Nxsha is the Hindi fallback: show it only when the sweep map
-               says Nitro carries this title AND Vidstream-3 is not the
-               available Hindi source — at most ONE Hindi button. */
-            p.hidden = !(titleData && titleData.hindiNitro === true) || vidstream3State === "available";
           }
           if (p.dataset.server === ANIMEGG_SERVER_ID) {
             const off = animeggState === "unavailable";
@@ -5755,21 +5763,11 @@
               : "animegg — sub only, SD. Manual fallback; no track switch.";
           }        });
       }
-      /* Nxsha new-tab link (option A): visible only while Nxsha is the
-         active server; href is the current episode's embed URL so it
-         stays fresh across episode changes. */
-      const nxshaNewTab = document.getElementById("nxsha-newtab-link");
-      if (nxshaNewTab) {
-        const nxshaUrl = onNxsha ? getNxshaEmbedUrl(titleData, currentEp) : null;
-        nxshaNewTab.hidden = !nxshaUrl;
-        if (nxshaUrl) nxshaNewTab.href = nxshaUrl;
-      }
       if (iframe) {
         iframe.title = onMegaPlay ? "MegaPlay player"
           : onBackup ? "TVplus player"
           : onAnimegg ? "animegg player"
-          : onVidstream3 ? "Vidstream-3 (Hindi) player"
-          : onNxsha ? "Nxsha (Hindi) player"
+          : onHindi ? "Hindi player"
           : "ZokoAnime player";
       }
       if (trackSwitcher) {
@@ -5816,8 +5814,7 @@
             label.title = !disabled ? ""
               : onBackup ? "Not available on the TVplus player"
               : onAnimegg ? "Not available on the animegg player"
-              : onVidstream3 ? "Not available on the Vidstream-3 (Hindi) player"
-              : onNxsha ? "Not available on the Nxsha (Hindi) player"
+              : onHindi ? "Not available on the Hindi player"
               : key === "autoplay" ? "MegaPlay always auto-plays"
               : "Not available on the MegaPlay player";
           }
@@ -5831,10 +5828,8 @@
           ? '<span class="text-zoro-lime">⚡</span> Stream with TVplus (press Play)'
           : onAnimegg
           ? '<span class="text-zoro-lime">⚡</span> Stream with animegg (Sub, SD)'
-          : onVidstream3
-          ? '<span class="text-zoro-lime">⚡</span> Stream with Vidstream-3 (Hindi)'
-          : onNxsha
-          ? '<span class="text-zoro-lime">⚡</span> Stream with Nxsha (Hindi)'
+          : onHindi
+          ? '<span class="text-zoro-lime">⚡</span> Stream in Hindi'
           : '<span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)';
       }
       updateWatchBadges();
@@ -5896,7 +5891,7 @@
       const ep = playerEp != null ? playerEp : currentEp;
       if (!ep || pendingSeekTarget >= 5) return;
       const pos = Math.floor(currentPosition || 0);
-      if (pos < 1 || pos < switchProgressFloor || isHindiServer(activeServer)) return;
+      if (pos < 1 || pos < switchProgressFloor) return;
       const dur = Math.floor(duration > 0 ? duration : 1440);
       writeLocalProgress(progressKey, ep, pos, dur, titleData);
       const cached = episodeDataCache.get(`${progressKey}:${ep}`);
@@ -6074,15 +6069,7 @@
 
       const next = t.nextAiringEpisode || null;
       const isFilm = t.format === "MOVIE";
-      if (isFilm) {
-        liveAiredCount = 1;
-      } else if (next && next.episode) {
-        liveAiredCount = Math.max(0, Number(next.episode) - 1);
-      } else if (t.episodes != null) {
-        liveAiredCount = Number(t.episodes);
-      } else {
-        liveAiredCount = 0;
-      }
+      liveAiredCount = subCount(t) || 0;
       liveEpisodesUnknown = !isFilm && t.episodes == null && !next;
       episodesList = [];
       for (let n = 1; n <= liveAiredCount; n++) {
@@ -6634,6 +6621,7 @@
       loadToken++;
       const token = loadToken;
       
+      closeHindiVideo();
       clearPlayerTimersAndProbes();
       if (activeServer !== "backup") hideFallbackNote();
       
@@ -6789,7 +6777,8 @@
       }
       
       resumeTime = Math.max(resumeTime, switchProgressFloor);
-      const manualResume = activeServer === "megaplay" || activeServer === ANIMEGG_SERVER_ID || isHindiServer(activeServer);
+      const manualResume = activeServer === "megaplay" || activeServer === ANIMEGG_SERVER_ID;
+      if (isHindiServer(activeServer)) switchProgressFloor = resumeTime;
       if (manualResume) switchProgressFloor = resumeTime;
       resumeTimeForLoad = resumeTime;
       pendingSeekTarget = activeServer === "zoko" && !startFromBeginning && resumeTime >= 5 ? resumeTime : 0;
@@ -6838,41 +6827,18 @@
       let streamUrl;
       if (activeServer === "backup") {
         streamUrl = getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true);
-      } else if (activeServer === VIDSTREAM3_SERVER_ID) {
-        // Key the state to this episode before reading it; the last episode
-        // may have had different Hindi availability.
-        const pendingHindi = ensureVidstream3Probed(currentEp);
-        const avail = vidstream3State === "available"
-          ? true
-          : vidstream3State === "unavailable"
-          ? false
-          : await pendingHindi;
+      } else if (isHindiServer(activeServer)) {
+        armHindiFailureDetection(token);
+        const stream = await ensureVidstream3Probed(epNum);
         if (token !== loadToken || currentEp !== epNum) return;
-        applyServerUI();
-        if (!avail) {
-          loadInFlight = false;
-          if (spinner) spinner.hidden = true;
-          if (coverOverlay) coverOverlay.style.display = "none";
-          if (!fallbackFromUnavailableServer("Hindi is unavailable for this title. Switched to the default player.")) {
-            showHindiFailureOffer("Vidstream-3 (Hindi) isn't available for this episode.");
-          }
+        loadInFlight = false;
+        if (!stream) {
+          failHindi(token);
           return;
         }
-        streamUrl = getVidstream3EmbedUrl(titleData, currentEp);
-      } else if (activeServer === NXSHA_SERVER_ID) {
-        if (!titleData || titleData.hindiNitro !== true) {
-          loadInFlight = false;
-          if (spinner) spinner.hidden = true;
-          if (coverOverlay) coverOverlay.style.display = "none";
-          if (!fallbackFromUnavailableServer("Hindi is unavailable for this title. Switched to the default player.")) {
-            showHindiFailureOffer("Nxsha (Hindi) isn't available for this episode.");
-          }
-          return;
-        }
-        /* No availability probe: nxsha's API 403s from the datacenter IP,
-           so the sweep map (titleData.hindiNitro === true) already gated
-           the button. armHindiFailureDetection covers a dead player. */
-        streamUrl = getNxshaEmbedUrl(titleData, currentEp);
+        playHindi(stream, token, resumeTime, opts.autoplay === true);
+        if (reloadComments) reloadComments();
+        return;
       } else if (activeServer === "megaplay") {
         streamUrl = getMegaPlayEmbedUrl(currentEp, currentTrack);
       } else if (activeServer === ANIMEGG_SERVER_ID) {
@@ -6933,8 +6899,6 @@
         iframe.title = activeServer === "megaplay" ? "MegaPlay player"
           : activeServer === "backup" ? "TVplus player"
           : activeServer === ANIMEGG_SERVER_ID ? "animegg player"
-          : activeServer === VIDSTREAM3_SERVER_ID ? "Vidstream-3 (Hindi) player"
-          : activeServer === NXSHA_SERVER_ID ? "Nxsha (Hindi) player"
           : "ZokoAnime player";
         
       }
@@ -6996,6 +6960,7 @@
       const p = new URLSearchParams(window.location.search);
       const epParam = parseInt(p.get("ep"), 10);
       if (epParam && epParam !== currentEp) {
+        if (epParam < 1 || epParam > totalEpisodes()) { window.location.reload(); return; }
         loadEpisode(epParam);
       }
     });
@@ -7802,15 +7767,7 @@
           if (coverOverlay) coverOverlay.style.display = "none";
           return;
         }
-        if (isHindiServer(activeServer)) {
-          markPlayerSettled();
-          playerReady = true;
-          playerEp = currentEp;
-          if (hindiFailTimer) { clearTimeout(hindiFailTimer); hindiFailTimer = null; }
-          if (spinner) spinner.hidden = true;
-          if (coverOverlay) coverOverlay.style.display = "none";
-          return;
-        }
+
         if (activeServer !== "megaplay") return;
         megaPlayFrameLoaded = true;
         playerEp = currentEp;
@@ -7869,14 +7826,16 @@
 
     function fallbackUnavailableHindiOnStart() {
       if (!isHindiServer(activeServer)) return;
-      const unavailable = !hasHindiPlayers(titleData) || (activeServer === NXSHA_SERVER_ID && titleData.hindiNitro !== true);
+      const unavailable = !pickHindiServerForTitle();
+      if (!unavailable) activeServer = VIDSTREAM3_SERVER_ID;
       if (!unavailable) return;
+      preferredTrack = "sub";
       const nextServer = pickWorkingFallbackServer(activeServer) || "zoko";
       activeServer = nextServer;
       writeTitleServer(progressKey, nextServer);
       applyIframeSandbox(nextServer);
       applyServerUI();
-      const msg = "Hindi is unavailable for this title. Switched to the default player.";
+      const msg = "Hindi is unavailable for this episode. Switched to Sub.";
       showToast(msg, "!", 4500);
       return msg;
     }
@@ -8079,33 +8038,11 @@
 
   async function syncDetailMultiAudioBadge(t, badgesEl) {
     if (!badgesEl || !hasHindiPlayers(t)) return;
-    if (isHindiConfirmedAvailable(t) || t.hindiAvailable === false) return;
-    const { season, ep } = getHindiSeasonEpisode(t, 1);
-    if (getCachedHindiAvailability(t.tmdbId, season, ep) === false) return;
-    const path = getVidstream3ApiPath(t, 1);
-    if (!path) return;
-    try {
-      const res = await api(path, { timeoutMs: 15000 });
-      const d = res && res.data;
-      if (!res || !res.ok || !d) return;
-      const confirmedAvail = d.available === true && d.checked !== false;
-      if (d.checked !== false) {
-        setCachedHindiAvailability(t.tmdbId, season, ep, d.available === true);
-      }
-      const existing = badgesEl.querySelector(".badge-multi-audio");
-      if (confirmedAvail) {
-        if (!existing) {
-          const span = document.createElement("span");
-          span.className = "badge badge-multi-audio";
-          span.textContent = "Multi Audio";
-          const anchor = badgesEl.querySelector(".badge-dub") || badgesEl.querySelector(".badge-sub");
-          if (anchor) anchor.insertAdjacentElement("afterend", span);
-          else badgesEl.prepend(span);
-        }
-      } else if (existing) {
-        existing.remove();
-      }
-    } catch {}
+    if (isHindiConfirmedAvailable(t) || !hasHindiPlayers(t) || hindiFailed(t, 1)) return;
+    const response = await api(getVidstream3ApiPath(t, 1), { timeoutMs: 5800 });
+    if (!response.ok || response.data?.available !== true || !badgesEl.isConnected) return;
+    if (badgesEl.querySelector(".badge-multi-audio")) return;
+    badgesEl.insertAdjacentHTML("beforeend", '<span class="badge badge-multi-audio">Hindi</span>');
   }
 
   function renderDetailAltTitles(altEl, t, lang) {
@@ -8207,6 +8144,57 @@
   function writeGuestWatchlist(map) {
     try {
       localStorage.setItem(GUEST_WATCHLIST_KEY, JSON.stringify(map || {}));
+    } catch {}
+  }
+
+  function initGuestMyList() {
+    const grid = document.getElementById("guest-list-grid");
+    if (!grid) return;
+    const empty = document.getElementById("guest-list-empty");
+    const render = () => {
+      const entries = Object.entries(readGuestWatchlist())
+        .filter(([, entry]) => entry && (entry.slug || Number(entry.anilistId) > 0))
+        .sort(([, a], [, b]) => Number(b.updatedAt) - Number(a.updatedAt));
+      grid.replaceChildren();
+      empty.hidden = entries.length > 0;
+      for (const [key, entry] of entries) {
+        const card = document.createElement("div");
+        card.className = "zoro-card";
+        const href = entry.slug ? detailHref(entry.slug) : "/detail?live=" + encodeURIComponent(entry.anilistId);
+        card.innerHTML = `<a class="zoro-card-poster" href="${href}"><img src="${escapeHtml(coverOf(entry))}" alt="" loading="lazy"></a>
+          <div class="zoro-card-info"><a class="zoro-card-title" href="${href}">${escapeHtml(entry.name)}</a>
+          <p>${escapeHtml(watchlistStatusLabel(entry.status))}</p>
+          <button type="button" class="btn-zoro-primary">Remove</button></div>`;
+        const remove = card.querySelector("button");
+        remove.setAttribute("aria-label", "Remove " + entry.name);
+        remove.onclick = () => {
+          const map = readGuestWatchlist();
+          delete map[key];
+          writeGuestWatchlist(map);
+          render();
+        };
+        grid.append(card);
+      }
+    };
+    window.addEventListener("storage", (event) => {
+      if (event.key === GUEST_WATCHLIST_KEY || event.key === null) render();
+    });
+    render();
+  }
+
+  function removeGuestProgress(items) {
+    try {
+      const key = "av_zoko_progress";
+      if (!items) {
+        localStorage.removeItem(key);
+        return;
+      }
+      const entries = JSON.parse(localStorage.getItem(key) || "{}");
+      const matching = new Set(items.flatMap((item) => item.progressKeys));
+      for (const entryKey of Object.keys(entries)) {
+        if (matching.has(entryKey.slice(0, entryKey.lastIndexOf(":")))) delete entries[entryKey];
+      }
+      localStorage.setItem(key, JSON.stringify(entries));
     } catch {}
   }
 
@@ -8520,7 +8508,7 @@
     if (badges) {
       badges.innerHTML = `
         ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
-        ${t.dubCount > 0 || t.dubAvailable ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
+        ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
         ${isHindiConfirmedAvailable(t) ? `<span class="badge badge-multi-audio">Hindi</span>` : ""}
         ${t.is18plus ? `<span class="badge badge-18plus">18+</span>` : ""}
         <span class="badge badge-type">${escapeHtml(liveFormatLabel(t))}</span>
@@ -8542,7 +8530,7 @@
         <span><strong>Year:</strong> ${t.year || (t.status === "NOT_YET_RELEASED" ? "TBA" : "—")}</span>
         <span><strong>Aired:</strong> ${escapeHtml(aired)}</span>
         ${season ? `<span><strong>Season:</strong> ${escapeHtml(season)}</span>` : ""}
-        <span><strong>Status:</strong> ${escapeHtml(liveStatusLabel(t))}</span>
+        <span><strong>Status:</strong> ${escapeHtml(isUpcoming(t) ? upcomingLabel(t) : liveStatusLabel(t))}</span>
         <span><strong>Episodes:</strong> ${t.episodes != null ? t.episodes : (airedCount || "—")}</span>
         <span><strong>Format:</strong> ${escapeHtml(liveFormatLabel(t))}</span>
         <span><strong>Studios:</strong> ${escapeHtml((t.studios || []).join(", ") || "—")}</span>
@@ -8569,7 +8557,7 @@
     const watchNow = document.getElementById("detail-watch-now");
     if (watchNow) {
       
-      const hasEpisodes = subCount(t) != null || airedCount > 0;
+      const hasEpisodes = !isUpcoming(t) && (subCount(t) != null || airedCount > 0);
       if (hasEpisodes) {
         const resume = viewerResumeEpisode(`live-${liveId}`, null, airedCount);
         viewerSetWatchCta(watchNow, resume || 1, liveWatchHref(t, resume || 1), resume);
@@ -8891,7 +8879,7 @@
     if (badges) {
       badges.innerHTML = `
         <span class="badge badge-sub">SUB ${epCount || 1}</span>
-        ${t.dubCount > 0 || t.dubAvailable ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
+        ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
         ${isHindiConfirmedAvailable(t) ? `<span class="badge badge-multi-audio">Hindi</span>` : ""}
         <span class="badge badge-type">${escapeHtml(t.kind)}</span>
         <span class="badge badge-hd">HD</span>
@@ -8925,7 +8913,12 @@
     const watchNow = document.getElementById("detail-watch-now");
     if (watchNow) {
       const resume = viewerResumeEpisode(slug, userState && userState.lastProgress, epCount);
-      viewerSetWatchCta(watchNow, resume || 1, watchHref(slug, resume || 1), resume);
+      if (isUpcoming(t) || t.status === "CANCELLED") {
+        watchNow.hidden = true;
+        watchNow.removeAttribute("href");
+      } else {
+        viewerSetWatchCta(watchNow, resume || 1, watchHref(slug, resume || 1), resume);
+      }
     }
     applyDetailSeo({
       name: displayTitleName(t),
@@ -9297,9 +9290,8 @@
             <div class="schedule-title-block">
               <a class="schedule-title-link" href="${dHref}" ${titleDataAttrs(real)}>${escapeHtml(name)}</a>
               <div class="schedule-meta-badges">
-                <span class="badge-mini-sub">SUB ${watchEp}</span>
-                ${dubBadge(real)}
-                ${multiAudioInlineBadge(real)}
+                ${upcoming ? "" : `<span class="badge-mini-sub">SUB ${watchEp}</span>`}
+                ${upcoming ? "" : dubBadge(real)}
                 ${eighteenBadge(real)}
                 <span class="schedule-studio-meta">• ${escapeHtml(metaExtra)}</span>
               </div>
@@ -9310,7 +9302,7 @@
               ${isReminded(remKey) ? "✓ Alert Set" : `${BELL_SVG} Remind Me`}
             </button>` : ""}
             ${upcoming
-              ? '<span class="schedule-studio-meta">Upcoming</span>'
+              ? `<span class="schedule-studio-meta">Upcoming · ${escapeHtml(formatAiringDate(slot.airingAt))}</span>`
               : '<a class="btn-zoro-primary btn-schedule-watch" href="' + wHref + '">' + watchLabel + '</a>'}
           </div>
         </div>
@@ -10334,6 +10326,17 @@
     initGenresPage();
     initWatchPage();
     initDetailPage();
+    document.querySelectorAll("[data-hindi-opening]").forEach((card) => {
+      if (hindiFailed({
+        tmdbId: Number(card.dataset.hindiOpening),
+        tmdbSeason: Number(card.dataset.hindiSeason),
+        tmdbEpisodeOffset: Number(card.dataset.hindiOffset),
+        tmdbMovie: card.dataset.hindiMovie === "true",
+      }, 1)) {
+        card.querySelector(".badge-mini-multi-audio")?.replaceWith(document.createTextNode("Hindi unavailable in this session"));
+      }
+    });
+    initGuestMyList();
     initAzList();
 
     authReady

@@ -96,12 +96,14 @@ export function renderDetailHtml(title, opts = {}) {
   const watch = opts.liveId ? `live=${opts.liveId}` : `slug=${encodeURIComponent(title.slug)}`;
   const rawCover = title.cover || `img/covers/${encodeURIComponent(title.slug)}.jpg`;
   const coverSrc = /^https?:\/\//i.test(rawCover) ? rawCover : `/${rawCover.replace(/^\/+/, "")}`;
-  const epCount = Number(title.episodes) || 0;
+  const upcoming = title.status === "NOT_YET_RELEASED" || title.status === "CANCELLED";
+  const epCount = upcoming ? 0 : Number(title.episodes) || 0;
   const dubCount = Number(title.dubCount) || 0;
   const scoreStr = title.score != null ? (Number(title.score) / 10).toFixed(1) : null;
   const badgesHtml = [
     epCount > 0 ? `<span class="badge badge-sub">SUB ${epCount}</span>` : "",
-    dubCount > 0 ? `<span class="badge badge-dub">DUB ${dubCount}</span>` : "",
+    !upcoming && dubCount > 0 ? `<span class="badge badge-dub">DUB ${dubCount}</span>` : "",
+    !upcoming && title.hindiAvailable ? '<span class="badge badge-multi-audio">Hindi</span>' : "",
     `<span class="badge badge-type">${escapeHtml(title.kind || "Series")}</span>`,
     `<span class="badge badge-hd">HD</span>`,
     scoreStr ? `<span class="badge badge-score">★ ${escapeHtml(scoreStr)}</span>` : "",
@@ -131,7 +133,7 @@ export function renderDetailHtml(title, opts = {}) {
     .replace('id="detail-meta"></div>', () => `id="detail-meta">${metaHtml}</div>`)
     .replace('id="detail-genres"></div>', () => `id="detail-genres">${genresHtml}</div>`)
     .replace('id="detail-synopsis">', () => `id="detail-synopsis">${escapeHtml(stripHtml(title.synopsis))}`)
-    .replace('id="detail-watch-now" href="watch"', () => `id="detail-watch-now" href="/watch?${watch}&amp;ep=1"`);
+    .replace('id="detail-watch-now" href="watch"', () => upcoming ? 'id="detail-watch-now" hidden' : `id="detail-watch-now" href="/watch?${watch}&amp;ep=1"`);
 }
 
 export function pageTemplate(name) {
@@ -143,9 +145,13 @@ export function catalogueCards(titles) {
     const poster = title.cover || `/img/covers/${encodeURIComponent(title.slug)}.jpg`;
     const slug = title.catalogSlug || title.slug;
     const href = slug ? "/anime/" + encodeURIComponent(slug) : "/detail?live=" + encodeURIComponent(title.anilistId);
-    return `<article class="zoro-card"><a href="${escapeHtml(href)}">
+    const hindi = title.hindiAvailable
+      ? ` data-hindi-opening="${Number(title.tmdbId)}" data-hindi-season="${Number(title.tmdbSeason) || 1}" data-hindi-offset="${Number(title.tmdbEpisodeOffset) || 0}" data-hindi-movie="${Boolean(title.tmdbMovie)}"`
+      : "";
+    return `<article class="zoro-card"${hindi}><a href="${escapeHtml(href)}">
       <span class="zoro-card-poster"><img src="${escapeHtml(poster)}" width="180" height="270" alt="" loading="${index < 6 ? "eager" : "lazy"}" decoding="async"></span>
-      <span class="zoro-card-title">${escapeHtml(title.name)}</span></a></article>`;
+      <span class="zoro-card-title">${escapeHtml(title.name)}</span></a>
+      ${hindi ? '<span class="badge-mini-multi-audio">Hindi</span>' : ""}</article>`;
   }).join("\n");
 }
 

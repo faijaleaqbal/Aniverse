@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My List | AniFlick</title>
+  <meta name="robots" content="noindex">
+  <link rel="preload" href="css/zoro-aizen.css?v=51" as="style">
+  <link rel="preload" href="js/zoro-aizen.js?v=77" as="script">
+  <script src="/js/boot.js?v=3" data-prefetch="auth"></script>
+  <link rel="icon" type="image/png" href="/images/favicon.png">
+  <link rel="stylesheet" href="css/zoro-aizen.css?v=51">
+  <link rel="stylesheet" href="/css/viewer-ux.css?v=2">
+  <link rel="stylesheet" href="/css/ui-layout.css?v=5">
+</head>
+<body class="home-page">
+
+  <!-- Ambient Light Backdrop -->
+  <div class="ambient-glow"></div>
+
+  <!-- Top Navigation -->
+  <header class="zoro-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <button class="menu-toggle-btn" type="button" aria-label="Toggle Menu">☰</button>
+        <a class="zoro-brand" href="/home">
+          <img class="aniflick-logo-img" src="/images/aniflick-logo.png?v=2" alt="AniFlick">
+        </a>
+      </div>
+
+      <nav class="header-nav" aria-label="Main Navigation">
+        <a class="nav-link active" href="/home">Home</a>
+        <a class="nav-link" href="browse">Browse</a>
+        <a class="nav-link" href="genres">Genres</a>
+        <a class="nav-link" href="schedule">Schedule</a>
+        <a class="nav-link" href="browse?view=all">All Anime</a>
+        <a class="nav-link" href="browse?view=dubbed">Dubbed</a>
+        <a class="nav-link" href="browse?view=movie">Movies</a>
+        <a class="nav-link" href="browse?view=ona">ONAs</a>
+        <a class="nav-link" href="browse?view=special">Specials</a>
+        <a class="nav-link" href="browse?view=top-airing">Top Airing</a>
+        <a class="nav-link" href="browse?view=top-upcoming">Top Upcoming</a>
+        <a class="nav-link" href="az-list">A-Z List</a>
+        <a class="nav-link" href="/login">Sign In</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-action-btn" id="btn-random-anime" type="button" title="Shuffle / Random Anime">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 3h5v5M4 20l7-7m9-10-7 7M4 4l16 16M16 21h5v-5"/></svg>
+        </button>
+        <div class="title-lang-toggle" id="title-lang-toggle" role="group" aria-label="Anime title language">
+          <button class="title-lang-btn" type="button" data-lang="en" aria-pressed="true">EN</button>
+          <button class="title-lang-btn" type="button" data-lang="jp" aria-pressed="false">JP</button>
+        </div>
+        <button class="icon-action-btn" id="btn-replay-intro" type="button" title="Replay Intro">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m3 12 7-7v4c7 0 11 4 11 11-2-5-6-7-11-7v4l-7-5z"/></svg>
+        </button>
+        <button class="icon-action-btn" id="btn-theme-toggle" type="button" title="Toggle light / dark theme" aria-label="Toggle light or dark theme" aria-pressed="false">
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+        <div id="header-user-slot" aria-busy="true">
+          <button class="btn-zoro-primary btn-auth-loading" type="button" disabled>···</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container-main page-main-compact">
+    <section>
+      <h1 class="section-title">My List</h1>
+      <p>Your list is saved in this browser.</p>
+      <p id="guest-list-empty" hidden>No saved titles. <a href="/browse">Browse anime</a></p>
+      <div class="cards-grid-zoro" id="guest-list-grid"></div>
+    </section>
+    <section id="continue-watching-section" data-view-all="true">
+      <div class="section-header-zoro" id="continue">
+        <h2 class="section-title">Continue Watching</h2>
+        <button class="btn-zoro-secondary" id="continue-clear" type="button" hidden>Clear</button>
+      </div>
+      <div class="cards-grid-zoro" id="continue-watching-row"></div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="zoro-footer">
+    <div class="container-main">
+      <div class="zoro-footer-top">
+        <a class="zoro-brand" href="/home">
+          <img class="aniflick-logo-img" src="/images/aniflick-logo.png?v=2" alt="AniFlick" width="960" height="246" loading="lazy" decoding="async">
+        </a>
+        <div>
+          <div class="zoro-footer-links">
+            <a href="/home">Home</a>
+            <a href="/browse">Catalog</a>
+            <a href="/schedule">Schedule</a>
+            <a href="/genres">Genres</a>
+            <a href="/browse">Watch</a>
+          </div>
+          <div class="zoro-footer-links zoro-footer-links-secondary">
+            <a href="/news">News</a>
+            <a href="/guides">Guides</a>
+            <a href="#request" data-request-anime>Request</a>
+            <a href="/faq">FAQ</a>
+            <a href="/about">About</a>
+            <a href="/privacy">Privacy</a>
+            <a href="/terms">Terms</a>
+            <a href="/dmca">DMCA</a>
+            <a href="/contact">Contact</a>
+            <a href="https://discord.com/invite/48yKxyar5g" target="_blank" rel="noopener">Discord</a>
+          </div>
+        </div>
+      </div>
+      <div class="zoro-footer-bottom">
+        <p>AniFlick does not store any files on its server.</p>
+        <p class="footer-engine">ANIFLICK STREAM ENGINE 2026</p>
+      </div>
+      <p class="zoro-footer-copy">© <span class="js-footer-year">2026</span> AniFlick. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <script src="js/zoro-aizen.js?v=77"></script>
+  <script src="/js/cookie-consent.js?v=3"></script>
+</body>
+</html>

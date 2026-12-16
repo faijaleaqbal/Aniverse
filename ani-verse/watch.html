@@ -20,7 +20,7 @@
   <link rel="dns-prefetch" href="https://flixcloud.cc">
   <link rel="dns-prefetch" href="https://fetch8.flixcloud.cc">
   <link rel="preload" href="css/zoro-aizen.css?v=51" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=76" as="script">
+  <link rel="preload" href="js/zoro-aizen.js?v=77" as="script">
   <script src="/js/boot.js?v=4" data-prefetch="auth"></script>
   <script src="js/watch-boot.js?v=4"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
@@ -177,10 +177,8 @@
             <div class="zoko-track-switcher" id="zoko-server-switcher" role="group" aria-label="Streaming server">
               <button class="server-pill active" data-server="zoko" type="button" title="ZokoAnime — primary player (Sub / Hard-sub / Dub)">Zoko</button>
               <button class="server-pill" data-server="backup" type="button" title="TVplus — audio &amp; subs depend on the source file; the site can't switch tracks. Press Play inside the player.">TVplus</button>
-              <button class="server-pill" data-server="vidstream3" type="button" hidden title="Vidstream-3 (Hindi) — Hindi dubbed HTML5 player. Press Play inside the player.">Vidstream-3 (Hindi)</button>
-              <button class="server-pill" data-server="nxsha" type="button" hidden title="Nxsha (Hindi) — Hindi dubbed player. Press Play inside the player.">Nxsha (Hindi)</button>
+              <button class="server-pill" data-server="vidstream3" type="button" hidden>Hindi</button>
             </div>
-            <a class="nxsha-newtab-link" id="nxsha-newtab-link" href="#" target="_blank" rel="noopener" hidden>Open Nxsha in new tab ↗</a>
           </div>
 
           <!-- Audio track -->
@@ -391,7 +389,8 @@
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=76"></script>
+  <script src="/js/vendor/hls.min.js" defer></script>
+  <script src="js/zoro-aizen.js?v=77"></script>
   <script src="/js/cookie-consent.js?v=3"></script>
   <script src="/js/viewer-ux.js?v=2" defer></script>
 </body>
