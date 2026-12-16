@@ -1007,7 +1007,7 @@
     }
   }
 
-  function renderRecommendationCard(o) {
+  function renderRecommendationCard(o, opts = {}) {
     if (!o) return "";
     const isCatalog = !!o.slug;
     const href = isCatalog ? detailHref(o.slug) : liveDetailHref(o);
