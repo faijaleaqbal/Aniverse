@@ -699,11 +699,19 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
 const resumableProgressCte = `
   WITH ranked AS (
     SELECT p.*, ROW_NUMBER() OVER (
-      PARTITION BY COALESCE(NULLIF(t.anilist_id, 0), NULLIF(t.mal_id, 0), p.title_slug)
+      PARTITION BY COALESCE(
+        CASE
+          WHEN t.anilist_id > 0 THEN 'ani:' || t.anilist_id
+          WHEN p.title_slug LIKE 'live:%' THEN 'ani:' || SUBSTR(p.title_slug, 6)
+          WHEN t.mal_id > 0 THEN 'mal:' || t.mal_id
+          ELSE NULL
+        END,
+        p.title_slug
+      )
       ORDER BY p.updated_at DESC, p.episode_num DESC
     ) AS resume_rank
     FROM watch_progress p
-    JOIN titles t ON t.slug = p.title_slug
+    LEFT JOIN titles t ON t.slug = p.title_slug
     WHERE p.user_id = ?
   ), resumable AS (
     SELECT * FROM ranked
@@ -1192,9 +1200,10 @@ async function hindiCatalogue(index = catalogIndex()) {
   const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable);
   const titles = new Map(curated.map((title) => [title.anilistId || title.slug, title]));
   try {
-    hindiMetadata = await getAniListTitlesByIds(ids);
+    const fresh = await getAniListTitlesByIds(ids);
+    if (Array.isArray(fresh) && fresh.length) hindiMetadata = fresh;
   } catch (err) {
-    if (!(err instanceof AniListBusyError) || !hindiMetadata.length) throw err;
+    console.warn("[hindi] live metadata unavailable, using fallback:", err && err.message ? err.message : err);
   }
   for (const media of hindiMetadata) {
     const title = withCatalogSlug({ ...media }, index);
@@ -2604,25 +2613,29 @@ function publicTitles() {
 const sitemapPages = ["/", "/home", "/browse", "/genres", "/az-list", "/schedule",
   "/hindi-dubbed-anime", "/about", "/contact", "/dmca", "/faq", "/guides", "/news", "/privacy", "/terms"];
 
-app.get("/hindi-dubbed-anime", async (_req, res, next) => {
-  let titles;
+app.get("/hindi-dubbed-anime", async (_req, res) => {
   try {
-    titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
+    const titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
+    const title = "Hindi Dubbed Anime | AniFlick";
+    const intro = `Explore ${titles.length} anime with Hindi audio identified for the opening episode.`;
+    const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
+    const html = pageTemplate("browse")
+      .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
+      .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
+      .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
+      .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
+    const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime (${titles.length})</h1>
+      <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
+      <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
+    res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
   } catch (err) {
-    return next(err);
+    console.error("[hindi-dubbed-anime] render failed:", err);
+    const html = pageTemplate("browse");
+    const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime</h1>
+      <p>The Hindi catalogue is temporarily busy. Please try again in a few moments.</p>
+      <p><a class="btn-zoro-primary" href="/hindi-dubbed-anime">Retry</a> <a href="/browse?view=hindi-dubbed">Open Browse</a></p></main>`;
+    res.status(503).type("html").set("Cache-Control", "no-store").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
   }
-  const title = "Hindi Dubbed Anime | AniFlick";
-  const intro = `Explore ${titles.length} anime with Hindi audio identified for the opening episode.`;
-  const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
-  const html = pageTemplate("browse")
-    .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
-    .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
-    .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
-    .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
-  const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime (${titles.length})</h1>
-    <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
-    <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
-  res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
 });
 
 app.get("/schedule", (_req, res) => {
@@ -2754,6 +2767,15 @@ app.use((err, req, res, next) => {
   }
 
   console.error("Unhandled server error:", err);
+  if (!req.path.startsWith("/api/") && req.accepts("html")) {
+    try {
+      const html = pageTemplate("browse");
+      const main = `<main class="container-main page-main-compact"><h1 class="section-title">Temporarily Unavailable</h1>
+        <p>Something went wrong loading this page. Please try again in a moment.</p>
+        <p><a class="btn-zoro-primary" href="${escapeHtml(req.originalUrl || "/")}">Retry</a> <a href="/home">Go Home</a></p></main>`;
+      return res.status(503).type("html").set("Cache-Control", "no-store").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
+    } catch {}
+  }
   res.status(500).json({
     ok: false,
     error: {

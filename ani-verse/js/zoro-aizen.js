@@ -5105,6 +5105,7 @@
        player name) when the sweep map carries the title. */
     function pickHindiServerForTitle() {
       if (!hasHindiPlayers(titleData)) return null;
+      if (titleData.hindiAvailable === false && titleData.hindiNitro !== true) return null;
       if (vidstream3State === "unavailable") {
         return titleData.hindiNitro === true ? NXSHA_SERVER_ID : null;
       }
@@ -7900,7 +7901,10 @@
         }
         await loadEpisode(currentEp, null);
         const notice = preferenceMessage || hindiFallback;
-        if (notice && (!fallbackNote || fallbackNote.hidden)) showFallbackNotice(notice);
+        if (notice) {
+          if (!fallbackNote || fallbackNote.hidden) showFallbackNotice(notice);
+          if (!isHindiServer(activeServer)) showToast(notice, "!", 4500);
+        }
         return;
       }
       
@@ -7914,7 +7918,10 @@
       const hindiFallback = fallbackUnavailableHindiOnStart();
       await loadEpisode(currentEp, episodeDataPromise);
       const notice = preferenceMessage || hindiFallback;
-      if (notice && (!fallbackNote || fallbackNote.hidden)) showFallbackNotice(notice);
+      if (notice) {
+        if (!fallbackNote || fallbackNote.hidden) showFallbackNotice(notice);
+        if (!isHindiServer(activeServer)) showToast(notice, "!", 4500);
+      }
     }
 
     (async () => {

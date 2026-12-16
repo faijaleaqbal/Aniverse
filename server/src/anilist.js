@@ -65,6 +65,9 @@ export class AniListRateLimitError extends AniListBusyError {
    Once it is empty every request 429s. Remember the reset moment and fail
    fast (no network, no retry) until then — hammering makes it worse. */
 let anilistBlockedUntil = 0;
+let anilistRateRemaining = 30;
+const STALE_ON_ERROR_TTL_MS = 24 * 60 * 60 * 1000;
+const HINDI_METADATA_TTL_MS = 6 * 60 * 60 * 1000;
 
 export function getAniListRetryAfterMs() {
   return Math.max(0, anilistBlockedUntil - Date.now());
@@ -118,6 +121,7 @@ export function clearAniListCache() {
   azSnapshotInFlight.clear();
   genreCache = null;
   anilistBlockedUntil = 0;
+  anilistRateRemaining = 30;
 }
 
 /* Shared media fields for every query (spec). isAdult: false and
@@ -153,10 +157,12 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS, opt
   const hit = cacheGet(key);
   if (hit) return hit;
 
-  /* The shared budget is already exhausted: fail fast instead of firing a
-     request (and a retry) that can only 429 again. */
+  /* The shared budget is already exhausted: serve stale cache if available,
+     otherwise fail fast instead of firing a request that can only 429 again. */
   const blockedFor = anilistBlockedUntil - Date.now();
   if (blockedFor > 0) {
+    const stale = cacheGetStale(key, STALE_ON_ERROR_TTL_MS);
+    if (stale) return stale;
     throw new AniListRateLimitError("AniList rate limit window is empty", blockedFor);
   }
 
@@ -173,11 +179,18 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS, opt
       try {
         return await anilistQueryOnce(query, variables, ttlMs, timeoutMs);
       } catch (err) {
-        if (err instanceof AniListNotFoundError || err instanceof AniListRateLimitError) throw err;
+        if (err instanceof AniListNotFoundError) throw err;
+        if (err instanceof AniListRateLimitError) {
+          const stale = cacheGetStale(key, STALE_ON_ERROR_TTL_MS);
+          if (stale) return stale;
+          throw err;
+        }
         if (attempt < attempts - 1) {
           await new Promise((r) => setTimeout(r, ANILIST_RETRY_DELAY_MS));
           continue;
         }
+        const stale = cacheGetStale(key, STALE_ON_ERROR_TTL_MS);
+        if (stale) return stale;
         throw err;
       }
     }
@@ -210,7 +223,13 @@ async function anilistQueryOnce(query, variables, ttlMs, timeoutMs = TIMEOUT_MS)
   } catch {
     throw new AniListBusyError("AniList request failed or timed out");
   }
+  const remainingHdr = res.headers.get("x-ratelimit-remaining");
+  if (remainingHdr != null) {
+    const rem = Number(remainingHdr);
+    if (Number.isFinite(rem)) anilistRateRemaining = Math.max(0, rem);
+  }
   if (res.status === 429) {
+    anilistRateRemaining = 0;
     if (res.body) await res.body.cancel().catch(() => {});
     const resetSec = Number(res.headers.get("x-ratelimit-reset"));
     let retryAfterMs = 60_000;
@@ -1438,15 +1457,31 @@ function filteredQueryParts(genres, formats, statuses, tags, season, minScore, m
    so each format is binary-searched independently (page 100 is the per-query
    depth limit) and the totals are summed. Returns the partitions so the tail
    paginator can fetch only the entries past the 5,000-entry cap. */
+const FORMAT_SEARCH_HIGH = {
+  TV: 100,
+  ONA: 50,
+  MOVIE: 40,
+  OVA: 35,
+  SPECIAL: 25,
+  TV_SHORT: 20,
+};
+
 async function buildFilteredPartitions(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
   const { args, vars, varDecls } = filteredQueryParts(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
   // AniList reports a placeholder total on pages before the final page.
   // Count a disjoint set of formats, locating each final page by its rows.
   const countFormats = formats.length ? [...new Set(formats)] :
     ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA"];
-  const partitions = countFormats.map((format) => ({ format, low: 1, high: 100, total: 0 }));
+  const partitions = countFormats.map((format) => ({
+    format,
+    low: 1,
+    high: FORMAT_SEARCH_HIGH[format] || 100,
+    maxHigh: FORMAT_SEARCH_HIGH[format] || 100,
+    total: 0,
+  }));
   while (partitions.some(({ low, high }) => low <= high)) {
     const pending = partitions.filter(({ low, high }) => low <= high);
+    if (anilistRateRemaining < pending.length + 3) return null;
     const declarations = varDecls.filter((decl) => !decl.startsWith("$page:"));
     const parameters = { ...vars };
     delete parameters.page;
@@ -1472,6 +1507,10 @@ async function buildFilteredPartitions(genres, formats, statuses, tags = [], sea
           part.low = part.high + 1;
         } else if (page === 100) {
           return null;
+        } else if (page === part.maxHigh && part.maxHigh < 100) {
+          part.maxHigh = 100;
+          part.high = 100;
+          part.low = page + 1;
         } else {
           part.low = page + 1;
         }
@@ -1483,23 +1522,31 @@ async function buildFilteredPartitions(genres, formats, statuses, tags = [], sea
   return partitions;
 }
 
+const FILTERED_COUNT_TTL_MS = 6 * 60 * 60 * 1000;
+
 async function buildFilteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
   const partitions = await buildFilteredPartitions(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
   if (!partitions) return null;
-  return partitions.reduce((total, part) => total + part.total, 0);
+  const total = partitions.reduce((sum, part) => sum + part.total, 0);
+  return total > 0 ? total : null;
 }
 
 async function filteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
   const key = yearCountKey(0, genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
   const hit = yearCountGet(key);
-  if (hit != null) return hit;
+  if (hit != null && hit > 0) return hit;
+
+  /* Counting all 6 formats takes multiple AniList queries; if the shared IP
+     budget is nearly empty, skip the count and keep AniList's capped total
+     so search, detail, and browse grids don't hit 429. */
+  if (anilistBlockedUntil > Date.now() || anilistRateRemaining < 10) return null;
 
   const running = yearCountInFlight.get(key);
   if (running) return running;
 
   const build = buildFilteredCount(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore)
     .then((count) => {
-      if (count != null) yearCountSet(key, count, YEAR_COUNT_LIVE_TTL_MS);
+      if (count != null && count > 0) yearCountSet(key, count, FILTERED_COUNT_TTL_MS);
       return count;
     })
     .finally(() => {
@@ -1536,7 +1583,7 @@ export async function withRealYearTotal(pageInfo, opts = {}) {
   } catch {
     return pageInfo;
   }
-  if (count == null) return pageInfo;
+  if (count == null || count <= 0) return pageInfo;
 
   const { perPage } = normalizeBrowseArgs(opts);
   const lastPage = Math.max(1, Math.ceil(count / perPage));
@@ -2055,7 +2102,7 @@ export async function getAniListTitlesByIds(ids) {
   }`;
   const requests = [];
   for (let start = 0; start < ids.length; start += 50) {
-    requests.push(anilistQuery(query, { ids: ids.slice(start, start + 50) }, BROWSE_TTL_MS));
+    requests.push(anilistQuery(query, { ids: ids.slice(start, start + 50) }, HINDI_METADATA_TTL_MS));
   }
   const pages = await Promise.all(requests);
   return pages.flatMap((data) => (data?.Page?.media || [])
@@ -2169,11 +2216,15 @@ export async function getAiringSchedule(page = 1, nowSec = Math.floor(Date.now()
 /* Background cache warmer for high-traffic landing/browse/schedule endpoints
    so cold visits respond in <1s. Runs safely with Promise.allSettled. */
 export async function warmAniListCaches() {
-  await Promise.allSettled([
-    browseAniList({ sort: "trending", page: 1 }),
-    browseAniList({ sort: "popular", page: 1 }),
-    browseAniList({ sort: "top", page: 1 }),
-    getAiringSchedule(1),
-    getAniListGenres(),
-  ]);
+  const tasks = [
+    () => browseAniList({ sort: "trending", page: 1 }),
+    () => browseAniList({ sort: "popular", page: 1 }),
+    () => browseAniList({ sort: "top", page: 1 }),
+    () => getAiringSchedule(1),
+    () => getAniListGenres(),
+  ];
+  for (const run of tasks) {
+    if (anilistBlockedUntil > Date.now()) break;
+    await run().catch(() => {});
+  }
 }

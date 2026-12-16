@@ -7398,6 +7398,17 @@ async function runTests() {
       }
     });
 
+    await test("Regression: /hindi-dubbed-anime never renders raw JSON INTERNAL_ERROR when AniList 429s", async () => {
+      mockAniList({ status: 429 });
+      const res = await fetch(`${baseUrl}/hindi-dubbed-anime`, { headers: { Accept: "text/html" } });
+      assert.equal(res.status, 200);
+      assert.ok((res.headers.get("content-type") || "").includes("text/html"), "must return HTML, never JSON");
+      const html = await res.text();
+      assert.ok(!html.includes("INTERNAL_ERROR"), "must never expose raw INTERNAL_ERROR JSON");
+      assert.ok(html.includes("Hindi Dubbed Anime"), "renders Hindi Dubbed Anime HTML page");
+      resetAniListMock();
+    });
+
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
   } finally {
     if (server) {
