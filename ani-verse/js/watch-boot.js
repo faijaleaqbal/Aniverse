@@ -18,8 +18,14 @@
           if (path === titlePath) {
             var t = (d && d.title) || null;
             var art = t && (t.banner || t.bannerLocal || t.cover || t.coverLocal);
-            var el = document.getElementById("video-cover-overlay");
-            if (el && art) el.style.backgroundImage = "url('" + art + "')";
+            if (art) {
+              var applyArt = function () {
+                var el = document.getElementById("video-cover-overlay");
+                if (el) el.style.backgroundImage = "url('" + art + "')";
+              };
+              if (document.getElementById("video-cover-overlay")) applyArt();
+              else document.addEventListener("DOMContentLoaded", applyArt, { once: true });
+            }
           }
           return { ok: r.ok, status: r.status, data: d, error: null };
         });

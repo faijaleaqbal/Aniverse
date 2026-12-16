@@ -558,13 +558,13 @@
   /* __AUTONEXT_LOGIC_END__ */
 
   /* __POSTER_LOGIC_START__ */
-  const COVER_FALLBACK = "img/banner.jpg";
+  const COVER_FALLBACK = "/img/banner.jpg";
   
-  const LIVE_POSTER_FALLBACK = "img/banner.jpg";
+  const LIVE_POSTER_FALLBACK = "/img/banner.jpg";
 
   function localAssetFor(t, dir) {
     const slug = t && t.slug;
-    return slug ? `img/${dir}/${slug}.jpg` : "";
+    return slug ? `/img/${dir}/${slug}.jpg` : "";
   }
 
   function coverOf(t) {
@@ -573,8 +573,19 @@
     return known || localAssetFor(t, "covers") || COVER_FALLBACK;
   }
 
-  function livePosterAttrs() {
-    return `referrerpolicy="no-referrer" data-fallback-src="${LIVE_POSTER_FALLBACK}"`;
+  function livePosterAttrs(eager = false) {
+    return `${eager ? 'fetchpriority="high" ' : ""}referrerpolicy="no-referrer" data-fallback-src="${LIVE_POSTER_FALLBACK}"`;
+  }
+
+  function preloadPosters(list, limit = 6) {
+    if (typeof Image === "undefined" || !Array.isArray(list)) return;
+    list.slice(0, limit).forEach((t) => {
+      const src = coverOf(t);
+      if (!src || src === COVER_FALLBACK) return;
+      const img = new Image();
+      img.referrerPolicy = "no-referrer";
+      img.src = src;
+    });
   }
 
   function bannerOf(t) {
@@ -1008,7 +1019,7 @@
     return `
       <div class="zoro-card" ${isCatalog ? `data-slug="${escapeHtml(o.slug)}"` : `data-anilist-id="${escapeHtml(o.anilistId)}"`}>
         <a class="zoro-card-poster" href="${href}">
-          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" ${isCatalog ? "" : livePosterAttrs()}>
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="${opts.eager ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(!!opts.eager)}>
           <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
           ${multiAudioBadge(o)}
           <div class="zoro-poster-badges">
@@ -1065,7 +1076,7 @@
     return `
       <div class="zoro-card" data-anilist-id="${escapeHtml(t.anilistId)}" data-title="${escapeHtml(name)}">
         <a class="zoro-card-poster" href="${href}">
-          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" ${livePosterAttrs()}>
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="${opts.eager ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(!!opts.eager)}>
           <div class="zoro-play-overlay">
             <div class="zoro-play-circle">▶</div>
           </div>
@@ -1374,7 +1385,7 @@
     const name = displayTitleName(t);
     return `
       <a class="search-result-item" href="${href}" role="option" aria-selected="false">
-        <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" ${livePosterAttrs()}>
+        <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="eager" decoding="async" ${livePosterAttrs(true)}>
         <div class="search-result-info">
           <div class="search-result-title"><span class="search-result-title-text" ${titleDataAttrs(t)} data-search-query="${escapeHtml(query)}">${highlightSearchMatch(name, query)}</span>${t && t.is18plus ? ' <span class="badge-mini-18">18+</span>' : ""}</div>
           <div class="search-result-meta">${meta}</div>
@@ -2559,8 +2570,8 @@
         return `
         <div class="spotlight-slide ${idx === 0 ? "is-active" : ""}" data-index="${idx}" data-poster="${escapeHtml(bannerOf(t))}">
           ${idx === 0
-            ? `<img class="spotlight-backdrop" src="${escapeHtml(bannerOf(t))}" alt="" fetchpriority="high" width="1280" height="720">`
-            : '<div class="spotlight-backdrop"></div>'}
+            ? `<img class="spotlight-backdrop" src="${escapeHtml(bannerOf(t))}" alt="" fetchpriority="high" width="1280" height="720" ${livePosterAttrs(true)}>`
+            : '<div class="spotlight-backdrop spotlight-backdrop-default"></div>'}
           <div class="spotlight-overlay"></div>
           <div class="spotlight-content">
             <span class="spotlight-rank">🔥 #${idx + 1} Spotlight</span>
@@ -2702,7 +2713,7 @@
           return `
             <div class="zoro-card" data-slug="${escapeText(item.slug || `live-${item.liveId}`)}">
               <a class="zoro-card-poster" href="${detailLink}">
-                <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" fetchpriority="low">
+                <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" fetchpriority="low" ${livePosterAttrs()}>
                 <div class="zoro-play-overlay">
                   <div class="zoro-play-circle">▶</div>
                 </div>
@@ -2855,7 +2866,7 @@
         const name = displayTitleName(t);
         return `
         <a class="col-item" href="${detailHref(t.slug)}">
-          <img class="col-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" fetchpriority="low">
+          <img class="col-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" fetchpriority="low" ${livePosterAttrs()}>
           <div class="col-item-details">
             <div class="col-item-title" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</div>
             <div class="col-item-meta">
@@ -2965,7 +2976,7 @@
         return `
         <a class="trending-item" href="${liveDetailHref(t)}">
           <div class="trending-poster-wrap">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" fetchpriority="low">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 5 ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(i < 5)}>
             ${multiAudioBadge(t)}
             <div class="trending-rank-num">${(i + 1 < 10 ? "0" : "") + (i + 1)}</div>
             <div class="trending-info-overlay">
@@ -3233,7 +3244,7 @@
         return `
         <div class="zoro-card" data-slug="${t.slug}" data-genres="${t.genres ? t.genres.join(" ") : ""}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${cardHref}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" width="180" height="252" loading="lazy" decoding="async" fetchpriority="low">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" width="180" height="252" loading="lazy" decoding="async" fetchpriority="low" ${livePosterAttrs()}>
             <div class="zoro-play-overlay">
               <div class="zoro-play-circle">▶</div>
             </div>
@@ -3769,12 +3780,17 @@
       }
     }
 
-    function updateViewNote() {
+    function updateViewNote(pageInfo) {
       const note = document.getElementById("browse-view-note");
       if (!note) return;
       let text = "";
       if (viewIsAll) text = "Showing the full catalog; no subtitle-availability filter is applied.";
-      else if (viewIsHindiDubbed) text = "Hindi audio tracked in AniFlick’s catalog; availability varies by episode.";
+      else if (viewIsHindiDubbed) {
+        const total = pageInfo && Number.isFinite(Number(pageInfo.total)) ? Number(pageInfo.total) : null;
+        text = total != null
+          ? `Showing ${total.toLocaleString()} tracked catalog ${total === 1 ? "title" : "titles"} with verified Hindi audio. Hindi dub availability is limited to tracked catalog titles and varies by episode.`
+          : "Hindi audio tracked in AniFlick’s catalog; availability is limited to tracked titles and varies by episode.";
+      }
       else if (viewIsDubbed) text = "English dub is verified for catalog titles only.";
       if (!text) {
         note.hidden = true;
@@ -3784,7 +3800,7 @@
       note.textContent = text;
       note.hidden = false;
     }
-    updateViewNote();
+    updateViewNote(null);
 
     function renderPagination(pageInfo) {
       if (!paginationWrap) return;
@@ -3842,7 +3858,7 @@
         return `
         <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="${i < 6 ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(i < 6)}>
             <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
             ${multiAudioBadge(t)}
             <div class="zoro-poster-badges">
@@ -4009,7 +4025,7 @@
               return `
               <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
                 <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-                  <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async">
+                  <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="eager" decoding="async" ${livePosterAttrs(true)}>
                   <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
                   ${multiAudioBadge(t)}
                   <div class="zoro-poster-badges">
@@ -4024,8 +4040,9 @@
             }).join("")}</div></div>`
             : "") +
           (filtered.length
-            ? `<div class="live-result-group"><div class="live-result-group-title">More <span class="accent">results</span><span class="live-result-group-count">${filtered.length} of ${availableTotal}</span></div><div class="cards-grid-zoro">${filtered.map((t) => renderLiveCard(t)).join("")}</div></div>`
+            ? `<div class="live-result-group"><div class="live-result-group-title">More <span class="accent">results</span><span class="live-result-group-count">${filtered.length} of ${availableTotal}</span></div><div class="cards-grid-zoro">${filtered.map((t, i) => renderLiveCard(t, { eager: i < 6 })).join("")}</div></div>`
             : "");
+        preloadPosters([...local, ...filtered], 6);
         updateHeading(local.length + filtered.length, pageInfo);
         renderPagination(pageInfo);
         attachTooltipListeners();
@@ -4042,7 +4059,9 @@
         updateHeading(0, pageInfo);
         return;
       }
-      grid.innerHTML = results.map((t, i) => renderLiveCard(t, {})).join("");
+      grid.innerHTML = results.map((t, i) => renderLiveCard(t, { eager: i < 6 })).join("");
+      preloadPosters(results, 6);
+      updateViewNote(pageInfo);
       updateHeading(results.length, pageInfo);
       renderPagination(pageInfo);
       markContentReady();
@@ -4401,7 +4420,7 @@
         return `
         <div class="zoro-card" data-slug="${escapeHtml(t.slug)}" data-title="${escapeHtml(name)}">
           <a class="zoro-card-poster" href="${detailHref(t.slug)}">
-            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async">
+            <img src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="lazy" decoding="async" ${livePosterAttrs()}>
             <div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>
             ${multiAudioBadge(t)}
             <div class="zoro-poster-badges">
@@ -4670,7 +4689,7 @@
         return;
       }
       const all = Array.isArray(res.data.allGenres) ? res.data.allGenres : [];
-      const keys = all.slice().sort((a, b) => a.localeCompare(b));
+      const keys = Array.from(new Set(all.map((g) => canonicalGenreName(g)).filter(Boolean))).sort((a, b) => a.localeCompare(b));
 
       if (!keys.length) {
         renderError();
@@ -4708,8 +4727,9 @@
         })
         .join("");
 
+      const renderedCount = grid.querySelectorAll(".genre-shelf-card").length;
       const heroAccent = document.querySelector(".genres-hero-header h1 .accent");
-      if (heroAccent) heroAccent.textContent = `${keys.length} Genre Shelves`;
+      if (heroAccent) heroAccent.textContent = `${renderedCount} Genre Shelves`;
       markContentReady();
     }
 
@@ -4784,6 +4804,84 @@
     }
     const coverOverlay = document.getElementById("video-cover-overlay");
     const spinner = document.getElementById("zoko-player-spinner");
+    const spinnerTextEl = document.getElementById("zoko-spinner-text");
+    const spinnerSubEl = document.getElementById("zoko-spinner-sub");
+    let spinnerProgressTimer = null;
+    let spinnerShownAt = 0;
+
+    function updateSpinnerProgressText() {
+      if (!spinner || spinner.hidden) return;
+      const elapsed = Math.floor((Date.now() - spinnerShownAt) / 1000);
+      if (spinnerTextEl) {
+        if (elapsed < 3) spinnerTextEl.textContent = "Connecting to player…";
+        else if (elapsed < 7) spinnerTextEl.textContent = `Loading video stream… (${elapsed}s)`;
+        else if (elapsed < 12) spinnerTextEl.textContent = `Buffering stream… (${elapsed}s)`;
+        else spinnerTextEl.textContent = `Still connecting… (${elapsed}s)`;
+      }
+      if (spinnerSubEl) {
+        if (elapsed < 3) spinnerSubEl.textContent = "Preparing stream & audio tracks";
+        else if (elapsed < 7) spinnerSubEl.textContent = "Establishing connection to player";
+        else if (elapsed < 12) spinnerSubEl.textContent = "Taking a moment — you can switch Server/Player below";
+        else spinnerSubEl.textContent = "Trying backup readiness — or switch Server/Player below";
+      }
+    }
+
+    if (spinner && typeof MutationObserver !== "undefined") {
+      const syncSpinnerTimer = () => {
+        if (!spinner.hidden) {
+          if (!spinnerProgressTimer) {
+            spinnerShownAt = Date.now();
+            updateSpinnerProgressText();
+            spinnerProgressTimer = setInterval(updateSpinnerProgressText, 1000);
+          }
+        } else if (spinnerProgressTimer) {
+          clearInterval(spinnerProgressTimer);
+          spinnerProgressTimer = null;
+        }
+      };
+      new MutationObserver(syncSpinnerTimer).observe(spinner, { attributes: true, attributeFilter: ["hidden"] });
+    }
+
+    function updateWatchBreadcrumbAndTrailer(t) {
+      if (!t) return;
+      syncDetailWatchActiveNav(t);
+      const crumb = document.getElementById("watch-breadcrumb-type");
+      if (crumb) {
+        const fmt = String(t.format || "").toUpperCase();
+        const kind = String(t.kind || "").toLowerCase();
+        if (fmt === "MOVIE" || kind === "film") {
+          crumb.textContent = "Movie";
+          crumb.setAttribute("href", "browse?view=movie");
+        } else if (fmt === "OVA" || kind === "ova") {
+          crumb.textContent = "OVA";
+          crumb.setAttribute("href", "browse?format=OVA");
+        } else if (fmt === "ONA" || kind === "ona") {
+          crumb.textContent = "ONA";
+          crumb.setAttribute("href", "browse?view=ona");
+        } else if (fmt === "SPECIAL" || kind === "special") {
+          crumb.textContent = "Special";
+          crumb.setAttribute("href", "browse?view=special");
+        } else {
+          crumb.textContent = "Series";
+          crumb.setAttribute("href", "browse");
+        }
+      }
+      const trailerBtn = document.getElementById("watch-trailer-btn");
+      if (trailerBtn) {
+        if (validTrailer(t.trailer)) {
+          wireTrailerButton(trailerBtn, displayTitleName(t), t.trailer);
+        } else if (t.anilistId && !isLive) {
+          trailerBtn.hidden = true;
+          api(`/api/live/${encodeURIComponent(t.anilistId)}`, { timeoutMs: 5000 }).then((r) => {
+            if (r.ok && r.data && r.data.title && validTrailer(r.data.title.trailer)) {
+              wireTrailerButton(trailerBtn, displayTitleName(t), r.data.title.trailer);
+            }
+          }).catch(() => {});
+        } else {
+          trailerBtn.hidden = true;
+        }
+      }
+    }
     const overlay = document.getElementById("zoko-player-overlay");
     const overlayTitle = document.getElementById("zoko-overlay-title");
     const overlayText = document.getElementById("zoko-overlay-text");
@@ -5832,8 +5930,9 @@
       liveEpisodesUnknown = !isFilm && t.episodes == null && !next;
       episodesList = [];
       for (let n = 1; n <= liveAiredCount; n++) {
-        episodesList.push({ ep_num: n, title: `Episode ${n}` });
+        episodesList.push({ ep_num: n, title: resolveEpisodeTitle(t, n, `Episode ${n}`) });
       }
+      updateWatchBreadcrumbAndTrailer(t);
 
       if (animeTitle) {
         animeTitle.textContent = displayTitleName(titleData);
@@ -5993,6 +6092,7 @@
       const data = titleRes.data;
       titleData = data.title;
       episodesList = Array.isArray(data.episodes) ? data.episodes : [];
+      updateWatchBreadcrumbAndTrailer(titleData);
       
       seedDubAvailability(data);
 
@@ -7896,6 +7996,347 @@
     }
   }
 
+  function validTrailer(trailer) {
+    if (!trailer || typeof trailer !== "object") return null;
+    const site = String(trailer.site || "").trim().toLowerCase();
+    const id = String(trailer.id || "").trim();
+    if (!id || !/^[a-zA-Z0-9_-]{4,64}$/.test(id)) return null;
+    if (site !== "youtube" && site !== "dailymotion") return null;
+    return { id, site, thumbnail: trailer.thumbnail || null };
+  }
+
+  function trailerEmbedUrl(trailer) {
+    const tr = validTrailer(trailer);
+    if (!tr) return "";
+    if (tr.site === "youtube") {
+      return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(tr.id)}?autoplay=1&rel=0`;
+    }
+    return `https://www.dailymotion.com/embed/video/${encodeURIComponent(tr.id)}?autoplay=1`;
+  }
+
+  function openTrailerModal(titleName, trailer) {
+    const url = trailerEmbedUrl(trailer);
+    if (!url) return;
+    let modal = document.getElementById("trailer-modal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "trailer-modal";
+      modal.className = "trailer-modal-backdrop";
+      modal.hidden = true;
+      modal.setAttribute("role", "dialog");
+      modal.setAttribute("aria-modal", "true");
+      modal.setAttribute("aria-labelledby", "trailer-modal-title");
+      modal.innerHTML = `
+        <div class="trailer-modal-dialog">
+          <div class="trailer-modal-header">
+            <h3 class="trailer-modal-title" id="trailer-modal-title">Trailer</h3>
+            <button type="button" class="trailer-modal-close" id="trailer-modal-close" aria-label="Close trailer">✕</button>
+          </div>
+          <div class="trailer-modal-frame-wrap">
+            <iframe id="trailer-modal-iframe" src="about:blank" title="Anime Trailer" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+          </div>
+        </div>`;
+      document.body.appendChild(modal);
+      const closeModal = () => {
+        modal.hidden = true;
+        const fr = document.getElementById("trailer-modal-iframe");
+        if (fr) fr.src = "about:blank";
+      };
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) closeModal();
+      });
+      const closeBtn = modal.querySelector("#trailer-modal-close");
+      if (closeBtn) closeBtn.addEventListener("click", closeModal);
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !modal.hidden) closeModal();
+      });
+    }
+    const titleEl = modal.querySelector("#trailer-modal-title");
+    if (titleEl) titleEl.textContent = titleName ? `${titleName} — Trailer` : "Trailer";
+    const frame = modal.querySelector("#trailer-modal-iframe");
+    if (frame) frame.src = url;
+    modal.hidden = false;
+  }
+
+  function wireTrailerButton(btn, titleName, trailer) {
+    if (!btn) return;
+    const tr = validTrailer(trailer);
+    if (!tr) {
+      btn.hidden = true;
+      return;
+    }
+    btn.hidden = false;
+    btn.onclick = () => openTrailerModal(titleName, tr);
+  }
+
+  const GUEST_WATCHLIST_KEY = "av_guest_watchlist";
+
+  function readGuestWatchlist() {
+    try {
+      const raw = localStorage.getItem(GUEST_WATCHLIST_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function writeGuestWatchlist(map) {
+    try {
+      localStorage.setItem(GUEST_WATCHLIST_KEY, JSON.stringify(map || {}));
+    } catch {}
+  }
+
+  function syncDetailWatchActiveNav(t) {
+    const isMovie = !!(t && (String(t.format || "").toUpperCase() === "MOVIE" || String(t.kind || "").toLowerCase() === "film"));
+    const targetHref = isMovie ? "browse?view=movie" : "browse";
+    document.querySelectorAll(".header-nav .nav-link").forEach((a) => {
+      const href = a.getAttribute("href") || "";
+      a.classList.toggle("active", href === targetHref);
+    });
+  }
+
+  function resolveEpisodeTitle(t, epNum, fallbackTitle) {
+    const n = Number(epNum);
+    if (!t || !Number.isFinite(n)) return fallbackTitle || `Episode ${epNum}`;
+    const maps = [t.episodeTitles, t.episodesMap];
+    for (const m of maps) {
+      if (m && typeof m === "object") {
+        const val = m[n] || m[String(n)];
+        if (typeof val === "string" && val.trim()) return val.trim();
+      }
+    }
+    const lists = [t.episodesList, t.streamingEpisodes];
+    for (const arr of lists) {
+      if (Array.isArray(arr)) {
+        const hit = arr.find((item) => item && Number(item.ep_num ?? item.epNum ?? item.episode) === n);
+        if (hit && typeof hit.title === "string" && hit.title.trim()) return hit.title.trim();
+        const byIdx = arr[n - 1];
+        if (byIdx && typeof byIdx.title === "string" && byIdx.title.trim() && !arr.some((x) => x && (x.ep_num != null || x.epNum != null || x.episode != null))) {
+          return byIdx.title.trim();
+        }
+      }
+    }
+    return fallbackTitle || `Episode ${n}`;
+  }
+
+  function wireDetailWatchlist({ key, title, isCatalog, userState }) {
+    const listWrap = document.getElementById("detail-watchlist-wrap");
+    const listBtn = document.getElementById("detail-add-list");
+    const popup = document.getElementById("detail-watchlist-popup");
+    const publicCb = document.getElementById("detail-wl-public");
+    const removeBtn = document.getElementById("detail-wl-remove");
+    const statusBtns = popup ? Array.from(popup.querySelectorAll(".detail-wl-status-btn[data-status]")) : [];
+
+    if (listWrap) listWrap.hidden = false;
+    if (listBtn) listBtn.hidden = false;
+
+    const useServer = () => !!(currentUser && isCatalog);
+    const guestEntry = readGuestWatchlist()[key] || null;
+
+    let wlInList = useServer() ? Boolean(userState && userState.inWatchlist) : Boolean(guestEntry);
+    let wlStatus = useServer()
+      ? (userState && userState.watchlistStatus ? userState.watchlistStatus : null)
+      : (guestEntry && guestEntry.status ? guestEntry.status : null);
+    let wlPublic = useServer()
+      ? (userState && userState.watchlistPublic !== undefined ? Boolean(userState.watchlistPublic) : true)
+      : (guestEntry && guestEntry.isPublic !== undefined ? Boolean(guestEntry.isPublic) : true);
+    let wlBusy = false;
+
+    function setPopupOpen(open) {
+      if (!popup || !listBtn) return;
+      popup.hidden = !open;
+      listBtn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+
+    function renderWatchlistControl() {
+      if (listBtn) {
+        listBtn.dataset.active = wlInList ? "true" : "false";
+        listBtn.classList.toggle("is-in-list", wlInList);
+        if (wlInList) {
+          const label = watchlistStatusLabel(wlStatus || "watching");
+          listBtn.innerHTML = `${WATCHLIST_CHECK_ICON}<span>${escapeHtml(label)}</span>`;
+        } else {
+          listBtn.textContent = "+ Add to My List";
+        }
+      }
+      if (publicCb) publicCb.checked = wlPublic;
+      statusBtns.forEach((btn) => {
+        const active = wlInList && btn.dataset.status === (wlStatus || "watching");
+        btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+      if (removeBtn) removeBtn.hidden = !wlInList;
+    }
+
+    renderWatchlistControl();
+
+    if (listBtn) {
+      listBtn.onclick = (e) => {
+        e.stopPropagation();
+        if (popup) setPopupOpen(popup.hidden);
+      };
+    }
+
+    statusBtns.forEach((btn) => {
+      btn.onclick = async () => {
+        const nextStatus = btn.dataset.status;
+        if (!nextStatus || wlBusy) return;
+        const nextPublic = publicCb ? !!publicCb.checked : true;
+        if (!useServer()) {
+          const map = readGuestWatchlist();
+          map[key] = {
+            key,
+            slug: title && (title.slug || title.catalogSlug) || null,
+            anilistId: title && title.anilistId || null,
+            name: displayTitleName(title),
+            cover: coverOf(title),
+            kind: (title && (title.kind || liveFormatLabel(title))) || "Series",
+            episodes: title && title.episodes || null,
+            status: nextStatus,
+            isPublic: nextPublic,
+            updatedAt: Date.now(),
+          };
+          writeGuestWatchlist(map);
+          wlInList = true;
+          wlStatus = nextStatus;
+          wlPublic = nextPublic;
+          renderWatchlistControl();
+          setPopupOpen(false);
+          showToast(`Saved as ${watchlistStatusLabel(wlStatus)} (saved locally).`);
+          return;
+        }
+        wlBusy = true;
+        try {
+          const r = await api(`/api/watchlist/${encodeURIComponent(key)}`, {
+            method: "POST",
+            body: { status: nextStatus, isPublic: nextPublic },
+          });
+          if (r.ok && r.data) {
+            wlInList = true;
+            wlStatus = (r.data.entry && r.data.entry.status) || nextStatus;
+            wlPublic = r.data.entry && r.data.entry.isPublic !== undefined
+              ? Boolean(r.data.entry.isPublic)
+              : nextPublic;
+            renderWatchlistControl();
+            setPopupOpen(false);
+            showToast(`Saved as ${watchlistStatusLabel(wlStatus)}.`);
+          } else {
+            showToast("Could not update your list. Please try again.", "!");
+          }
+        } finally {
+          wlBusy = false;
+        }
+      };
+    });
+
+    if (publicCb) {
+      publicCb.onchange = async () => {
+        const nextPublic = !!publicCb.checked;
+        if (!wlInList) {
+          wlPublic = nextPublic;
+          return;
+        }
+        if (!useServer()) {
+          const map = readGuestWatchlist();
+          if (map[key]) {
+            map[key].isPublic = nextPublic;
+            writeGuestWatchlist(map);
+          }
+          wlPublic = nextPublic;
+          renderWatchlistControl();
+          showToast(wlPublic ? "Watchlist entry set to Public." : "Watchlist entry set to Private.");
+          return;
+        }
+        if (wlBusy) return;
+        wlBusy = true;
+        try {
+          const r = await api(`/api/watchlist/${encodeURIComponent(key)}`, {
+            method: "POST",
+            body: { status: wlStatus || "watching", isPublic: nextPublic },
+          });
+          if (r.ok && r.data) {
+            wlPublic = r.data.entry && r.data.entry.isPublic !== undefined
+              ? Boolean(r.data.entry.isPublic)
+              : nextPublic;
+            renderWatchlistControl();
+            showToast(wlPublic ? "Watchlist entry set to Public." : "Watchlist entry set to Private.");
+          } else {
+            publicCb.checked = wlPublic;
+            showToast("Could not update visibility. Please try again.", "!");
+          }
+        } finally {
+          wlBusy = false;
+        }
+      };
+    }
+
+    if (removeBtn) {
+      removeBtn.onclick = async () => {
+        if (wlBusy) return;
+        if (!useServer()) {
+          const map = readGuestWatchlist();
+          delete map[key];
+          writeGuestWatchlist(map);
+          wlInList = false;
+          wlStatus = null;
+          wlPublic = true;
+          renderWatchlistControl();
+          setPopupOpen(false);
+          showToast("Removed from Watchlist.");
+          return;
+        }
+        wlBusy = true;
+        try {
+          const r = await api(`/api/watchlist/${encodeURIComponent(key)}`, { method: "DELETE" });
+          if (r.ok) {
+            wlInList = false;
+            wlStatus = null;
+            wlPublic = true;
+            renderWatchlistControl();
+            setPopupOpen(false);
+            showToast("Removed from Watchlist.");
+          } else {
+            showToast("Could not update your list. Please try again.", "!");
+          }
+        } finally {
+          wlBusy = false;
+        }
+      };
+    }
+
+    document.addEventListener("click", (e) => {
+      if (popup && !popup.hidden && listWrap && !listWrap.contains(e.target)) {
+        setPopupOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && popup && !popup.hidden) {
+        setPopupOpen(false);
+      }
+    });
+
+    if (isCatalog) {
+      window.addEventListener("zoro:auth", async () => {
+        if (!currentUser) {
+          const g = readGuestWatchlist()[key] || null;
+          wlInList = Boolean(g);
+          wlStatus = g && g.status ? g.status : null;
+          wlPublic = g && g.isPublic !== undefined ? Boolean(g.isPublic) : true;
+          renderWatchlistControl();
+          setPopupOpen(false);
+          return;
+        }
+        const r = await api(`/api/titles/${encodeURIComponent(key)}`);
+        const st = r.ok && r.data ? r.data.userState : null;
+        wlInList = Boolean(st && st.inWatchlist);
+        wlStatus = st && st.watchlistStatus ? st.watchlistStatus : null;
+        wlPublic = st && st.watchlistPublic !== undefined ? Boolean(st.watchlistPublic) : true;
+        renderWatchlistControl();
+      });
+    }
+  }
+
   async function initLiveDetail(liveId) {
     const loadingEl = document.getElementById("detail-loading");
     const errorEl = document.getElementById("detail-error");
@@ -7925,6 +8366,7 @@
     }
 
     const t = res.data.title;
+    syncDetailWatchActiveNav(t);
     const next = t.nextAiringEpisode || null;
     const isFilm = t.format === "MOVIE";
     
@@ -8024,10 +8466,14 @@
       canonicalPath,
     });
 
-    const listWrap = document.getElementById("detail-watchlist-wrap");
-    if (listWrap) listWrap.hidden = true;
-    const listBtn = document.getElementById("detail-add-list");
-    if (listBtn) listBtn.hidden = true;
+    wireTrailerButton(document.getElementById("detail-trailer-btn"), displayTitleName(t), t.trailer);
+
+    wireDetailWatchlist({
+      key: t.catalogSlug || `live-${liveId}`,
+      title: t,
+      isCatalog: false,
+      userState: null,
+    });
 
     if (titleNeedsReminder(t.status)) {
       wireDetailRemindButton(document.getElementById("detail-remind"), `live-${liveId}`, t.name);
@@ -8044,10 +8490,11 @@
         const rows = [];
         for (let n = 1; n <= airedCount; n++) {
           const padded = String(n).padStart(3, "0");
+          const epTitle = resolveEpisodeTitle(t, n, `Episode ${n}`);
           rows.push(`
             <a class="detail-episode-row" href="${liveWatchHref(t, n)}">
               <span class="detail-episode-num">${padded}</span>
-              <span class="detail-episode-title">Episode ${n}</span>
+              <span class="detail-episode-title">${escapeHtml(epTitle)}</span>
               <span class="detail-episode-duration">${t.runtimeMin ? t.runtimeMin + "m" : "—"}</span>
               <span class="detail-episode-play">▶</span>
             </a>`);
@@ -8078,7 +8525,7 @@
           <div class="live-cast-card">
             <img src="${escapeHtml(c.image || LIVE_POSTER_FALLBACK)}" alt="${escapeHtml(c.name || "")}" loading="lazy" decoding="async" ${livePosterAttrs()}>
             <div>
-              <div class="live-cast-name">${escapeHtml(c.name || "")}</div>
+              <div class="live-cast-name">${escapeHtml(c.name || c.characterName || "")}</div>
               <div class="live-cast-va">${c.voiceActor && c.voiceActor.name ? `<strong>VA:</strong> ${escapeHtml(c.voiceActor.name)}` : ""}</div>
             </div>
           </div>`).join("");
@@ -8282,6 +8729,7 @@
     
     // links, watchlist calls) — never the raw ?id= value.
     const t = res.data.title;
+    syncDetailWatchActiveNav(t);
     const slug = t.slug || targetSlug;
     const episodes = Array.isArray(res.data.episodes) ? res.data.episodes : [];
     const userState = res.data.userState;
@@ -8368,163 +8816,13 @@
       canonicalPath,
     });
 
-    const listWrap = document.getElementById("detail-watchlist-wrap");
-    const listBtn = document.getElementById("detail-add-list");
-    const popup = document.getElementById("detail-watchlist-popup");
-    const publicCb = document.getElementById("detail-wl-public");
-    const removeBtn = document.getElementById("detail-wl-remove");
-    const statusBtns = popup ? Array.from(popup.querySelectorAll(".detail-wl-status-btn[data-status]")) : [];
+    wireTrailerButton(document.getElementById("detail-trailer-btn"), displayTitleName(t), t.trailer);
 
-    let wlInList = Boolean(userState && userState.inWatchlist);
-    let wlStatus = userState && userState.watchlistStatus ? userState.watchlistStatus : null;
-    let wlPublic = userState && userState.watchlistPublic !== undefined ? Boolean(userState.watchlistPublic) : true;
-    let wlBusy = false;
-
-    function setPopupOpen(open) {
-      if (!popup || !listBtn) return;
-      popup.hidden = !open;
-      listBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    }
-
-    function renderWatchlistControl() {
-      if (listBtn) {
-        listBtn.dataset.active = wlInList ? "true" : "false";
-        listBtn.classList.toggle("is-in-list", wlInList);
-        if (wlInList) {
-          const label = watchlistStatusLabel(wlStatus || "watching");
-          listBtn.innerHTML = `${WATCHLIST_CHECK_ICON}<span>${escapeHtml(label)}</span>`;
-        } else {
-          listBtn.textContent = "+ Add to My List";
-        }
-      }
-      if (publicCb) publicCb.checked = wlPublic;
-      statusBtns.forEach((btn) => {
-        const active = wlInList && btn.dataset.status === (wlStatus || "watching");
-        btn.classList.toggle("is-active", active);
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-      if (removeBtn) removeBtn.hidden = !wlInList;
-    }
-
-    renderWatchlistControl();
-
-    if (listBtn) {
-      listBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (!currentUser) {
-          openAuthModal("login");
-          return;
-        }
-        if (popup) {
-          setPopupOpen(popup.hidden);
-        }
-      });
-    }
-
-    statusBtns.forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        if (!currentUser) {
-          openAuthModal("login");
-          return;
-        }
-        const nextStatus = btn.dataset.status;
-        if (!nextStatus || wlBusy) return;
-        const nextPublic = publicCb ? !!publicCb.checked : true;
-        wlBusy = true;
-        try {
-          const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, {
-            method: "POST",
-            body: { status: nextStatus, isPublic: nextPublic },
-          });
-          if (r.ok && r.data) {
-            wlInList = true;
-            wlStatus = (r.data.entry && r.data.entry.status) || nextStatus;
-            wlPublic = r.data.entry && r.data.entry.isPublic !== undefined
-              ? Boolean(r.data.entry.isPublic)
-              : nextPublic;
-            renderWatchlistControl();
-            setPopupOpen(false);
-            showToast(`Saved as ${watchlistStatusLabel(wlStatus)}.`);
-          } else {
-            showToast("Could not update your list. Please try again.", "!");
-          }
-        } finally {
-          wlBusy = false;
-        }
-      });
-    });
-
-    if (publicCb) {
-      publicCb.addEventListener("change", async () => {
-        const nextPublic = !!publicCb.checked;
-        if (!wlInList) {
-          wlPublic = nextPublic;
-          return;
-        }
-        if (!currentUser || wlBusy) return;
-        wlBusy = true;
-        try {
-          const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, {
-            method: "POST",
-            body: { status: wlStatus || "watching", isPublic: nextPublic },
-          });
-          if (r.ok && r.data) {
-            wlPublic = r.data.entry && r.data.entry.isPublic !== undefined
-              ? Boolean(r.data.entry.isPublic)
-              : nextPublic;
-            renderWatchlistControl();
-            showToast(wlPublic ? "Watchlist entry set to Public." : "Watchlist entry set to Private.");
-          } else {
-            publicCb.checked = wlPublic;
-            showToast("Could not update visibility. Please try again.", "!");
-          }
-        } finally {
-          wlBusy = false;
-        }
-      });
-    }
-
-    if (removeBtn) {
-      removeBtn.addEventListener("click", async () => {
-        if (!currentUser || wlBusy) return;
-        wlBusy = true;
-        try {
-          const r = await api(`/api/watchlist/${encodeURIComponent(slug)}`, { method: "DELETE" });
-          if (r.ok) {
-            wlInList = false;
-            wlStatus = null;
-            wlPublic = true;
-            renderWatchlistControl();
-            setPopupOpen(false);
-            showToast("Removed from Watchlist.");
-          } else {
-            showToast("Could not update your list. Please try again.", "!");
-          }
-        } finally {
-          wlBusy = false;
-        }
-      });
-    }
-
-    document.addEventListener("click", (e) => {
-      if (popup && !popup.hidden && listWrap && !listWrap.contains(e.target)) {
-        setPopupOpen(false);
-      }
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && popup && !popup.hidden) {
-        setPopupOpen(false);
-      }
-    });
-
-    window.addEventListener("zoro:auth", async () => {
-      const r = await api(`/api/titles/${encodeURIComponent(slug)}`);
-      const st = r.ok && r.data ? r.data.userState : null;
-      wlInList = Boolean(st && st.inWatchlist);
-      wlStatus = st && st.watchlistStatus ? st.watchlistStatus : null;
-      wlPublic = st && st.watchlistPublic !== undefined ? Boolean(st.watchlistPublic) : true;
-      renderWatchlistControl();
-      if (!currentUser) setPopupOpen(false);
+    wireDetailWatchlist({
+      key: slug,
+      title: t,
+      isCatalog: true,
+      userState,
     });
 
     if (titleNeedsReminder(t.status)) {
@@ -8568,6 +8866,19 @@
         : null;
 
     if (liveTitle) {
+      wireTrailerButton(document.getElementById("detail-trailer-btn"), displayTitleName(t), t.trailer || liveTitle.trailer);
+      if (epList && episodes.length) {
+        epList.querySelectorAll(".detail-episode-row").forEach((row, idx) => {
+          const ep = episodes[idx];
+          if (!ep) return;
+          const n = ep.ep_num;
+          const titleEl = row.querySelector(".detail-episode-title");
+          if (titleEl && (!ep.title || ep.title === `Episode ${n}`)) {
+            const enriched = resolveEpisodeTitle(liveTitle, n, `Episode ${n}`);
+            if (enriched && enriched !== `Episode ${n}`) titleEl.textContent = enriched;
+          }
+        });
+      }
       if (meta) {
         const aired = liveAiredDisplay(liveTitle);
         const season = liveSeasonLabel(liveTitle.season);
@@ -8690,12 +9001,20 @@
         </div>
       </div>`).join("");
 
-    // Day tabs setup (dates in browser local timezone)
+    // Day tabs setup: Today + upcoming 6 days in chronological order (local timezone)
+    const dayShortNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const dayTabs = document.querySelectorAll(".schedule-day-tab");
-    document.getElementById("schedule-range").textContent = "Recent airing dates (" + Intl.DateTimeFormat().resolvedOptions().timeZone + ")";
+    const rangeEl = document.getElementById("schedule-range");
+    if (rangeEl) {
+      rangeEl.textContent = "Upcoming airing dates (" + Intl.DateTimeFormat().resolvedOptions().timeZone + ")";
+    }
     dayTabs.forEach((tab, i) => {
       const d = new Date(nowLocal);
-      d.setDate(d.getDate() - ((d.getDay() + 6 - i + 7) % 7));
+      d.setDate(d.getDate() + i);
+      const dayKey = dayNames[d.getDay()];
+      tab.dataset.day = dayKey;
+      const nameEl = tab.querySelector(".tab-day-name");
+      if (nameEl) nameEl.textContent = i === 0 ? "Today" : dayShortNames[d.getDay()];
       const dateEl = tab.querySelector(".tab-day-date");
       if (dateEl) {
         dateEl.dateTime = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
@@ -8703,7 +9022,7 @@
       }
     });
 
-    const todayTab = document.querySelector(`.schedule-day-tab[data-day="${currentDayName}"]`) || dayTabs[0];
+    const todayTab = dayTabs[0] || document.querySelector(`.schedule-day-tab[data-day="${currentDayName}"]`);
     if (todayTab) {
       dayTabs.forEach((t) => t.classList.remove("active"));
       todayTab.classList.add("active");
@@ -8722,51 +9041,62 @@
     let loadOk = false;
     const seenSlots = new Set();
 
-    try {
-      const MAX_AIRING_PAGES = 10;
-      for (let page = 1; page <= MAX_AIRING_PAGES; page++) {
-        const res = await api(`/api/airing?page=${page}`);
-        if (!res.ok || !res.data || !Array.isArray(res.data.results)) {
-          if (page === 1) loadOk = false;
-          break;
-        }
-        loadOk = true;
-        for (const row of res.data.results) {
-          if (!row || !row.media || !row.airingAt) continue;
-          const id = row.media.anilistId || row.media.catalogSlug || row.media.name;
-          const dedupKey = `${id}:${row.episode || 0}:${row.airingAt}`;
-          if (seenSlots.has(dedupKey)) continue;
-          seenSlots.add(dedupKey);
+    function ingestAiringRows(rows) {
+      for (const row of rows) {
+        if (!row || !row.media || !row.airingAt) continue;
+        const id = row.media.anilistId || row.media.catalogSlug || row.media.name;
+        const dedupKey = `${id}:${row.episode || 0}:${row.airingAt}`;
+        if (seenSlots.has(dedupKey)) continue;
+        seenSlots.add(dedupKey);
 
-          const dt = new Date(Number(row.airingAt) * 1000);
-          if (Number.isNaN(dt.getTime())) continue;
-          const ageDays = (Date.UTC(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate()) - Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate())) / 86400000;
-          if (ageDays < 0 || ageDays >= 7) continue;
-          const dayKey = dayNames[dt.getDay()];
-          const localParts = formatTimePartsForZone(dt, null);
-          const jstTime = dt.toLocaleTimeString("en-US", {
-            timeZone: "Asia/Tokyo",
-            hour12: false,
-            hour: "2-digit",
-            minute: "2-digit",
-          });
-          const slot = {
-            airingAt: Number(row.airingAt),
-            episode: row.episode || 1,
-            localTime: localParts.timeStr,
-            localTz: localParts.tzName,
-            jstTime,
-            real: row.media,
-            dayKey,
-          };
-          scheduleByDay[dayKey].push(slot);
-          const remKey = row.media.catalogSlug || (row.media.anilistId != null ? `live-${row.media.anilistId}` : "");
-          if (remKey) {
-            slotByKey[remKey] = slot;
+        const dt = new Date(Number(row.airingAt) * 1000);
+        if (Number.isNaN(dt.getTime())) continue;
+        const diffDays = (Date.UTC(dt.getFullYear(), dt.getMonth(), dt.getDate()) - Date.UTC(nowLocal.getFullYear(), nowLocal.getMonth(), nowLocal.getDate())) / 86400000;
+        if (diffDays < 0 || diffDays >= 7) continue;
+        const dayKey = dayNames[dt.getDay()];
+        const localParts = formatTimePartsForZone(dt, null);
+        const jstTime = dt.toLocaleTimeString("en-US", {
+          timeZone: "Asia/Tokyo",
+          hour12: false,
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        const slot = {
+          airingAt: Number(row.airingAt),
+          episode: row.episode || 1,
+          localTime: localParts.timeStr,
+          localTz: localParts.tzName,
+          jstTime,
+          real: row.media,
+          dayKey,
+        };
+        scheduleByDay[dayKey].push(slot);
+        const remKey = row.media.catalogSlug || (row.media.anilistId != null ? `live-${row.media.anilistId}` : "");
+        if (remKey) {
+          slotByKey[remKey] = slot;
+        }
+      }
+    }
+
+    try {
+      const firstRes = await api(`/api/airing?page=1`);
+      if (firstRes.ok && firstRes.data && Array.isArray(firstRes.data.results)) {
+        loadOk = true;
+        ingestAiringRows(firstRes.data.results);
+        const firstInfo = firstRes.data.pageInfo;
+        if (firstInfo && firstInfo.hasNextPage && firstRes.data.results.length) {
+          const maxExtra = Math.min(Number(firstInfo.lastPage) || 5, 5);
+          const extraPages = [];
+          for (let p = 2; p <= maxExtra; p++) {
+            extraPages.push(api(`/api/airing?page=${p}`));
+          }
+          const extraResults = await Promise.allSettled(extraPages);
+          for (const settled of extraResults) {
+            if (settled.status === "fulfilled" && settled.value && settled.value.ok && settled.value.data && Array.isArray(settled.value.data.results)) {
+              ingestAiringRows(settled.value.data.results);
+            }
           }
         }
-        const pageInfo = res.data.pageInfo;
-        if (!pageInfo || !pageInfo.hasNextPage || !res.data.results.length) break;
       }
       for (const key of Object.keys(scheduleByDay)) {
         scheduleByDay[key].sort((a, b) => a.airingAt - b.airingAt);
@@ -8817,14 +9147,14 @@
         return;
       }
 
-      timelineEl.innerHTML = items.map((slot) => {
+      timelineEl.innerHTML = items.map((slot, idx) => {
         const real = slot.real;
         const isCatalog = !!real.catalogSlug;
         const isFilm = (real.kind || "").toLowerCase() === "film" || real.format === "MOVIE";
         const watchEp = isFilm ? 1 : (slot.episode || 1);
         const name = displayTitleName(real);
         const cover = coverOf(real);
-        const metaExtra = real.studio || real.studios || `${liveFormatLabel(real)} • Ep ${slot.episode}`;
+        const metaExtra = real.studio || real.studios || `${liveFormatLabel(real)} • Ep ${watchEp}`;
         const dHref = isCatalog ? detailHref(real.catalogSlug) : liveDetailHref(real);
         const wHref = isCatalog ? watchHref(real.catalogSlug, watchEp) : liveWatchHref(real, watchEp);
         const remKey = real.catalogSlug || (real.anilistId != null ? `live-${real.anilistId}` : "");
@@ -8838,12 +9168,12 @@
               <span class="schedule-slot-jst">${escapeHtml(slot.jstTime)} JST</span>
             </div>
             <a class="schedule-thumb" href="${dHref}">
-              <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="lazy" ${livePosterAttrs()}>
+              <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="${idx < 6 ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(idx < 6)}>
             </a>
             <div class="schedule-title-block">
               <a class="schedule-title-link" href="${dHref}" ${titleDataAttrs(real)}>${escapeHtml(name)}</a>
               <div class="schedule-meta-badges">
-                ${subBadge(real)}
+                <span class="badge-mini-sub">SUB ${watchEp}</span>
                 ${dubBadge(real)}
                 ${multiAudioInlineBadge(real)}
                 ${eighteenBadge(real)}

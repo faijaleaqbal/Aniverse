@@ -7020,3 +7020,120 @@ body.home-page {
   html { scroll-behavior: auto; }
   #btn-replay-intro { display: none; }
 }
+
+/* Part 2 UI polish: clean poster placeholders, cast visibility, trailer modal */
+.zoro-card-poster,
+.trending-poster-wrap,
+.search-result-thumb,
+.schedule-thumb {
+  background: linear-gradient(145deg, rgba(25, 30, 42, 0.95), rgba(16, 20, 28, 0.95));
+}
+
+.live-cast-card > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.live-cast-name {
+  overflow-wrap: anywhere;
+}
+
+.btn-watch-trailer {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.72rem 1.2rem;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main, #f4f4f6);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+}
+
+.btn-watch-trailer:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: var(--zoro-lime, #bae637);
+  transform: translateY(-1px);
+}
+
+.btn-watch-trailer.btn-watch-trailer--compact {
+  padding: 0.42rem 0.85rem;
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+
+[data-theme="light"] .btn-watch-trailer {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #111827;
+}
+
+.trailer-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(5, 7, 12, 0.84);
+  backdrop-filter: blur(8px);
+}
+
+.trailer-modal-backdrop[hidden] {
+  display: none;
+}
+
+.trailer-modal-dialog {
+  width: min(920px, 100%);
+  background: var(--bg-surface, #141720);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.trailer-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.1rem;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.09));
+}
+
+.trailer-modal-title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-main, #f4f4f6);
+}
+
+.trailer-modal-close {
+  background: transparent;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.16));
+  color: var(--text-main, #f4f4f6);
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  font-size: 1.05rem;
+  cursor: pointer;
+}
+
+.trailer-modal-frame-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #0b0d13;
+}
+
+.trailer-modal-frame-wrap iframe {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

@@ -21,7 +21,8 @@
   <link rel="dns-prefetch" href="https://fetch8.flixcloud.cc">
   <link rel="preload" href="css/zoro-aizen.css?v=51" as="style">
   <link rel="preload" href="js/zoro-aizen.js?v=74" as="script">
-  <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
+  <script src="/js/boot.js?v=4" data-prefetch="auth"></script>
+  <script src="js/watch-boot.js?v=4"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
   <link rel="stylesheet" href="css/zoro-aizen.css?v=51">
   <!-- Player-specific styles (spinner overlay, resume note, toasts). Without
@@ -47,7 +48,7 @@
 
       <nav class="header-nav" aria-label="Main Navigation">
         <a class="nav-link" href="/home">Home</a>
-        <a class="nav-link" href="browse">Browse</a>
+        <a class="nav-link active" href="browse">Browse</a>
         <a class="nav-link" href="genres">Genres</a>
         <a class="nav-link" href="schedule">Schedule</a>
         <a class="nav-link" href="browse?view=all">All Anime</a>
@@ -98,7 +99,7 @@
     <div class="watch-breadcrumb">
       <a href="/home" class="watch-breadcrumb-link">Home</a>
       <span>/</span>
-      <a href="browse" class="watch-breadcrumb-link">Series</a>
+      <a href="browse" class="watch-breadcrumb-link" id="watch-breadcrumb-type">Series</a>
       <span>/</span>
       <span id="watch-anime-title">Loading…</span>
     </div>
@@ -113,7 +114,13 @@
     <div class="watch-heading-wrap">
       <div class="detail-badges watch-badges-row" id="watch-anime-badges" hidden></div>
       <h1 id="watch-anime-title-h1" class="watch-page-title">Loading…</h1>
-      <p id="watch-ep-subtitle" class="watch-ep-subtitle">Loading episode…</p>
+      <div class="watch-title-subrow" style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+        <p id="watch-ep-subtitle" class="watch-ep-subtitle">Loading episode…</p>
+        <button class="btn-watch-trailer btn-watch-trailer--compact" id="watch-trailer-btn" type="button" hidden>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+          <span>Trailer</span>
+        </button>
+      </div>
     </div>
 
     <div class="watch-layout">
@@ -138,10 +145,10 @@
               <span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)
             </div>
           </div>
-          <script src="js/watch-boot.js?v=3"></script>
           <div class="zoko-player-spinner" id="zoko-player-spinner" hidden>
             <div class="zoko-spinner-ring"></div>
-            <span>Connecting to player…</span>
+            <span id="zoko-spinner-text">Connecting to player…</span>
+            <span class="zoko-spinner-sub" id="zoko-spinner-sub">Preparing stream &amp; audio tracks</span>
           </div>
           <div class="zoko-player-overlay" id="zoko-player-overlay" hidden>
             <div class="zoko-overlay-card">

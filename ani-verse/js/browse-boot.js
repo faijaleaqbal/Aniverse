@@ -83,6 +83,7 @@
   var kind = (p.get("kind") || "").toLowerCase();
   var mode = q ? "search"
     : (view === "all" || view === "subbed") ? "all"
+    : view === "hindi-dubbed" ? "hindidubbed"
     : view === "dubbed" ? "dubbed"
     : (view === "movie" || kind === "film") ? "movies"
     : view === "ona" ? "ona"
@@ -111,6 +112,9 @@
     } else if (mode === "all") {
       h.innerHTML = "All Anime";
       if (sub) sub.textContent = "Trending titles across the full catalog. No subtitle-availability filter is applied.";
+    } else if (mode === "hindidubbed") {
+      h.innerHTML = "Hindi <span class=\"accent\">Dub</span>";
+      if (sub) sub.textContent = "Catalog titles with verified Hindi audio availability.";
     } else if (mode === "dubbed") {
       h.innerHTML = "Dubbed";
       if (sub) sub.textContent = "Catalog titles with a verified English dub.";
