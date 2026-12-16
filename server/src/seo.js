@@ -94,10 +94,42 @@ export function renderDetailHtml(title, opts = {}) {
   );
 
   const watch = opts.liveId ? `live=${opts.liveId}` : `slug=${encodeURIComponent(title.slug)}`;
+  const rawCover = title.cover || `img/covers/${encodeURIComponent(title.slug)}.jpg`;
+  const coverSrc = /^https?:\/\//i.test(rawCover) ? rawCover : `/${rawCover.replace(/^\/+/, "")}`;
+  const epCount = Number(title.episodes) || 0;
+  const dubCount = Number(title.dubCount) || 0;
+  const scoreStr = title.score != null ? (Number(title.score) / 10).toFixed(1) : null;
+  const badgesHtml = [
+    epCount > 0 ? `<span class="badge badge-sub">SUB ${epCount}</span>` : "",
+    dubCount > 0 ? `<span class="badge badge-dub">DUB ${dubCount}</span>` : "",
+    `<span class="badge badge-type">${escapeHtml(title.kind || "Series")}</span>`,
+    `<span class="badge badge-hd">HD</span>`,
+    scoreStr ? `<span class="badge badge-score">★ ${escapeHtml(scoreStr)}</span>` : "",
+  ].filter(Boolean).join("");
+  const statusMap = { FINISHED: "Finished", RELEASING: "Airing", NOT_YET_RELEASED: "Upcoming", CANCELLED: "Cancelled", HIATUS: "Hiatus" };
+  const statusStr = statusMap[title.status] || title.status || "Unknown";
+  const studiosStr = title.studios || title.studio || "—";
+  const metaHtml = [
+    title.nativeTitle ? `<span><strong>Japanese:</strong> ${escapeHtml(title.nativeTitle)}</span>` : "",
+    `<span><strong>Year:</strong> ${escapeHtml(String(title.year || (title.status === "NOT_YET_RELEASED" ? "TBA" : "—")))}</span>`,
+    `<span><strong>Status:</strong> ${escapeHtml(statusStr)}</span>`,
+    `<span><strong>Episodes:</strong> ${escapeHtml(String(epCount || "—"))}</span>`,
+    `<span><strong>Studios:</strong> ${escapeHtml(studiosStr)}</span>`,
+    `<span><strong>Duration:</strong> ${title.runtimeMin ? `${escapeHtml(String(title.runtimeMin))}m` : "—"}</span>`,
+  ].filter(Boolean).join("");
+  const genresHtml = (Array.isArray(title.genres) ? title.genres : [])
+    .filter(Boolean)
+    .map((g) => `<a class="genre-chip-zoro" href="browse?genre=${encodeURIComponent(g)}">${escapeHtml(String(g).replace(/\b\w/g, (c) => c.toUpperCase()))}</a>`)
+    .join("");
+
   return html
     .replace('id="detail-loading"', 'id="detail-loading" hidden')
     .replace('id="detail-content" hidden', 'id="detail-content"')
+    .replace('id="detail-cover" alt=""', () => `id="detail-cover" src="${escapeHtml(coverSrc)}" alt="${escapeHtml(title.name)}"`)
+    .replace('id="detail-badges"></div>', () => `id="detail-badges">${badgesHtml}</div>`)
     .replace('id="detail-title">', () => `id="detail-title">${escapeHtml(title.name)}`)
+    .replace('id="detail-meta"></div>', () => `id="detail-meta">${metaHtml}</div>`)
+    .replace('id="detail-genres"></div>', () => `id="detail-genres">${genresHtml}</div>`)
     .replace('id="detail-synopsis">', () => `id="detail-synopsis">${escapeHtml(stripHtml(title.synopsis))}`)
     .replace('id="detail-watch-now" href="watch"', () => `id="detail-watch-now" href="/watch?${watch}&amp;ep=1"`);
 }

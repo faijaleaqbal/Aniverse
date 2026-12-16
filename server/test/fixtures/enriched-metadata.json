@@ -2,7 +2,7 @@
   "_comment": "Offline snapshot of the real (enriched) metadata for the seeded catalog. test/setup-db.js applies this to a temporary seeded database so the E2E suite passes on a fresh clone with no network and no manual DB steps. Regenerate after catalog/metadata changes with: node test/make-fixture.mjs NOTE: name/old_title are NOT stored here — the seed itself now writes the real catalog name + fictional oldTitle (catalog.js), so this fixture only carries the extra enrichment the fetch script adds (real/romaji/native titles). score/status/studios/covers are seeded in setup-db.js.",
   "titles": [
     {
-      "slug": "cobalt-season",
+      "slug": "frieren-beyond-journeys-end",
       "real_title": "Frieren: Beyond Journey’s End",
       "romaji_title": "Sousou no Frieren",
       "native_title": "葬送のフリーレン"
@@ -14,7 +14,7 @@
       "native_title": "SPY×FAMILY"
     },
     {
-      "slug": "deep-frame",
+      "slug": "chainsaw-man",
       "real_title": "Chainsaw Man",
       "romaji_title": "Chainsaw Man",
       "native_title": "チェンソーマン"
@@ -26,13 +26,13 @@
       "native_title": "かぐや様は告らせたい-ウルトラロマンティック-"
     },
     {
-      "slug": "ghost-line-9",
+      "slug": "attack-on-titan",
       "real_title": "Attack on Titan",
       "romaji_title": "Shingeki no Kyojin",
       "native_title": "進撃の巨人"
     },
     {
-      "slug": "iron-bloom",
+      "slug": "fullmetal-alchemist-brotherhood",
       "real_title": "Fullmetal Alchemist: Brotherhood",
       "romaji_title": "Hagane no Renkinjutsushi: FULLMETAL ALCHEMIST",
       "native_title": "鋼の錬金術師 FULLMETAL ALCHEMIST"
@@ -44,7 +44,7 @@
       "native_title": "呪術廻戦"
     },
     {
-      "slug": "moonlit-ramen",
+      "slug": "bocchi-the-rock",
       "real_title": "BOCCHI THE ROCK!",
       "romaji_title": "Bocchi the Rock!",
       "native_title": "ぼっち・ざ・ろっく！"
@@ -62,7 +62,7 @@
       "native_title": "ONE PIECE"
     },
     {
-      "slug": "sakura-static",
+      "slug": "kaguya-sama-love-is-war",
       "real_title": "Kaguya-sama: Love is War",
       "romaji_title": "Kaguya-sama wa Kokurasetai: Tensaitachi no Renai Zunousen",
       "native_title": "かぐや様は告らせたい～天才たちの恋愛頭脳戦～"
@@ -86,13 +86,13 @@
       "native_title": "俺だけレベルアップな件"
     },
     {
-      "slug": "the-fox-who-counted-rain",
+      "slug": "demon-slayer",
       "real_title": "Demon Slayer: Kimetsu no Yaiba",
       "romaji_title": "Kimetsu no Yaiba",
       "native_title": "鬼滅の刃"
     },
     {
-      "slug": "the-last-train-to-aomori",
+      "slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "real_title": "Rascal Does Not Dream of Bunny Girl Senpai",
       "romaji_title": "Seishun Buta Yarou wa Bunny Girl Senpai no Yume wo Minai",
       "native_title": "青春ブタ野郎はバニーガール先輩の夢を見ない"
@@ -112,142 +112,142 @@
   ],
   "episodes": [
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 1,
       "title": "The Journey's End"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 2,
       "title": "It Didn't Have to Be Magic..."
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 3,
       "title": "Killing Magic"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 4,
       "title": "The Land Where Souls Rest"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 5,
       "title": "Phantoms of the Dead"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 6,
       "title": "The Hero of the Village"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 7,
       "title": "Like a Fairy Tale"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 8,
       "title": "Frieren the Slayer"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 9,
       "title": "Aura the Guillotine"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 10,
       "title": "A Powerful Mage"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 11,
       "title": "Winter in the Northern Lands"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 12,
       "title": "A Real Hero"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 13,
       "title": "Aversion to One's Own Kind"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 14,
       "title": "Privilege of the Young"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 15,
       "title": "Smells Like Trouble"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 16,
       "title": "Long-Lived Friends"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 17,
       "title": "Take Care"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 18,
       "title": "First-Class Mage Exam"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 19,
       "title": "Well-Laid Plans"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 20,
       "title": "Necessary Killing"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 21,
       "title": "The World of Magic"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 22,
       "title": "Future Enemies"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 23,
       "title": "Conquering the Labyrinth"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 24,
       "title": "Perfect Replicas"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 25,
       "title": "A Fatal Vulnerability"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 26,
       "title": "The Height of Magic"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 27,
       "title": "An Era of Humans"
     },
     {
-      "title_slug": "cobalt-season",
+      "title_slug": "frieren-beyond-journeys-end",
       "ep_num": 28,
       "title": "It Would Be Embarrassing When We Met Again"
     },
@@ -312,62 +312,62 @@
       "title": "PENGUIN PARK"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 1,
       "title": "DOG & CHAINSAW"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 2,
       "title": "ARRIVAL IN TOKYO"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 3,
       "title": "MEOWY'S WHEREABOUTS"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 4,
       "title": "RESCUE"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 5,
       "title": "GUN DEVIL"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 6,
       "title": "KILL DENJI"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 7,
       "title": "TASTE OF A KISS"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 8,
       "title": "GUNFIRE"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 9,
       "title": "FROM KYOTO"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 10,
       "title": "BRUISED & BATTERED"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 11,
       "title": "MISSION START"
     },
     {
-      "title_slug": "deep-frame",
+      "title_slug": "chainsaw-man",
       "ep_num": 12,
       "title": "KATANA VS. CHAINSAW"
     },
@@ -437,447 +437,447 @@
       "title": "Dual Confessions, Part 2 / The Shuchiin Afterparty"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 1,
       "title": "To You Two Thousand Years Later"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 2,
       "title": "That Day"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 3,
       "title": "Shining Dimly in the Midst of Despair"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 4,
       "title": "Night of the Disbanding"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 5,
       "title": "First Battle"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 6,
       "title": "The World She Saw"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 7,
       "title": "The Small Blade"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 8,
       "title": "Hearing the Heartbeat"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 9,
       "title": "The Left Arm's Trace"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 10,
       "title": "Answer"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 11,
       "title": "Idol"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 12,
       "title": "Wound"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 13,
       "title": "Primordial Desire"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 14,
       "title": "Can't Look Into His Eyes"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 15,
       "title": "Special Operations Squad"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 16,
       "title": "What To Do Now"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 17,
       "title": "The Female Titan"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 18,
       "title": "The Forest of Giant Trees"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 19,
       "title": "Bite"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 20,
       "title": "Erwin Smith"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 21,
       "title": "Crushing Blow"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 22,
       "title": "The Defeated"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 23,
       "title": "Smile"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 24,
       "title": "Mercy"
     },
     {
-      "title_slug": "ghost-line-9",
+      "title_slug": "attack-on-titan",
       "ep_num": 25,
       "title": "Wall"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 1,
       "title": "Fullmetal Alchemist"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 2,
       "title": "The First Day"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 3,
       "title": "City of Heresy"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 4,
       "title": "An Alchemist's Anguish"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 5,
       "title": "Rain of Sorrows"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 6,
       "title": "Road of Hope"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 7,
       "title": "Hidden Truths"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 8,
       "title": "The Fifth Laboratory"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 9,
       "title": "Created Feelings"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 10,
       "title": "Separate Destinations"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 11,
       "title": "Miracle at Rush Valley"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 12,
       "title": "One is All, All is One"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 13,
       "title": "Beasts of Dublith"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 14,
       "title": "Those Who Lurk Underground"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 15,
       "title": "Envoy From the East"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 16,
       "title": "Footsteps of a Comrade-in-Arms"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 17,
       "title": "Cold Flame"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 18,
       "title": "The Arrogant Palm of a Small Human"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 19,
       "title": "Death of the Undying"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 20,
       "title": "Father Before the Grave"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 21,
       "title": "Advance of the Fool"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 22,
       "title": "Backs in the Distance"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 23,
       "title": "Girl on the Battlefield"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 24,
       "title": "Inside the Belly"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 25,
       "title": "Doorway of Darkness"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 26,
       "title": "Reunion"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 27,
       "title": "Interlude Party"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 28,
       "title": "Father"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 29,
       "title": "Struggle of the Fool"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 30,
       "title": "The Ishvalan War of Extermination"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 31,
       "title": "The 520 Cens Promise"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 32,
       "title": "The Fuhrer's Son"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 33,
       "title": "The Northern Wall of Briggs"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 34,
       "title": "Ice Queen"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 35,
       "title": "The Shape of This Country"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 36,
       "title": "Family Portrait"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 37,
       "title": "The First Homunculus"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 38,
       "title": "Conflict at Baschool"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 39,
       "title": "Daydream"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 40,
       "title": "Homunculus (The Dwarf in the Flask)"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 41,
       "title": "The Abyss"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 42,
       "title": "Signs of a Counteroffensive"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 43,
       "title": "Bite of the Ant"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 44,
       "title": "Revving at Full Throttle"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 45,
       "title": "The Promised Day"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 46,
       "title": "Looming Shadows"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 47,
       "title": "Emissary of Darkness"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 48,
       "title": "The Oath in the Tunnel"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 49,
       "title": "Filial Affection"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 50,
       "title": "Upheaval in Central"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 51,
       "title": "The Immortal Legion"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 52,
       "title": "Combined Strength"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 53,
       "title": "Flame of Vengeance"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 54,
       "title": "Beyond the Inferno"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 55,
       "title": "The Adults' Way of Life"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 56,
       "title": "The Return of the Fuhrer"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 57,
       "title": "Eternal Leave"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 58,
       "title": "Sacrifices"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 59,
       "title": "Lost Light"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 60,
       "title": "Eye of Heaven, Gateway of Earth"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 61,
       "title": "He Who Would Swallow God"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 62,
       "title": "A Fierce Counterattack"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 63,
       "title": "The Other Side of the Gateway"
     },
     {
-      "title_slug": "iron-bloom",
+      "title_slug": "fullmetal-alchemist-brotherhood",
       "ep_num": 64,
       "title": "Journey's End"
     },
@@ -1002,62 +1002,62 @@
       "title": "Accomplices"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 1,
       "title": "Lonely Rolling Bocchi"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 2,
       "title": "See You Tomorrow"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 3,
       "title": "Be Right There"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 4,
       "title": "Jumping Girl(s)"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 5,
       "title": "Flightless Fish"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 6,
       "title": "Eight Views"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 7,
       "title": "To Your House"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 8,
       "title": "Bocchi the Rock"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 9,
       "title": "Enoshima Escar"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 10,
       "title": "After Dark"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 11,
       "title": "Duodecimal Sunset"
     },
     {
-      "title_slug": "moonlit-ramen",
+      "title_slug": "bocchi-the-rock",
       "ep_num": 12,
       "title": "Morning Light Falls on You"
     },
@@ -6967,62 +6967,62 @@
       "title": "Elbaph in Despair - Diabolical Covenant, 'Domi Reversi'"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 1,
       "title": "I Will Make You Invite Me to a Movie / Kaguya Wants to Be Stopped / Kaguya Wants It"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 2,
       "title": "Kaguya Wants to Trade / Chika Wants to Go Somewhere / Miyuki Wants to Hide His Ignorance"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 3,
       "title": "Miyuki Shirogane Still Hasn't Done It / Kaguya Wants to Be Figured Out / Kaguya Wants to Walk"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 4,
       "title": "Kaguya Wants Affection / The Student Council Wants It to Be Said / Kaguya Wants Him to Send It / Miyuki Shirogane Wants to Talk"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 5,
       "title": "Kaguya Wants to Handle It / Miyuki Shirogane Wants to Show Off / Kaguya Wants to Be Covered"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 6,
       "title": "Yu Ishigami Wants to Live / Chika Fujiwara Wants to Test You / Kaguya Wants to Be Noticed"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 7,
       "title": "Miyuki Shirogane Wants to Work / Kaguya Wants Him to Join In / Kaguya Wants to Control It"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 8,
       "title": "Kaguya Wants Her to Say It / Miyuki Shirogane Can't Lose / Yu Ishigami Closes His Eyes"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 9,
       "title": "Kaguya Wants to Give a Gift / Chika Fujiwara Wants to Pay a Visit / About Kaguya Shinomiya, Part 1"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 10,
       "title": "Kaguya Won't Forgive / Kaguya Wants to Forgive / Miyuki Shirogane Wants to Go Somewhere"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 11,
       "title": "Ai Hayasaka Wants to Get Soaked / Chika Fujiwara Really Wants to Eat It / Miyuki Shirogane Wants to See You / I Can't Hear the Fireworks, Part 1"
     },
     {
-      "title_slug": "sakura-static",
+      "title_slug": "kaguya-sama-love-is-war",
       "ep_num": 12,
       "title": "I Can't Hear the Fireworks, Part 2 / Kaguya Doesn't Want to Avoid Him"
     },
@@ -8247,197 +8247,197 @@
       "title": "Arise"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 1,
       "title": "Cruelty"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 2,
       "title": "Trainer Sakonji Urokodaki"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 3,
       "title": "Sabito and Makomo"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 4,
       "title": "Final Selection"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 5,
       "title": "My Own Steel"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 6,
       "title": "Swordsman Accompanying a Demon"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 7,
       "title": "Muzan Kibutsuji"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 8,
       "title": "The Smell of Enchanting Blood"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 9,
       "title": "Temari Demon and Arrow Demon"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 10,
       "title": "Together Forever"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 11,
       "title": "Tsuzumi Mansion"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 12,
       "title": "The Boar Bares Its Fangs, Zenitsu Sleeps"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 13,
       "title": "Something More Important Than Life"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 14,
       "title": "The House with the Wisteria Family Crest"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 15,
       "title": "Mount Natagumo"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 16,
       "title": "Letting Someone Else Go First"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 17,
       "title": "You Must Master a Single Thing"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 18,
       "title": "A Forged Bond"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 19,
       "title": "Hinokami"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 20,
       "title": "Pretend Family"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 21,
       "title": "Against Corps Rules"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 22,
       "title": "Master of the Mansion"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 23,
       "title": "Hashira Meeting"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 24,
       "title": "Rehabilitation Training"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 25,
       "title": "Tsuguko, Kanao Tsuyuri"
     },
     {
-      "title_slug": "the-fox-who-counted-rain",
+      "title_slug": "demon-slayer",
       "ep_num": 26,
       "title": "New Mission"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 1,
       "title": "My Senpai is a Bunny Girl"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 2,
       "title": "On First Dates, Trouble Is Essential"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 3,
       "title": "The World Without You"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 4,
       "title": "There Is No Tomorrow For A Rascal"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 5,
       "title": "All the Lies I Have for You"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 6,
       "title": "This World You Chose"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 7,
       "title": "Adolescence Paradox"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 8,
       "title": "Wash It All Away on a Stormy Night"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 9,
       "title": "Sister Panic"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 10,
       "title": "Complex Congratulations"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 11,
       "title": "The Kaede Quest"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 12,
       "title": "Life is a Never-Ending Dream"
     },
     {
-      "title_slug": "the-last-train-to-aomori",
+      "title_slug": "rascal-does-not-dream-of-bunny-girl-senpai",
       "ep_num": 13,
       "title": "The Dawn After an Endless Night"
     },

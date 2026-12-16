@@ -55,7 +55,7 @@ export const CATALOG = [
       "Tohru searches for a way to break the curse binding the Soma family as the truth about their bonds emerges.",
   },
   {
-    slug: "the-fox-who-counted-rain",
+    slug: "demon-slayer",
     name: "Demon Slayer",
     oldTitle: "The Fox Who Counted Rain",
     kind: "Series",
@@ -72,7 +72,7 @@ export const CATALOG = [
       "After a demon kills his family, Tanjiro sets out to find a cure for his surviving sister Nezuko.",
   },
   {
-    slug: "ghost-line-9",
+    slug: "attack-on-titan",
     name: "Attack on Titan",
     oldTitle: "Ghost Line 9",
     kind: "Series",
@@ -89,7 +89,7 @@ export const CATALOG = [
       "Humanity shelters behind enormous walls until a Titan breach changes the lives of Eren and his friends.",
   },
   {
-    slug: "iron-bloom",
+    slug: "fullmetal-alchemist-brotherhood",
     name: "Fullmetal Alchemist: Brotherhood",
     oldTitle: "Iron Bloom",
     kind: "Series",
@@ -106,7 +106,7 @@ export const CATALOG = [
       "Edward and Alphonse Elric seek a way to restore their bodies after a forbidden attempt at human transmutation.",
   },
   {
-    slug: "sakura-static",
+    slug: "kaguya-sama-love-is-war",
     name: "Kaguya-sama: Love Is War",
     oldTitle: "Sakura Static",
     kind: "Series",
@@ -123,7 +123,7 @@ export const CATALOG = [
       "Student council leaders Kaguya and Miyuki try to outwit each other into confessing their feelings first.",
   },
   {
-    slug: "cobalt-season",
+    slug: "frieren-beyond-journeys-end",
     name: "Frieren: Beyond Journey's End",
     oldTitle: "Cobalt Season",
     kind: "Series",
@@ -140,7 +140,7 @@ export const CATALOG = [
       "After the Demon King falls, the long-lived elf Frieren retraces her journey and learns what her companions meant to her.",
   },
   {
-    slug: "moonlit-ramen",
+    slug: "bocchi-the-rock",
     name: "Bocchi the Rock!",
     oldTitle: "Moonlit Ramen",
     kind: "Series",
@@ -157,7 +157,7 @@ export const CATALOG = [
       "Shy guitarist Hitori Gotou hopes that playing in a band will help her connect with other people.",
   },
   {
-    slug: "the-last-train-to-aomori",
+    slug: "rascal-does-not-dream-of-bunny-girl-senpai",
     name: "Rascal Does Not Dream of Bunny Girl Senpai",
     oldTitle: "The Last Train to Aomori",
     kind: "Series",
@@ -242,7 +242,7 @@ export const CATALOG = [
       "After a deadly dungeon encounter, a hunter gains access to a mysterious system only he can see.",
   },
   {
-    slug: "deep-frame",
+    slug: "chainsaw-man",
     name: "Chainsaw Man",
     oldTitle: "Deep Frame",
     kind: "Series",
@@ -323,6 +323,14 @@ export const VERIFIED_ANILIST_BY_MAL = new Map(CATALOG.map(t => [t.malId, t.anil
    now paper-cranes-at-dawn. */
 export const SLUG_ALIASES = {
   "paper-cranes": "paper-cranes-at-dawn",
+  "cobalt-season": "frieren-beyond-journeys-end",
+  "the-fox-who-counted-rain": "demon-slayer",
+  "ghost-line-9": "attack-on-titan",
+  "iron-bloom": "fullmetal-alchemist-brotherhood",
+  "sakura-static": "kaguya-sama-love-is-war",
+  "moonlit-ramen": "bocchi-the-rock",
+  "the-last-train-to-aomori": "rascal-does-not-dream-of-bunny-girl-senpai",
+  "deep-frame": "chainsaw-man",
 };
 
 export function resolveSlug(slug) {

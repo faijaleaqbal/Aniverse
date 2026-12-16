@@ -7955,6 +7955,7 @@
     if (badges) {
       badges.innerHTML = `
         ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
+        ${t.dubCount > 0 ? `<span class="badge badge-dub">DUB ${t.dubCount}</span>` : ""}
         ${isHindiConfirmedAvailable(t) ? `<span class="badge badge-multi-audio">Multi Audio</span>` : ""}
         ${t.is18plus ? `<span class="badge badge-18plus">18+</span>` : ""}
         <span class="badge badge-type">${escapeHtml(liveFormatLabel(t))}</span>
@@ -7965,7 +7966,7 @@
     }
     const trackLabel = document.getElementById("detail-track-label");
     
-    if (trackLabel) trackLabel.textContent = "SUB";
+    if (trackLabel) trackLabel.textContent = t.dubCount > 0 ? "SUB / DUB" : "SUB";
 
     const meta = document.getElementById("detail-meta");
     if (meta) {
@@ -8056,6 +8057,18 @@
       epList.classList.toggle("single-episode", airedCount === 1);
     }
 
+    renderDetailCastAndRelations(t);
+
+    fillRecommendations(t.recommendations);
+
+    if (loadingEl) loadingEl.hidden = true;
+    if (errorEl) errorEl.hidden = true;
+    if (contentEl) contentEl.hidden = false;
+    markContentReady();
+  }
+
+  function renderDetailCastAndRelations(t) {
+    if (!t) return;
     const castSection = document.getElementById("detail-cast-section");
     const castGrid = document.getElementById("detail-cast-grid");
     const cast = liveCharacters(t.characters);
@@ -8108,13 +8121,6 @@
         relatedSection.hidden = true;
       }
     }
-
-    fillRecommendations(t.recommendations);
-
-    if (loadingEl) loadingEl.hidden = true;
-    if (errorEl) errorEl.hidden = true;
-    if (contentEl) contentEl.hidden = false;
-    markContentReady();
   }
 
   function truncateSeoDescription(raw, max = 155) {
@@ -8279,17 +8285,33 @@
     const slug = t.slug || targetSlug;
     const episodes = Array.isArray(res.data.episodes) ? res.data.episodes : [];
     const userState = res.data.userState;
-    const epCount = t.episodes || episodes.length || 0;
+    const epCount = episodes.length || t.episodes || 0;
 
     const canonicalPath = `/anime/${encodeURIComponent(slug)}`;
+    if (pathSlug && slug && pathSlug !== slug && window.history && typeof window.history.replaceState === "function") {
+      window.history.replaceState(null, "", canonicalPath);
+    }
 
-    // Hero backdrop + cover (local art primary).
+    // Hero backdrop + cover (local art primary, remote/fallback on error).
     const backdrop = document.getElementById("detail-backdrop");
-    if (backdrop && backdrop.tagName !== "IMG") backdrop.style.backgroundImage = `url('${bannerOf(t)}')`;
+    if (backdrop && backdrop.tagName !== "IMG") {
+      const bannerUrl = bannerOf(t);
+      const fallbackBanner = bannerUrl === COVER_FALLBACK ? (t.bannerRemote || t.coverRemote || bannerUrl) : bannerUrl;
+      backdrop.style.backgroundImage = `url('${fallbackBanner}')`;
+    }
     const cover = document.getElementById("detail-cover");
     if (cover) {
+      cover.referrerPolicy = "no-referrer";
       cover.src = coverOf(t);
       cover.alt = displayTitleName(t);
+      cover.onerror = function () {
+        if (t.coverRemote && cover.getAttribute("src") !== t.coverRemote) {
+          cover.src = t.coverRemote;
+          return;
+        }
+        cover.onerror = null;
+        cover.src = LIVE_POSTER_FALLBACK;
+      };
     }
     bindDetailTitleAndShare(t, canonicalPath);
 
@@ -8533,12 +8555,50 @@
       epList.classList.toggle("single-episode", episodes.length === 1);
     }
 
-    // page also use.
+    // Enrich curated detail pages with live cast, relations, metadata, and recommendations
     const recWrap = document.getElementById("detail-recommendations");
+    const livePromise = t.anilistId
+      ? api(`/api/live/${encodeURIComponent(t.anilistId)}`, { timeoutMs: 6000 })
+      : Promise.resolve(null);
+    const catalogPromise = recWrap ? api("/api/titles?limit=100") : Promise.resolve(null);
+    const [liveRes, allRes] = await Promise.allSettled([livePromise, catalogPromise]);
+    const liveTitle =
+      liveRes.status === "fulfilled" && liveRes.value && liveRes.value.ok && liveRes.value.data && liveRes.value.data.title
+        ? liveRes.value.data.title
+        : null;
+
+    if (liveTitle) {
+      if (meta) {
+        const aired = liveAiredDisplay(liveTitle);
+        const season = liveSeasonLabel(liveTitle.season);
+        const next = liveTitle.nextAiringEpisode || null;
+        const studioText = t.studios || t.studio || (liveTitle.studios || []).join(", ") || "—";
+        meta.innerHTML = `
+          ${t.nativeTitle ? `<span><strong>Japanese:</strong> ${escapeHtml(t.nativeTitle)}</span>` : ""}
+          <span><strong>Year:</strong> ${t.year || liveTitle.year || (t.status === "NOT_YET_RELEASED" ? "TBA" : "—")}</span>
+          <span><strong>Aired:</strong> ${escapeHtml(aired)}</span>
+          ${season ? `<span><strong>Season:</strong> ${escapeHtml(season)}</span>` : ""}
+          <span><strong>Status:</strong> ${statusLabel(t.status || liveTitle.status)}</span>
+          <span><strong>Episodes:</strong> ${epCount}</span>
+          <span><strong>Format:</strong> ${escapeHtml(liveFormatLabel(liveTitle))}</span>
+          <span><strong>Studios:</strong> ${escapeHtml(studioText)}</span>
+          <span><strong>Duration:</strong> ${t.runtimeMin ? t.runtimeMin + "m" : (liveTitle.runtimeMin ? liveTitle.runtimeMin + "m" : "—")}</span>
+          <span><strong>User rating:</strong> <span id="detail-user-rating-value">No ratings yet</span></span>
+          ${next ? `<span><strong>Next episode:</strong> Ep ${next.episode} on ${escapeHtml(formatAiringDate(next.airingAt))}</span>` : ""}
+        `;
+        refreshDetailUserRating(slug);
+      }
+      renderDetailCastAndRelations(liveTitle);
+    }
+
     if (recWrap) {
-      const allRes = await api("/api/titles?limit=100");
-      if (allRes.ok && allRes.data && Array.isArray(allRes.data.titles)) {
-        fillRecommendations(sameGenreRecommendations(allRes.data.titles, slug, t.genres));
+      const liveRecs = liveTitle && Array.isArray(liveTitle.recommendations)
+        ? liveTitle.recommendations.filter((r) => r && !r.isAdult)
+        : [];
+      if (liveRecs.length) {
+        fillRecommendations(liveRecs);
+      } else if (allRes.status === "fulfilled" && allRes.value && allRes.value.ok && allRes.value.data && Array.isArray(allRes.value.data.titles)) {
+        fillRecommendations(sameGenreRecommendations(allRes.value.data.titles, slug, t.genres));
       } else {
         fillRecommendations([]);
       }
