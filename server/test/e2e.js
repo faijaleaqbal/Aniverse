@@ -4656,20 +4656,6 @@ async function runTests() {
       // Sanity check: no stray undeclared wlBtn reference remains in zoro-aizen.js
       assert.ok(!/\bwlBtn\b/.test(zoroJsSrc), "zoro-aizen.js must not reference removed wlBtn variable");
 
-      const hindiStub = http.createServer((req, res) => {
-        if (req.url === "/video/sakamoto-ep-1.caa.mp4") {
-          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
-        } else if (req.url === "/embed/207332/1-1") {
-          res.end('<script>window.CFG={"title":"Sakamoto Days (Hindi Dubbed)","dataId":"sakamoto-ep-1","format":"MP4"};</script>');
-        } else {
-          res.writeHead(404).end();
-        }
-      });
-      await new Promise((resolve) => hindiStub.listen(0, "127.0.0.1", resolve));
-      const hindiOrigin = `http://127.0.0.1:${hindiStub.address().port}`;
-      _setHindiOriginsForTests({ blakite: hindiOrigin, media: hindiOrigin });
-      clearHindiCaches();
-
       function createStorage() {
         const store = new Map();
         return {
@@ -4954,6 +4940,9 @@ async function runTests() {
             }
             if (url.startsWith("/api/hindi/vidstream3")) {
               vidstream3ProbeCalls++;
+              return jsonResponse({ ok: true, available: true, checked: true, stream: {
+                url: "https://hugh.cdn.rumble.cloud/video/sakamoto.mp4", type: "mp4",
+              } });
             }
             return realFetch(`${baseUrl}${url}`, init);
           }
@@ -5123,9 +5112,6 @@ async function runTests() {
           outageRun.cleanup();
         }
       } finally {
-        _setHindiOriginsForTests();
-        clearHindiCaches();
-        hindiStub.close();
       }
     });
 
@@ -6590,6 +6576,14 @@ async function runTests() {
               dataset: {},
               children: [],
               parentElement: null,
+              before: (sibling) => {
+                const parent = el.parentElement;
+                if (!parent) return;
+                const at = parent.children.indexOf(el);
+                if (at < 0) return;
+                parent.children.splice(at, 0, sibling);
+                sibling.parentElement = parent;
+              },
               classList: {
                 add: (...c) => c.forEach((x) => cls.add(x)),
                 remove: (...c) => c.forEach((x) => cls.delete(x)),
