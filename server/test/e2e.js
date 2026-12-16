@@ -1368,8 +1368,10 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 28. Non-year views keep AniList's capped pageInfo verbatim — the fix
-    //     must not count (or change anything) outside year views.
+    // 28. Non-year views keep AniList's capped pageInfo verbatim when the
+    //     filtered set is under the cap — counting must not run (or change
+    //     anything) for small non-year views. Capped filtered views are
+    //     covered by test 29 below.
     await test("non-year browse keeps the capped pageInfo (no counting)", async () => {
       mockAniList({ mediaList: [fakeMedia()] });
       const res = await fetch(`${baseUrl}/api/browse?sort=trending&genre=action`);
@@ -1380,6 +1382,42 @@ async function runTests() {
         anilistRequests.every((r) => r.variables.perPage === 12),
         "no count query may run for a non-year view"
       );
+      resetAniListMock();
+    });
+
+    // 29. A filtered set larger than AniList's 5,000-entry offset cap: the
+    //     server counts it per disjoint format (5474) and serves pages 417+
+    //     from the same format partitions instead of 502-ing.
+    await test("filtered browse past the offset cap serves the real tail", async () => {
+      const formats = ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA"];
+      const all = Array.from({ length: 5474 }, (_, i) =>
+        fakeMedia({
+          id: 600000 + i,
+          idMal: 600000 + i,
+          format: formats[i % formats.length],
+          title: { romaji: `Show ${String(i).padStart(4, "0")}`, english: `Show ${i}`, native: null },
+          popularity: 100000 - i,
+        })
+      );
+      mockAniList({ allMedia: all });
+
+      const first = await (await fetch(`${baseUrl}/api/browse?genre=action&page=1`)).json();
+      assert.equal(first.pageInfo.total, 5474, "filtered count must be the summed format count");
+      assert.equal(first.pageInfo.exact, true);
+      assert.equal(first.pageInfo.lastPage, 457);
+      assert.equal(first.pageInfo.accessibleLastPage, undefined);
+      assert.equal(first.pageInfo.hasNextPage, true);
+      assert.equal(first.results.length, 12);
+
+      const tail = await (await fetch(`${baseUrl}/api/browse?genre=action&page=417`)).json();
+      assert.equal(tail.pageInfo.currentPage, 417);
+      assert.equal(tail.results.length, 12, "page 417 must serve 12 real titles, not 502");
+      assert.equal(new Set(tail.results.map((r) => r.anilistId)).size, 12);
+      assert.ok(tail.results.every((r) => r.name && r.cover !== undefined));
+
+      const last = await (await fetch(`${baseUrl}/api/browse?genre=action&page=457`)).json();
+      assert.equal(last.pageInfo.currentPage, 457);
+      assert.equal(last.results.length, 2, "the final page is a short page");
       resetAniListMock();
     });
 
@@ -2550,6 +2588,50 @@ async function runTests() {
       assert.equal(typeof saved[0].dubCount, "number");
     });
 
+    // 54b. Continue Watching is one card per title identity, not per slug:
+    //      the same show reachable through a second catalog row must not
+    //      produce a duplicate Frieren Ep 1-style card alongside the real one.
+    await test("Continue Watching collapses duplicate title identities", async () => {
+      const stamp = Date.now();
+      const reg = await postJson("/api/auth/register", {
+        email: `continue-dedupe-${stamp}@example.com`,
+        password: "test-password123",
+        name: "Dedupe Reader",
+      }, "198.51.100.211");
+      assert.equal(reg.status, 201);
+      const Cookie = reg.headers.get("set-cookie").split(";")[0];
+      const post = (path, body) => fetch(baseUrl + path, {
+        method: "POST", headers: { Cookie, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const get = async (path) => (await fetch(baseUrl + path, { headers: { Cookie } })).json();
+
+      /* A second catalog row for the same AniList/MAL identity (the way a
+         duplicate import or alias shows up). */
+      const aliasSlug = `ronin-dupe-ward-${stamp}`;
+      db.prepare(`
+        INSERT INTO titles (slug, name, kind, year, episodes, runtime_min, mal_id, anilist_id, created_at)
+        VALUES (?, ?, 'Series', 2025, 12, 24, 21, 21, ?)
+      `).run(aliasSlug, "Ronin Duplicate Ward", new Date().toISOString());
+
+      const progress = (slug, episode, positionSec) =>
+        post("/api/progress", { slug, episode, positionSec, durationSec: 1440 });
+
+      assert.equal((await progress("ronin-of-the-neon-ward", 2, 600)).status, 200);
+      assert.equal((await progress(aliasSlug, 1, 300)).status, 200);
+      /* The canonical title's newest episode must be the single card. */
+      assert.equal((await progress("ronin-of-the-neon-ward", 3, 900)).status, 200);
+
+      const data = await get("/api/progress/continue");
+      assert.equal(data.items.length, 1, "duplicate identity must not produce a second card");
+      assert.equal(data.items[0].episodeNum, 3);
+      assert.equal(data.items[0].slug, "ronin-of-the-neon-ward");
+      assert.equal((await get("/api/auth/me")).stats.continueCount, 1);
+
+      db.prepare("DELETE FROM watch_progress WHERE title_slug = ?").run(aliasSlug);
+      db.prepare("DELETE FROM titles WHERE slug = ?").run(aliasSlug);
+    });
+
     await test("Phase 3b: guest comment rate limit (1 / 30s / IP)", async () => {
       const ip = "203.0.113.40";
       const first = await postJson("/api/comments/kagerou-protocol/7", { name: "Rate", content: "first" }, ip);
@@ -3174,7 +3256,7 @@ async function runTests() {
       /* Source-level: switchServer and rebuildIframe must apply the sandbox
          per player (not a single unconditional setAttribute). */
       const js = readFileSync(ZORO_JS_PATH, "utf8");
-      const switchSrc = js.match(/function switchServer\(server\)\s*\{[\s\S]*?\n    \}/);
+      const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(switchSrc, "zoro-aizen.js must define switchServer(server)");
       assert.ok(/applyIframeSandbox\(server\)/.test(switchSrc[0]), "switchServer must call applyIframeSandbox(server)");
       assert.ok(
@@ -3185,6 +3267,63 @@ async function runTests() {
       assert.ok(rebuildSrc, "zoro-aizen.js must define rebuildIframe()");
       assert.ok(/PLAYER_IFRAME_SANDBOX_BY_SERVER/.test(rebuildSrc[0]), "rebuildIframe must look up the sandbox per activeServer");
       assert.ok(/activeServer/.test(rebuildSrc[0]), "rebuildIframe must read the current activeServer");
+    });
+
+    // 74b. Fresh guests with cleared storage default to English titles.
+    await test("fresh guest with cleared storage defaults to English titles", () => {
+      const js = readFileSync(ZORO_JS_PATH, "utf8");
+      const boot = readFileSync(new URL("../../ani-verse/js/boot.js", import.meta.url), "utf8");
+
+      /* getTitleLang: no stored value and no data attribute -> en; explicit
+         jp storage or a server-rendered jp attribute -> jp. */
+      const fn = js.match(/function getTitleLang\(\) \{[\s\S]*?\n  \}/);
+      assert.ok(fn, "zoro-aizen.js must define getTitleLang");
+      const makeLang = ({ stored, attr, signedIn }) => new Function(
+        "currentUser", "document", "localStorage",
+        `const LS_TITLE_LANG_KEY = "aniflick-title-lang";
+        ${fn[0]}
+         return getTitleLang();`
+      )(
+        signedIn ? { id: 1 } : null,
+        { documentElement: { getAttribute: () => attr } },
+        { getItem: (key) => (key === "aniflick-title-lang" ? stored : null) }
+      );
+      assert.equal(makeLang({ stored: null, attr: null }), "en", "cleared storage must default to EN");
+      assert.equal(makeLang({ stored: "", attr: null }), "en", "empty storage must default to EN");
+      assert.equal(makeLang({ stored: "jp", attr: null }), "jp");
+      assert.equal(makeLang({ stored: null, attr: "jp" }), "jp", "a server-rendered jp attribute must be honored when storage is empty");
+      assert.equal(makeLang({ stored: "en", attr: "jp" }), "en", "a stored guest preference wins over a stale attribute");
+
+      /* boot.js (the first-paint script) must stamp EN when storage is empty
+         or unreadable — never JA by default. */
+      assert.ok(/localStorage\.getItem\("aniflick-title-lang"\)/.test(boot), "boot.js reads the stored lang");
+      assert.ok(/lang === "jp" \? "jp" : "en"/.test(boot), "boot.js falls back to EN");
+      assert.ok(
+        /catch \(e\) \{[^}]*setAttribute\("data-title-lang", "en"\)/s.test(boot),
+        "boot.js must default to EN when storage throws"
+      );
+    });
+
+    // 74c. The Hindi player is a global preference: choosing Vidstream-3 or
+    //      Nxsha persists, carries to later titles, and falls over to the
+    //      other name (or shows a fallback notice) when it can't be honored.
+    await test("Hindi preference is global and carries across Vidstream-3/Nxsha", () => {
+      const js = readFileSync(ZORO_JS_PATH, "utf8");
+      assert.ok(js.includes("const LS_HINDI_PREF_KEY = \"av_hindi_pref\""), "a persistent Hindi preference key exists");
+      assert.ok(js.includes("function applyHindiPreferenceOnStart"), "the preference is applied when a watch page starts");
+      assert.ok(js.includes("Hindi preference carried over"), "carry-over notice exists");
+      assert.ok(js.includes("Hindi isn't available for this title"), "fallback notice exists when Hindi can't be honored");
+      assert.ok(
+        js.includes("Vidstream-3 (Hindi) is not available for this episode — switched to Nxsha (Hindi)."),
+        "Vidstream-3 -> Nxsha fallback notice exists"
+      );
+
+      const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
+      assert.ok(switchSrc, "zoro-aizen.js must define switchServer(server)");
+      assert.ok(switchSrc[0].includes("writeHindiPreference(true)"), "choosing a Hindi server persists the preference");
+      assert.ok(switchSrc[0].includes("writeHindiPreference(false)"), "an explicit non-Hindi choice clears the preference");
+      /* Automatic fallbacks must not clear the user's Hindi preference. */
+      assert.ok(switchSrc[0].includes("explicit &&"), "only explicit non-Hindi choices clear the preference");
     });
 
     // 75. Zoko no-playback deadline (live-browser defect #1, 23 Nov): the 30s
@@ -4344,7 +4483,7 @@ async function runTests() {
 
     await test("TVplus first-switch: switchServer rebuilds iframe cleanly, caches episode data, and settles on load", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
-      const switchSrc = js.match(/function switchServer\(server\)\s*\{[\s\S]*?\n    \}/);
+      const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(switchSrc, "zoro-aizen.js must define switchServer(server)");
       assert.ok(switchSrc[0].includes("rebuildIframe()"), "switchServer must rebuild the iframe so sandbox changes take effect on a clean frame");
       assert.ok(
@@ -4716,7 +4855,7 @@ async function runTests() {
 
     await test("No auto-scroll on server switch: switchServer skips scrollIntoView and bindIframeListeners does not scroll", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
-      const switchSrc = js.match(/function switchServer\(server\)\s*\{[\s\S]*?\n    \}/);
+      const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(switchSrc, "switchServer must exist");
       assert.ok(switchSrc[0].includes("skipScroll: true"), "switchServer must pass { skipScroll: true } to loadEpisode");
       assert.ok(!/scrollIntoView|scrollTo\(/.test(switchSrc[0]), "switchServer must never call scrollIntoView or scrollTo");
@@ -7206,6 +7345,57 @@ async function runTests() {
       assert.equal(data.pageInfo.total, 185, "filtered genre count resolves real total");
       assert.equal(data.pageInfo.lastPage, 16, "185 / 12 = 16 pages");
       resetAniListMock();
+    });
+
+    await test("Continue Watching dedupes multiple slugs sharing the same AniList/MAL identity", async () => {
+      const email = `dedupe-${Date.now()}@example.com`;
+      const reg = await postJson("/api/auth/register", {
+        email,
+        password: "password123",
+        name: "Dedupe Tester",
+      }, "198.51.100.145");
+      assert.equal(reg.status, 201);
+      const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
+
+      const slugA = "dedupe-frieren-a";
+      const slugB = "dedupe-frieren-b";
+      const now = new Date().toISOString();
+      try {
+        db.prepare(`
+          INSERT INTO titles (slug, name, kind, tone, status, year, episodes, anilist_id, mal_id, created_at)
+          VALUES (?, 'Frieren A', 'TV', 'amber', 'Finished', 2023, 28, 154587, 52991, ?),
+                 (?, 'Frieren B', 'TV', 'amber', 'Finished', 2023, 28, 154587, 52991, ?)
+        `).run(slugA, now, slugB, now);
+
+        const postA = await fetch(`${baseUrl}/api/progress`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ slug: slugA, episode: 1, positionSec: 120, durationSec: 1440 }),
+        });
+        assert.equal(postA.status, 200);
+
+        const postB = await fetch(`${baseUrl}/api/progress`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ slug: slugB, episode: 1, positionSec: 240, durationSec: 1440 }),
+        });
+        assert.equal(postB.status, 200);
+
+        const contRes = await fetch(`${baseUrl}/api/progress/continue`, { headers: { Cookie: cookie } });
+        assert.equal(contRes.status, 200);
+        const contData = await contRes.json();
+        const matches = contData.items.filter((i) => i.slug === slugA || i.slug === slugB);
+        assert.equal(matches.length, 1, "only one Continue Watching card should remain for the same AniList/MAL title");
+        assert.equal(matches[0].slug, slugB, "newest progress row wins");
+
+        const meData = await (await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } })).json();
+        assert.equal(meData.stats.continueCount, 1, "continueCount must match deduplicated items");
+      } finally {
+        db.prepare("DELETE FROM watch_progress WHERE title_slug IN (?, ?)").run(slugA, slugB);
+        db.prepare("DELETE FROM history WHERE title_slug IN (?, ?)").run(slugA, slugB);
+        db.prepare("DELETE FROM titles WHERE slug IN (?, ?)").run(slugA, slugB);
+        db.prepare("DELETE FROM users WHERE email = ?").run(email);
+      }
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

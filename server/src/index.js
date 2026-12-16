@@ -66,6 +66,7 @@ import {
   SEARCH_PAGE_SIZE,
   getAniListRetryAfterMs,
   browseAniList,
+  browseAniListSmart,
   withRealYearTotal,
   getLiveTitle,
   getAniListTitlesByIds,
@@ -690,12 +691,20 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
 });
 
 // Rank before filtering so a finished newer episode never revives older progress.
+/* Partition by the title's stable identity (AniList/MAL id), not by slug:
+   the same show can be reachable through more than one catalog row/slug, and
+   those used to produce duplicate Continue Watching cards for the same
+   episode. The newest row for the identity wins; ties break on the episode
+   number so a sync burst can't duplicate a card. */
 const resumableProgressCte = `
   WITH ranked AS (
     SELECT p.*, ROW_NUMBER() OVER (
-      PARTITION BY title_slug ORDER BY updated_at DESC, episode_num DESC
+      PARTITION BY COALESCE(NULLIF(t.anilist_id, 0), NULLIF(t.mal_id, 0), p.title_slug)
+      ORDER BY p.updated_at DESC, p.episode_num DESC
     ) AS resume_rank
-    FROM watch_progress p WHERE user_id = ?
+    FROM watch_progress p
+    JOIN titles t ON t.slug = p.title_slug
+    WHERE p.user_id = ?
   ), resumable AS (
     SELECT * FROM ranked
     WHERE resume_rank = 1
@@ -1325,9 +1334,9 @@ app.get("/api/browse", async (req, res, next) => {
       perPage: req.query.perPage,
       page: req.query.page,
     };
-    const live = await browseAniList(browseArgs);
+    const live = await browseAniListSmart(browseArgs);
     // Count capped filter results independently from the sorted grid.
-    const pageInfo = await withRealYearTotal(live.pageInfo, browseArgs);
+    const pageInfo = live.pageInfo;
     res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
     res.json({
       ok: true,
