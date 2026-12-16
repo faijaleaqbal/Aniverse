@@ -2344,16 +2344,16 @@ async function runTests() {
       const { coverOf, bannerOf } = evalZoroBlock("POSTER_LOGIC", ["coverOf", "bannerOf"]);
       const a = coverOf({ slug: "ronin-of-the-neon-ward" });
       const b = coverOf({ slug: "second-wind" });
-      assert.equal(a, "img/covers/ronin-of-the-neon-ward.jpg", "the catalog title's own cover");
-      assert.equal(b, "img/covers/second-wind.jpg");
+      assert.equal(a, "/img/covers/ronin-of-the-neon-ward.jpg", "the catalog title's own cover");
+      assert.equal(b, "/img/covers/second-wind.jpg");
       assert.notEqual(a, b, "distinct titles get distinct posters");
       assert.equal(
         coverOf({ slug: "x", cover: "https://cdn.test/known.jpg" }),
         "https://cdn.test/known.jpg",
         "a cover the API DID supply always wins"
       );
-      assert.equal(bannerOf({ slug: "ronin-of-the-neon-ward" }), "img/banners/ronin-of-the-neon-ward.jpg");
-      assert.equal(coverOf(null), "img/banner.jpg", "a title with no slug still degrades to the placeholder");
+      assert.equal(bannerOf({ slug: "ronin-of-the-neon-ward" }), "/img/banners/ronin-of-the-neon-ward.jpg");
+      assert.equal(coverOf(null), "/img/banner.jpg", "a title with no slug still degrades to the placeholder");
     });
 
     // 52. (6b) A catalog twin surfaces for its OWN title query: searching
