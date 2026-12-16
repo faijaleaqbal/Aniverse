@@ -3049,7 +3049,7 @@ async function runTests() {
       );
       /* The ?player hook and session handling stay (routes live for tests). */
       assert.ok(src.includes('server !== ANIMEGG_SERVER_ID'), "switchServer accepts animegg");
-      assert.ok(src.includes("storedServer === ANIMEGG_SERVER_ID"), "the session choice persists");
+      assert.ok(src.includes("isValidServerName") && src.includes("ANIMEGG_SERVER_ID") && src.includes("readTitleServer(progressKey)"), "the per-title session choice persists");
       assert.ok(src.includes('playerHook === ANIMEGG_SERVER_ID'), "the ?player=animegg hook exists");
       /* Sub-only: the track pills are disabled on animegg and the label is SUB. */
       assert.ok(src.includes("animegg is sub only"), "the Dub/Hard-sub pills carry an honest sub-only tooltip");
