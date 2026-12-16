@@ -2640,90 +2640,67 @@
       lead.hidden = true;
       lead.replaceChildren();
     }
-    if (!currentUser) {
-      hideResumeLead();
-      if (lead) {
-        try {
-          const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
-          const latest = Object.entries(entries).filter(([key, record]) =>
-            /^[-a-z0-9]+:[1-9]\d*$/i.test(key) && record && viewerCanResume(record.t, record.d))
-            .sort(([, a], [, b]) => (Number(b.at) || 0) - (Number(a.at) || 0))[0];
-          if (latest) {
-            const [key, ep] = latest[0].split(":");
-            const live = key.match(/^live-([1-9]\d*)$/);
-            const link = document.createElement("a");
-            link.className = "btn-zoro-primary";
-            link.href = live ? `watch?live=${live[1]}&ep=${ep}` : watchHref(key, ep);
-            link.textContent = `Resume Episode ${ep}`;
-            lead.append(link);
-            lead.hidden = false;
-          }
-        } catch { /* Local progress can be unavailable in private browsing. */ }
-      }
-      section.hidden = true;
-      section.style.display = "none";
-      row.innerHTML = "";
-      return;
+    function formatSec(s) {
+      const sec = Math.floor(Math.max(0, s || 0));
+      const m = Math.floor(sec / 60);
+      const rem = sec % 60;
+      return `${m}:${rem < 10 ? "0" : ""}${rem}`;
     }
-
-    try {
-      const res = await api("/api/progress/continue");
-      if (ticket !== continueRailRequest) return;
-      if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
-        hideResumeLead();
-        section.hidden = true;
-        section.style.display = "none";
-        row.innerHTML = "";
-        return;
+    function escapeText(str) {
+      if (!str) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+    function buildItemResumeHref(item) {
+      const ep = Number(item.episodeNum) || 1;
+      const t = Math.floor(Number(item.positionSec) || 0);
+      const tParam = t >= 5 ? `&t=${t}` : "";
+      if (item.liveId) {
+        return `watch?live=${encodeURIComponent(item.liveId)}&ep=${encodeURIComponent(ep)}${tParam}`;
       }
-
-      const items = res.data.items;
-      const latest = items.find((item) => item.slug && viewerCanResume(item.positionSec, item.durationSec));
+      return `watch?slug=${encodeURIComponent(item.slug)}&ep=${encodeURIComponent(ep)}${tParam}`;
+    }
+    function renderContinueItems(items) {
+      const latest = items.find((item) => (item.slug || item.liveId) && viewerCanResume(item.positionSec, item.durationSec));
       if (lead) {
         if (!latest) hideResumeLead();
         else {
           const episode = Number(latest.episodeNum) || 1;
+          const titleLabel = latest.titleName || latest.slug || `Live #${latest.liveId}`;
+          const posSec = Math.floor(Number(latest.positionSec) || 0);
+          const durSec = Math.floor(Number(latest.durationSec) || 0);
+          const timeStr = durSec > 0 ? `${formatSec(posSec)} / ${formatSec(durSec)}` : formatSec(posSec);
           const link = document.createElement("a");
           link.className = "btn-zoro-primary";
-          link.href = watchHref(latest.slug, episode);
-          link.textContent = `Resume Episode ${episode}`;
-          const anime = document.createElement("span");
-          anime.textContent = latest.titleName || latest.slug;
-          lead.replaceChildren(link, anime);
+          link.href = buildItemResumeHref(latest);
+          link.textContent = `Resume ${titleLabel} - Ep ${episode} - ${timeStr}`;
+          lead.replaceChildren(link);
           lead.hidden = false;
         }
-      }
-
-      function formatSec(s) {
-        const sec = Math.floor(Math.max(0, s || 0));
-        const m = Math.floor(sec / 60);
-        const rem = sec % 60;
-        return `${m}:${rem < 10 ? "0" : ""}${rem}`;
-      }
-
-      function escapeText(str) {
-        if (!str) return "";
-        return String(str)
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;");
       }
 
       row.innerHTML = items
         .map((item) => {
           const poster = item.cover || COVER_FALLBACK;
-          const safeName = escapeText(item.titleName || item.slug);
+          const safeName = escapeText(item.titleName || item.slug || `Anime #${item.liveId || ""}`);
           const epNum = item.episodeNum || 1;
-          const detailLink = detailHref(item.slug);
-          
-          const resumeHref = `watch?slug=${encodeURIComponent(item.slug)}&ep=${encodeURIComponent(epNum)}`;
-          const pct = Math.min(100, Math.max(0, typeof item.percent === "number" ? item.percent : 0));
-          const timeLabel = item.durationSec ? `${formatSec(item.positionSec)} / ${formatSec(item.durationSec)}` : `${pct}%`;
+          const detailLink = item.liveId
+            ? `detail?live=${encodeURIComponent(item.liveId)}`
+            : detailHref(item.slug);
+          const resumeHref = buildItemResumeHref(item);
+          const posSec = Math.floor(Number(item.positionSec) || 0);
+          const durSec = Math.floor(Number(item.durationSec) || 0);
+          const pct = Math.min(100, Math.max(0, typeof item.percent === "number"
+            ? item.percent
+            : (durSec > 0 ? Math.round((posSec / durSec) * 100) : 0)));
+          const timeLabel = durSec > 0 ? `${formatSec(posSec)} / ${formatSec(durSec)}` : `${formatSec(posSec)} (${pct}%)`;
 
           return `
-            <div class="zoro-card" data-slug="${escapeText(item.slug)}">
+            <div class="zoro-card" data-slug="${escapeText(item.slug || `live-${item.liveId}`)}">
               <a class="zoro-card-poster" href="${detailLink}">
                 <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" fetchpriority="low">
                 <div class="zoro-play-overlay">
@@ -2739,7 +2716,7 @@
               <div class="zoro-card-info">
                 <a class="zoro-card-title" href="${detailLink}" title="${safeName}">${safeName}</a>
                 <div class="zoro-card-submeta continue-card-submeta">
-                  <span>Episode ${epNum}</span> • <span>${pct}%</span>
+                  <span>Ep ${epNum}</span> • <span>${timeLabel}</span>
                 </div>
                 <div class="progress-track-zoro continue-progress-track" title="${timeLabel} (${pct}%)">
                   <div class="progress-fill-zoro" data-progress="${pct}"></div>
@@ -2759,6 +2736,82 @@
 
       section.hidden = false;
       section.style.display = "";
+    }
+
+    if (!currentUser) {
+      let localItems = [];
+      try {
+        const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+        const byKey = new Map();
+        for (const [entryKey, record] of Object.entries(entries)) {
+          if (!/^[-a-z0-9]+:[1-9]\d*$/i.test(entryKey) || !record || !viewerCanResume(record.t, record.d)) continue;
+          const idx = entryKey.lastIndexOf(":");
+          const key = entryKey.slice(0, idx);
+          const epNum = Number(entryKey.slice(idx + 1));
+          const prev = byKey.get(key);
+          if (!prev || (Number(record.at) || 0) > prev.updatedAt) {
+            const live = key.match(/^live-([1-9]\d*)$/);
+            const dur = Number(record.d) > 0 ? Number(record.d) : 1440;
+            const pos = Number(record.t) || 0;
+            byKey.set(key, {
+              slug: live ? null : key,
+              liveId: live ? live[1] : null,
+              titleName: record.title || null,
+              episodeNum: epNum,
+              positionSec: pos,
+              durationSec: dur,
+              percent: Math.min(100, Math.round((pos / dur) * 100)),
+              updatedAt: Number(record.at) || 0,
+              cover: record.cover || null,
+            });
+          }
+        }
+        localItems = Array.from(byKey.values()).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
+      } catch { /* Local progress can be unavailable in private browsing. */ }
+
+      if (localItems.length === 0) {
+        hideResumeLead();
+        section.hidden = true;
+        section.style.display = "none";
+        row.innerHTML = "";
+        return;
+      }
+
+      // Hydrate missing metadata (e.g. legacy localStorage entries without title/cover)
+      const missing = localItems.filter((it) => !it.titleName || !it.cover);
+      if (missing.length > 0) {
+        await Promise.all(missing.map(async (it) => {
+          try {
+            const url = it.liveId
+              ? `/api/live/${encodeURIComponent(it.liveId)}`
+              : `/api/titles/${encodeURIComponent(it.slug)}`;
+            const res = await api(url);
+            if (res.ok && res.data && res.data.title) {
+              const t = res.data.title;
+              it.titleName = it.titleName || displayTitleName(t);
+              it.cover = it.cover || t.cover || t.coverLocal || t.banner || t.bannerLocal || null;
+            }
+          } catch {}
+        }));
+        if (ticket !== continueRailRequest) return;
+      }
+
+      renderContinueItems(localItems);
+      return;
+    }
+
+    try {
+      const res = await api("/api/progress/continue");
+      if (ticket !== continueRailRequest) return;
+      if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
+        hideResumeLead();
+        section.hidden = true;
+        section.style.display = "none";
+        row.innerHTML = "";
+        return;
+      }
+
+      renderContinueItems(res.data.items);
     } catch (err) {
       if (ticket !== continueRailRequest) return;
       console.error("Failed to load continue watching rail:", err);
@@ -4770,6 +4823,11 @@
     let loadStartedAt = 0;
     let skippedThisLoad = false;
     let seekCommandThisLoad = false;
+    let pendingSeekTarget = 0;
+    let pendingSeekAttempts = 0;
+    let pendingSeekSetAt = 0;
+    let initialUrlResumeTime = parseInt(params.get("t"), 10);
+    if (!Number.isFinite(initialUrlResumeTime) || initialUrlResumeTime < 5) initialUrlResumeTime = 0;
 
     // LocalStorage keys
     const LS_SETTINGS_KEY = "av_zoko_settings";
@@ -4823,21 +4881,45 @@
     preferredTrack = readPreferredTrack();
 
     const SS_SERVER_KEY = "av_player_server";
+    const SS_SERVER_MAP_KEY = "av_player_server_by_title";
     const BACKUP_ORIGIN = "https://embed.animetvplus.site";
     const MEGAPLAY_ORIGIN = "https://megaplay.buzz";
     
     const ANIMEGG_SERVER_ID = "animegg";
-    let activeServer = "zoko";
-    try {
-      const storedServer = sessionStorage.getItem(SS_SERVER_KEY);
-      if (storedServer === "backup" || storedServer === ANIMEGG_SERVER_ID || isHindiServer(storedServer)) {
-        activeServer = storedServer;
+    function isValidServerName(s) {
+      return s === "zoko" || s === "backup" || s === ANIMEGG_SERVER_ID || isHindiServer(s);
+    }
+    function readTitleServer(key) {
+      if (!key) return null;
+      try {
+        const map = JSON.parse(sessionStorage.getItem(SS_SERVER_MAP_KEY) || "{}");
+        const s = map[key];
+        return isValidServerName(s) ? s : null;
+      } catch {
+        return null;
       }
-    } catch {}
+    }
+    function writeTitleServer(key, server) {
+      if (!key) return;
+      try {
+        sessionStorage.removeItem(SS_SERVER_KEY);
+        const map = JSON.parse(sessionStorage.getItem(SS_SERVER_MAP_KEY) || "{}");
+        if (!server || server === "zoko") delete map[key];
+        else map[key] = server;
+        sessionStorage.setItem(SS_SERVER_MAP_KEY, JSON.stringify(map));
+      } catch {}
+    }
+
+    let activeServer = "zoko";
+    try { sessionStorage.removeItem(SS_SERVER_KEY); } catch {}
+    const storedTitleServer = readTitleServer(progressKey);
+    if (storedTitleServer && storedTitleServer !== "zoko") {
+      activeServer = storedTitleServer;
+    }
     const playerHook = params.get("player");
     if (playerHook === "backup" || playerHook === ANIMEGG_SERVER_ID || isHindiServer(playerHook)) {
       activeServer = playerHook;
-      try { sessionStorage.setItem(SS_SERVER_KEY, playerHook); } catch {}
+      writeTitleServer(progressKey, playerHook);
     }
     
     applyIframeSandbox(activeServer);
@@ -5082,11 +5164,23 @@
         switchBusy = false;
         if (spinner) spinner.hidden = true;
         if (coverOverlay) coverOverlay.style.display = "none";
-        if (server === "backup") showBackupNote("TVplus player isn't responding.");
-        else if (server === "megaplay") showMegaPlayFailureOffer("MegaPlay isn't responding.");
-        else if (server === ANIMEGG_SERVER_ID) showAnimeggFailureOffer("The animegg player isn't responding.");
-        else if (isHindiServer(server)) showHindiFailureOffer(server === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
-        else fallbackToBackup("Main player isn't responding — switched to TVplus player.");
+        if (server === "backup") {
+          if (!fallbackFromUnavailableServer("TVplus player isn't responding — playing on Zoko instead.")) {
+            showBackupNote("TVplus player isn't responding.");
+          }
+        } else if (server === "megaplay") {
+          if (!fallbackFromUnavailableServer("MegaPlay isn't responding — playing on Zoko instead.")) {
+            showMegaPlayFailureOffer("MegaPlay isn't responding.");
+          }
+        } else if (server === ANIMEGG_SERVER_ID) {
+          if (!fallbackFromUnavailableServer("The animegg player isn't responding — playing Sub instead.")) {
+            showAnimeggFailureOffer("The animegg player isn't responding.");
+          }
+        } else if (isHindiServer(server)) {
+          if (!fallbackFromUnavailableServer("Hindi is not available for this title, playing Sub instead.")) {
+            showHindiFailureOffer(server === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
+          }
+        } else fallbackToBackup("Main player isn't responding — switched to TVplus player.");
       }, SWITCH_SETTLE_TIMEOUT_MS);
     }
 
@@ -5133,6 +5227,49 @@
       if (overlay) overlay.hidden = true;
       switchServer("backup");
       showBackupNote(noticeMessage || "Main player isn't responding — switched to TVplus player.");
+      return true;
+    }
+
+    function showFallbackNotice(message) {
+      if (!fallbackNote) return;
+      fallbackOfferVisible = false;
+      fallbackNote.innerHTML = `
+        <span class="zoko-fallback-text">${escapeHtml(message)}</span>
+        <button class="fallback-dismiss" id="fallback-dismiss-btn" type="button" aria-label="Dismiss notice">✕</button>`;
+      fallbackNote.hidden = false;
+      const dismissBtn = fallbackNote.querySelector("#fallback-dismiss-btn");
+      if (dismissBtn) dismissBtn.addEventListener("click", hideFallbackNote);
+    }
+
+    function pickWorkingFallbackServer(excludeServer) {
+      if (excludeServer !== "zoko" && titleData && (getCustomMalId(progressKey) || titleData.malId)) {
+        return "zoko";
+      }
+      if (excludeServer !== "backup" && getBackupEmbedUrl(currentEp, Math.floor(currentPosition || 0), false)) {
+        return "backup";
+      }
+      return null;
+    }
+
+    function fallbackFromUnavailableServer(noticeMessage) {
+      const fromServer = activeServer;
+      if (fromServer === VIDSTREAM3_SERVER_ID && titleData && titleData.hindiNitro === true) {
+        switchServer(NXSHA_SERVER_ID);
+        const msg = "Vidstream-3 (Hindi) is not available for this episode — switched to Nxsha (Hindi).";
+        showFallbackNotice(msg);
+        showToast(msg, "!", 4500);
+        return true;
+      }
+      const nextServer = pickWorkingFallbackServer(fromServer);
+      if (!nextServer) return false;
+      if (overlay) overlay.hidden = true;
+      switchServer(nextServer);
+      const msg = noticeMessage || (isHindiServer(fromServer)
+        ? "Hindi is not available for this title, playing Sub instead."
+        : "Selected player is not available — switched to a working player.");
+      if (nextServer === "backup") showBackupNote(msg);
+      else showFallbackNotice(msg);
+      showToast(msg, "!", 4500);
       return true;
     }
 
@@ -5291,7 +5428,9 @@
         markPlayerSettled();
         if (spinner) spinner.hidden = true;
         if (coverOverlay) coverOverlay.style.display = "none";
-        showHindiFailureOffer(activeServer === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
+        if (!fallbackFromUnavailableServer("Hindi is not available for this title, playing Sub instead.")) {
+          showHindiFailureOffer(activeServer === NXSHA_SERVER_ID ? "Nxsha (Hindi) isn't responding." : "Vidstream-3 (Hindi) isn't responding.");
+        }
       }, HINDI_NO_LOAD_TIMEOUT_MS);
     }
 
@@ -5306,6 +5445,7 @@
       loadInFlight = false;
       switchBusy = false;
       settleAttempt = 0;
+      flushProgress(false);
       const pos = Math.floor(currentPosition || 0);
       activeServer = server;
       
@@ -5313,7 +5453,7 @@
       // Replace the iframe element before navigating so changing sandbox state
       // takes effect on a clean browsing context rather than a reused frame.
       rebuildIframe();
-      try { sessionStorage.setItem(SS_SERVER_KEY, server); } catch {}
+      writeTitleServer(progressKey, server);
       clearPlayerTimersAndProbes();
       hideResumeNote();
       playerReady = false;
@@ -5395,25 +5535,21 @@
       if (trackSwitcher) {
         trackSwitcher.querySelectorAll(".server-pill").forEach((p) => {
           const t = p.dataset.track || "sub";
-          if (onBackup || onHindi) {
-            p.classList.toggle("active", t === "sub");
-            p.disabled = t !== "sub";
-            p.classList.toggle("is-disabled", t !== "sub");
+          if (onBackup || onHindi || onAnimegg) {
+            p.classList.remove("active");
+            p.disabled = true;
+            p.classList.toggle("is-disabled", true);
             if (onHindi) {
               p.title = "Hindi audio is built into this player — Zoko track switching isn't used";
+            } else if (onAnimegg) {
+              p.title = t === "dub" ? "animegg is sub only — there is no English dub track"
+                      : t === "hsub" ? "animegg is sub only — hard-sub isn't available either"
+                      : "animegg is active";
             } else {
               p.title = t === "dub" ? "Track switching isn't available on TVplus — audio depends on the source file"
                       : t === "hsub" ? "Track switching isn't available on TVplus — subs depend on the source file"
-                      : "";
+                      : "TVplus is active";
             }
-          } else if (onAnimegg) {
-            
-            p.classList.toggle("active", t === "sub");
-            p.disabled = t !== "sub";
-            p.classList.toggle("is-disabled", t !== "sub");
-            p.title = t === "dub" ? "animegg is sub only — there is no English dub track"
-                    : t === "hsub" ? "animegg is sub only — hard-sub isn't available either"
-                    : "";
           } else if (onMegaPlay) {
             
             p.disabled = t === "hsub";
@@ -5482,10 +5618,16 @@
       const row = readProgressMap()[`${slug}:${ep}`];
       return row && typeof row.t === "number" ? row : null;
     }
-    function writeLocalProgress(slug, ep, pos, dur) {
+    function writeLocalProgress(slug, ep, pos, dur, meta) {
       try {
         const map = readProgressMap();
-        map[`${slug}:${ep}`] = { t: Math.floor(pos), d: Math.floor(dur || 0), at: Date.now() };
+        const prev = map[`${slug}:${ep}`] || {};
+        const title = (meta && (displayTitleName(meta) || meta.titleName || meta.name)) || prev.title || "";
+        const cover = (meta && (meta.cover || meta.coverLocal || meta.banner || meta.bannerLocal)) || prev.cover || "";
+        const entry = { t: Math.floor(pos), d: Math.floor(dur || 0), at: Date.now() };
+        if (title) entry.title = title;
+        if (cover) entry.cover = cover;
+        map[`${slug}:${ep}`] = entry;
         
         const keys = Object.keys(map);
         if (keys.length > 200) {
@@ -5494,6 +5636,41 @@
         }
         localStorage.setItem(LS_PROGRESS_KEY, JSON.stringify(map));
       } catch {}
+    }
+    function flushProgress(useKeepalive = false) {
+      if (!titleData || !progressKey) return;
+      const ep = playerEp != null ? playerEp : currentEp;
+      if (!ep || pendingSeekTarget >= 5) return;
+      const pos = Math.floor(currentPosition || 0);
+      if (pos < 1) return;
+      const dur = Math.floor(duration > 0 ? duration : 1440);
+      writeLocalProgress(progressKey, ep, pos, dur, titleData);
+      const cached = episodeDataCache.get(`${progressKey}:${ep}`);
+      if (cached && cached.ok && cached.data && cached.data.episode) {
+        cached.data.episode.savedPositionSec = pos;
+      }
+      if (currentUser && !isLive) {
+        lastProgressSync = Date.now();
+        const payload = {
+          slug: currentSlug,
+          episode: ep,
+          positionSec: pos,
+          durationSec: dur,
+        };
+        if (useKeepalive) {
+          try {
+            fetch("/api/progress", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              credentials: "same-origin",
+              keepalive: true,
+              body: JSON.stringify(payload),
+            }).catch(() => {});
+          } catch {}
+        } else {
+          api("/api/progress", { method: "POST", body: payload });
+        }
+      }
     }
     function clearLocalProgress(slug, ep) {
       try {
@@ -6147,7 +6324,7 @@
       resumeNoteArmOnPlay = true;
       
       const restartBtnHtml = (activeServer === "megaplay" || activeServer === ANIMEGG_SERVER_ID || isHindiServer(activeServer)) ? "" :
-        `<button class="btn-zoro-primary btn-resume-restart" id="resume-restart-btn" type="button">Restart</button>`;
+        `<button class="btn-zoro-primary btn-resume-restart" id="resume-restart-btn" type="button">Start Over</button>`;
       resumeNote.innerHTML = `
         Resumed from ${formatTime(seconds)}
         ${restartBtnHtml}
@@ -6224,15 +6401,9 @@
       }
 
       const knownAvail = dubAvailability.get(Number(epNum));
-      if (activeServer === "backup" || isHindiServer(activeServer)) {
-        
+      if (activeServer === "backup" || isHindiServer(activeServer) || activeServer === ANIMEGG_SERVER_ID) {
         currentTrack = "sub";
-        applyTrackPill("sub");
-        updateTrackLabel();
-      } else if (activeServer === ANIMEGG_SERVER_ID) {
-        
-        currentTrack = "sub";
-        applyTrackPill("sub");
+        applyTrackPill(null);
         updateTrackLabel();
       } else if (activeServer === "megaplay") {
         
@@ -6329,36 +6500,44 @@
 
       let resumeTime = 0;
       if (startFromBeginning) {
-        
+        initialUrlResumeTime = 0;
         clearLocalProgress(progressKey, epNum);
       } else if (positionOverride != null) {
-        
         resumeTime = positionOverride >= 1 ? Math.floor(positionOverride) : 0;
       } else if (isLive) {
-        
         const epDur = epData.durationSec || 1440;
         const lp = readLocalProgress(progressKey, epNum);
         if (lp && resumablePosition(lp.t, lp.d || epDur)) {
           resumeTime = Math.floor(lp.t);
+        } else if (initialUrlResumeTime >= 5 && resumablePosition(initialUrlResumeTime, epDur)) {
+          resumeTime = initialUrlResumeTime;
         }
+        initialUrlResumeTime = 0;
       } else {
         const epDur = epData.durationSec || 1440;
-        if (typeof epData.savedPositionSec === "number" && resumablePosition(epData.savedPositionSec, epDur)) {
-          
-          resumeTime = Math.floor(epData.savedPositionSec);
-        } else if (!currentUser) {
-          
-          const lp = readLocalProgress(currentSlug, epNum);
-          if (lp && resumablePosition(lp.t, lp.d || epDur)) {
-            resumeTime = Math.floor(lp.t);
-          }
+        const serverPos = (typeof epData.savedPositionSec === "number" && resumablePosition(epData.savedPositionSec, epDur))
+          ? Math.floor(epData.savedPositionSec)
+          : 0;
+        const lp = readLocalProgress(progressKey, epNum);
+        const localPos = (lp && resumablePosition(lp.t, lp.d || epDur)) ? Math.floor(lp.t) : 0;
+        if (serverPos >= 5 && localPos >= 5) {
+          resumeTime = Math.max(serverPos, localPos);
+        } else {
+          resumeTime = serverPos || localPos || 0;
         }
+        if (resumeTime === 0 && initialUrlResumeTime >= 5 && resumablePosition(initialUrlResumeTime, epDur)) {
+          resumeTime = initialUrlResumeTime;
+        }
+        initialUrlResumeTime = 0;
       }
       
       if (activeServer === "megaplay") resumeTime = 0;
       
       if (activeServer === ANIMEGG_SERVER_ID || isHindiServer(activeServer)) resumeTime = 0;
       resumeTimeForLoad = resumeTime;
+      pendingSeekTarget = activeServer === "zoko" && !startFromBeginning && resumeTime >= 5 ? resumeTime : 0;
+      pendingSeekAttempts = 0;
+      pendingSeekSetAt = Date.now();
       
       if (resumeTime >= 5) showResumeNote(resumeTime);
 
@@ -6414,11 +6593,22 @@
           loadInFlight = false;
           if (spinner) spinner.hidden = true;
           if (coverOverlay) coverOverlay.style.display = "none";
-          showHindiFailureOffer("Vidstream-3 (Hindi) isn't available for this episode.");
+          if (!fallbackFromUnavailableServer("Hindi is not available for this title, playing Sub instead.")) {
+            showHindiFailureOffer("Vidstream-3 (Hindi) isn't available for this episode.");
+          }
           return;
         }
         streamUrl = getVidstream3EmbedUrl(titleData, currentEp);
       } else if (activeServer === NXSHA_SERVER_ID) {
+        if (!titleData || titleData.hindiNitro !== true) {
+          loadInFlight = false;
+          if (spinner) spinner.hidden = true;
+          if (coverOverlay) coverOverlay.style.display = "none";
+          if (!fallbackFromUnavailableServer("Hindi is not available for this title, playing Sub instead.")) {
+            showHindiFailureOffer("Nxsha (Hindi) isn't available for this episode.");
+          }
+          return;
+        }
         /* No availability probe: nxsha's API 403s from the datacenter IP,
            so the sweep map (titleData.hindiNitro === true) already gated
            the button. armHindiFailureDetection covers a dead player. */
@@ -6462,6 +6652,10 @@
       }
 
       if (!streamUrl) {
+        if (activeServer !== "backup" && getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true)) {
+          fallbackToBackup("Main player isn't available for this title — switched to TVplus player.");
+          return;
+        }
         loadInFlight = false;
         if (spinner) spinner.hidden = true;
         if (overlay) {
@@ -6715,8 +6909,16 @@
           
           if (loadInFlight) return;
           if (iframe && iframe.src && iframe.src !== "about:blank") {
-
+            flushProgress(false);
             const resumePos = Math.floor(currentPosition || 0);
+            pendingSeekTarget = activeServer === "zoko" && resumePos >= 5 ? resumePos : 0;
+            pendingSeekAttempts = 0;
+            pendingSeekSetAt = Date.now();
+            resumeTimeForLoad = resumePos;
+            loadStartedAt = Date.now();
+            playerReady = false;
+            skippedThisLoad = false;
+            seekCommandThisLoad = false;
             
             const newUrl = activeServer === "backup"
               ? getBackupEmbedUrl(currentEp, resumePos, false)
@@ -6726,6 +6928,7 @@
                   autoskip: playerSettings.autoskip,
                   autonext: playerSettings.autonext,
                   startTime: resumePos > 0 ? resumePos : undefined,
+                  noResume: resumePos === 0,
                 });
             if (newUrl) iframe.src = newUrl;
           }
@@ -7091,6 +7294,9 @@
         
         if (spinner) spinner.style.pointerEvents = "none";
         if (overlay) overlay.hidden = true;
+        if (pendingSeekTarget >= 5) {
+          sendPlayerCommand({ type: "seek", time: pendingSeekTarget });
+        }
       }
 
       // Event: play
@@ -7120,6 +7326,7 @@
         if (!eventIsForCurrentLoad) return;
         isPaused = true;
         if (playPauseBtn) playPauseBtn.textContent = "▶";
+        flushProgress(false);
       }
 
       // Event: state
@@ -7151,6 +7358,18 @@
         const dur = hasRealDuration ? data.duration : duration;
         const now = Date.now();
 
+        if (playerEp === currentEp && pendingSeekTarget >= 5) {
+          if (cur >= pendingSeekTarget - 5) {
+            pendingSeekTarget = 0;
+          } else if (pendingSeekAttempts < 4 && now - pendingSeekSetAt < 10000) {
+            pendingSeekAttempts++;
+            sendPlayerCommand({ type: "seek", time: pendingSeekTarget });
+            return;
+          } else {
+            pendingSeekTarget = 0;
+          }
+        }
+
         if (currentUser && !isLive && cur > 0 && now - lastProgressSync > 5000) {
           lastProgressSync = now;
           api("/api/progress", {
@@ -7163,9 +7382,9 @@
             },
           });
         }
-        if ((!currentUser || isLive) && cur > 0 && now - lastLocalSave > 5000) {
+        if (cur > 0 && now - lastLocalSave > 5000) {
           lastLocalSave = now;
-          writeLocalProgress(progressKey, playerEp, cur, dur);
+          writeLocalProgress(progressKey, playerEp, cur, dur, titleData);
         }
 
         if (playerEp !== currentEp) return;
@@ -7366,6 +7585,13 @@
       
     });
 
+    // Save playback progress on tab hide / page exit
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushProgress(true);
+    });
+    window.addEventListener("pagehide", () => flushProgress(true));
+    window.addEventListener("beforeunload", () => flushProgress(true));
+
     // Fullscreenchange event: report state back to TVplus embed if active
     document.addEventListener("fullscreenchange", () => {
       if (activeServer === "backup" && iframe && iframe.contentWindow) {
@@ -7378,18 +7604,28 @@
       }
     });
 
+    function fallbackUnavailableHindiOnStart() {
+      if (!isHindiServer(activeServer)) return;
+      const unavailable = !hasHindiPlayers(titleData) || (activeServer === NXSHA_SERVER_ID && titleData.hindiNitro !== true);
+      if (!unavailable) return;
+      const nextServer = pickWorkingFallbackServer(activeServer) || "zoko";
+      activeServer = nextServer;
+      writeTitleServer(progressKey, nextServer);
+      applyIframeSandbox(nextServer);
+      applyServerUI();
+      const msg = "Hindi is not available for this title, playing Sub instead.";
+      if (nextServer === "backup") showBackupNote(msg);
+      else showFallbackNotice(msg);
+      showToast(msg, "!", 4500);
+    }
+
     async function startWatch() {
       
       if (isLive) {
         const loaded = await loadTitleData();
         if (!loaded) return;
 
-        if (isHindiServer(activeServer) && !hasHindiPlayers(titleData)) {
-          activeServer = "zoko";
-          applyIframeSandbox("zoko");
-          applyServerUI();
-          try { sessionStorage.removeItem(SS_SERVER_KEY); } catch {}
-        }
+        fallbackUnavailableHindiOnStart();
         
         if (activeServer === "zoko" && !(titleData && titleData.malId)) {
           const tvp = getBackupEmbedUrl(currentEp, 0, true);
@@ -7410,12 +7646,7 @@
         episodeDataPromise.catch(() => {});
         return;
       }
-      if (isHindiServer(activeServer) && !hasHindiPlayers(titleData)) {
-        activeServer = "zoko";
-        applyIframeSandbox("zoko");
-        applyServerUI();
-        try { sessionStorage.removeItem(SS_SERVER_KEY); } catch {}
-      }
+      fallbackUnavailableHindiOnStart();
       await loadEpisode(currentEp, episodeDataPromise);
     }
 
