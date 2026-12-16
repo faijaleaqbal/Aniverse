@@ -6483,7 +6483,7 @@ async function runTests() {
 
       assert.ok(!homeHtml.includes("JUJUTSU KAISEN"), "home.html has no hardcoded JUJUTSU KAISEN fallback");
       assert.ok(!homeHtml.includes("kagerou-protocol"), "home.html has no hardcoded kagerou-protocol link");
-      assert.ok(!homeHtml.includes("spotlight-backdrop-default"), "home.html does not use kagerou default backdrop class");
+      assert.ok(homeHtml.includes("spotlight-backdrop-default"), "home.html uses neutral spotlight-backdrop-default class");
       assert.ok(!homeHtml.includes("index-spotlight.js"), "home.html does not load index-spotlight.js");
       assert.ok(homeHtml.includes("Loading spotlight…"), "home.html includes neutral loading title");
       assert.ok(homeHtml.includes("Loading trending anime…"), "home.html includes neutral loading description");
