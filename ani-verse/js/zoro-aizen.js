@@ -1050,7 +1050,7 @@
       if (section) section.hidden = true;
       return;
     }
-    wrap.innerHTML = recs.map(renderRecommendationCard).join("");
+    wrap.innerHTML = recs.map((o, i) => renderRecommendationCard(o, { eager: i < 6 })).join("");
     if (section) section.hidden = false;
   }
 
@@ -8063,9 +8063,12 @@
     const tr = validTrailer(trailer);
     if (!tr) {
       btn.hidden = true;
+      btn.style.display = "none";
+      btn.onclick = null;
       return;
     }
     btn.hidden = false;
+    btn.style.display = "";
     btn.onclick = () => openTrailerModal(titleName, tr);
   }
 
@@ -10265,6 +10268,15 @@
     window.addEventListener("scroll", toggleBackTop, { passive: true });
     toggleBackTop();
     backTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+
+    document.querySelectorAll(".zoro-card-poster img").forEach((img, idx) => {
+      if (idx < 8 && img.getAttribute("loading") === "lazy") {
+        img.setAttribute("loading", "eager");
+      }
+      if (!img.getAttribute("data-fallback-src")) {
+        img.setAttribute("data-fallback-src", LIVE_POSTER_FALLBACK);
+      }
+    });
 
     document.querySelectorAll(".js-footer-year").forEach((el) => {
       el.textContent = String(new Date().getFullYear());
