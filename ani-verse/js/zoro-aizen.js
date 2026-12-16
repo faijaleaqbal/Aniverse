@@ -1957,9 +1957,9 @@
       a.hidden = Boolean(currentUser);
     });
     updateMobileDrawerUser();
-    const nav = document.querySelector(".header-nav");
-    let listLink = nav?.querySelector("[data-guest-list]");
-    if (nav && !listLink) {
+    if (!slot) return;
+    let listLink = slot.parentElement?.querySelector("[data-guest-list]");
+    if (!listLink) {
       listLink = document.createElement("a");
       listLink.className = "nav-link";
       listLink.href = "/my-list";
@@ -1969,10 +1969,9 @@
         listLink.classList.add("active");
         listLink.setAttribute("aria-current", "page");
       }
-      nav.append(listLink);
+      slot.before(listLink);
     }
-    if (listLink) listLink.hidden = Boolean(currentUser);
-    if (!slot) return;
+    listLink.hidden = Boolean(currentUser);
     slot.removeAttribute("aria-busy");
 
     if (currentUser) {

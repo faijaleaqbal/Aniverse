@@ -963,15 +963,13 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 19. AniList down -> HTTP 502 search_busy (never a stack trace, never a
-    //     500 that would break the page).
-    await test("GET /api/browse returns 502 search_busy when AniList fails", async () => {
+    await test("GET /api/browse returns 503 browse_unavailable when AniList fails", async () => {
       mockAniList({ fail: true });
       const res = await fetch(`${baseUrl}/api/browse?sort=trending`);
-      assert.equal(res.status, 502);
+      assert.equal(res.status, 503);
       const data = await res.json();
       assert.equal(data.ok, false);
-      assert.equal(data.error, "search_busy");
+      assert.equal(data.error, "browse_unavailable");
       resetAniListMock();
     });
 
@@ -1326,16 +1324,10 @@ async function runTests() {
         assert.equal(bounds.last, sample.lastPage, `year ${sample.year} last page must be exact`);
       }
 
-      /* Unfiltered Browse: unchanged — capped total, real (floor) last page. */
-      const unfilteredCapped = { total: 5000, currentPage: 1, lastPage: 416, hasNextPage: true };
-      assert.equal(browseCountLabel(unfilteredCapped, 12, false), "5,000+ titles");
-      assert.equal(browsePaginationBounds(false, unfilteredCapped, 1).bounded, false);
-      assert.equal(browsePaginationBounds(false, unfilteredCapped, 1).last, 416);
-
-      /* The one regime that keeps the "+" floor: capped AND filtered. */
-      const bounded = browsePaginationBounds(true, unfilteredCapped, 1);
-      assert.equal(bounded.bounded, true);
-      assert.equal(bounded.last, 2, "a capped filtered view windows around the current page");
+      const unknown = { total: null, currentPage: 1, lastPage: null, accessibleLastPage: 416, hasNextPage: true };
+      assert.equal(browseCountLabel(unknown, 12, false), "");
+      assert.deepEqual(browsePaginationBounds(false, unknown, 1), { bounded: true, last: 2 });
+      assert.deepEqual(browsePaginationBounds(true, unknown, 1), { bounded: true, last: 2 });
     });
 
     /* ======================================================================
@@ -1398,40 +1390,12 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 29. A filtered set larger than AniList's 5,000-entry offset cap: the
-    //     server counts it per disjoint format (5474) and serves pages 417+
-    //     from the same format partitions instead of 502-ing.
-    await test("filtered browse past the offset cap serves the real tail", async () => {
-      const formats = ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA"];
-      const all = Array.from({ length: 5474 }, (_, i) =>
-        fakeMedia({
-          id: 600000 + i,
-          idMal: 600000 + i,
-          format: formats[i % formats.length],
-          title: { romaji: `Show ${String(i).padStart(4, "0")}`, english: `Show ${i}`, native: null },
-          popularity: 100000 - i,
-        })
-      );
-      mockAniList({ allMedia: all });
-
-      const first = await (await fetch(`${baseUrl}/api/browse?genre=action&page=1`)).json();
-      assert.equal(first.pageInfo.total, 5474, "filtered count must be the summed format count");
-      assert.equal(first.pageInfo.exact, true);
-      assert.equal(first.pageInfo.lastPage, 457);
-      assert.equal(first.pageInfo.accessibleLastPage, undefined);
-      assert.equal(first.pageInfo.hasNextPage, true);
-      assert.equal(first.results.length, 12);
-
-      const tail = await (await fetch(`${baseUrl}/api/browse?genre=action&page=417`)).json();
-      assert.equal(tail.pageInfo.currentPage, 417);
-      assert.equal(tail.results.length, 12, "page 417 must serve 12 real titles, not 502");
-      assert.equal(new Set(tail.results.map((r) => r.anilistId)).size, 12);
-      assert.ok(tail.results.every((r) => r.name && r.cover !== undefined));
-
-      const last = await (await fetch(`${baseUrl}/api/browse?genre=action&page=457`)).json();
-      assert.equal(last.pageInfo.currentPage, 457);
-      assert.equal(last.results.length, 2, "the final page is a short page");
-      resetAniListMock();
+    await test("Browse exposes the offset limit instead of advertising the provider tail", async () => {
+      const unavailable = await fetch(`${baseUrl}/api/browse?sort=popular&page=417`);
+      assert.equal(unavailable.status, 422);
+      assert.deepEqual(await unavailable.json(), {
+        ok: false, error: "page_limit", pageInfo: { accessibleLastPage: 416 },
+      });
     });
 
     // 28b. Counts are keyed by the whole filter set — a year with a genre is a
@@ -1496,8 +1460,8 @@ async function runTests() {
       const data = await res.json();
       assert.deepEqual(
         data.pageInfo,
-        { total: 5000, currentPage: 1, lastPage: 416, hasNextPage: true },
-        "cap hit -> capped pageInfo, never a partial count"
+        { total: null, exact: false, currentPage: 1, lastPage: null, accessibleLastPage: 416, hasNextPage: true },
+        "cap hit -> unknown total, never a partial count"
       );
       const countPages = anilistRequests.filter((r) => r.variables.perPage === 50);
       assert.equal(countPages.length, 40, "count must stop after 40 pages");
@@ -1570,8 +1534,9 @@ async function runTests() {
       assert.equal(res.status, 200, "a mid-count failure must not 502 the browse request");
       const data = await res.json();
       assert.ok(data.results.length > 0, "grid results still render");
-      assert.equal(data.pageInfo.total, 5000, "falls back to the capped total");
-      assert.equal(data.pageInfo.lastPage, 416);
+      assert.equal(data.pageInfo.total, null, "the capped value is not a total");
+      assert.equal(data.pageInfo.lastPage, null);
+      assert.equal(data.pageInfo.accessibleLastPage, 416);
       resetAniListMock();
 
       /* AniList recovers: the same year must now count normally — proof the
@@ -7347,12 +7312,12 @@ async function runTests() {
       resetAniListMock();
     });
 
-    await test("Part 2: /api/browse?genre=Action resolves real filtered count instead of 5000 cap", async () => {
+    await test("Part 2: /api/browse?genre=Adventure resolves real filtered count instead of 5000 cap", async () => {
       const all = Array.from({ length: 185 }, (_, i) =>
-        fakeMedia({ id: 700000 + i, idMal: 700000 + i, genres: ["Action"] })
+        fakeMedia({ id: 700000 + i, idMal: 700000 + i, genres: ["Adventure"] })
       );
       mockAniList({ allMedia: all, alwaysFull: true });
-      const res = await fetch(`${baseUrl}/api/browse?genre=Action`);
+      const res = await fetch(`${baseUrl}/api/browse?genre=Adventure`);
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.equal(data.pageInfo.total, 185, "filtered genre count resolves real total");
