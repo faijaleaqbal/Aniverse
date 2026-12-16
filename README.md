@@ -1,6 +1,6 @@
 # AniFlick ⚡
 
-A high-performance anime streaming web application fusing **Zoro.to's iconic layout and dark aesthetic** with **Aizen-Verse's cinematic motion and cybernetic animation design**. Powered strictly and exclusively by the **ZokoAnime 1080p Embed Player**.
+A high-performance anime streaming web application built around a dark, cinematic interface. Powered strictly and exclusively by the **ZokoAnime 1080p Embed Player**.
 
 ---
 
