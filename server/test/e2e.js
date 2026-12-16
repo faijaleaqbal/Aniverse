@@ -555,17 +555,26 @@ async function runTests() {
       assert.equal(resHtml.headers.get("location"), "/register");
     });
 
-    // 4c3. No email support anywhere (24 Nov): contact is Discord-only.
-    // The placeholder dmca@vyapro.me was removed from every page; no
-    // info page may carry an email address or a mailto: link.
-    await test("GET /dmca, /privacy, /contact, /faq carry no email address", async () => {
-      for (const route of ["/dmca", "/privacy", "/contact", "/faq"]) {
+    // 4c3. No placeholder @vyapro.me anywhere; /privacy and /faq carry no email,
+    // while /dmca and /contact may publish @aniflick.duckdns.org alongside Discord.
+    await test("GET /dmca, /privacy, /contact, /faq carry no unexpected email address", async () => {
+      for (const route of ["/privacy", "/faq"]) {
         const res = await fetch(`${baseUrl}${route}`);
         assert.equal(res.status, 200, `${route} must 200`);
         const body = await res.text();
         assert.ok(!body.includes("mailto:"), `${route} still has a mailto: link`);
         assert.ok(!body.includes("@vyapro.me"), `${route} still has the placeholder email`);
         assert.ok(!/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(body), `${route} still contains an email-shaped address`);
+      }
+      for (const route of ["/dmca", "/contact"]) {
+        const res = await fetch(`${baseUrl}${route}`);
+        assert.equal(res.status, 200, `${route} must 200`);
+        const body = await res.text();
+        assert.ok(!body.includes("@vyapro.me"), `${route} still has the placeholder email`);
+        const emails = body.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || [];
+        for (const email of emails) {
+          assert.ok(email.endsWith("@aniflick.duckdns.org"), `${route} has unexpected email: ${email}`);
+        }
       }
     });
 
