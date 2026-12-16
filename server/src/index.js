@@ -68,7 +68,9 @@ import {
   browseAniList,
   withRealYearTotal,
   getLiveTitle,
+  getLiveTrailer,
   getAiringSchedule,
+  warmAniListCaches,
   azAniList,
   AZ_PAGE_SIZE,
   normalizeAzLetter,
@@ -834,6 +836,7 @@ app.get("/api/genres", async (req, res, next) => {
        known genres inside getAniListGenres — this route never 502s and never
        invents a genre. */
     const allGenres = await getAniListGenres();
+    res.set("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     res.json({
       ok: true,
       allGenres,
@@ -843,7 +846,7 @@ app.get("/api/genres", async (req, res, next) => {
   }
 });
 
-app.get("/api/titles/:slug", (req, res) => {
+app.get("/api/titles/:slug", async (req, res) => {
   const slug = resolveSlug(req.params.slug);
   const row = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
   if (!row) throw notFound("Title not found.");
@@ -876,10 +879,11 @@ app.get("/api/titles/:slug", (req, res) => {
   }
 
   const dubRows = dubEpisodesStmt.all(slug);
+  const trailer = row.anilist_id ? await getLiveTrailer(row.anilist_id) : null;
 
   res.json({
     ok: true,
-    title: withDubCount(titleView(row)),
+    title: { ...withDubCount(titleView(row)), trailer },
     episodes,
     /* Seed data for the watch page's per-episode dub cache (probe-backed). */
     dubEpisodes: dubRows.filter((r) => r.available === 1).map((r) => r.ep_num),
@@ -1129,6 +1133,10 @@ app.get("/api/search", async (req, res, next) => {
       q
     );
 
+    res.set(
+      "Cache-Control",
+      liveAvailable ? "public, max-age=120, stale-while-revalidate=300" : "no-store"
+    );
     res.json({
       ok: true,
       query: q,
@@ -1202,6 +1210,7 @@ function catalogDubBrowse(query = {}, language = "en") {
       ok: true,
       page: currentPage,
       view: "hindi-dubbed",
+      note: "Showing all curated AniFlick titles with verified Hindi audio support (AniList does not expose Hindi dub metadata).",
       results: matching.slice((currentPage - 1) * perPage, currentPage * perPage).map((title) => ({ ...title, catalogSlug: title.slug })),
       pageInfo: { total, currentPage, lastPage, hasNextPage: currentPage < lastPage, perPage },
     };
@@ -1275,6 +1284,7 @@ app.get("/api/browse", async (req, res, next) => {
        results, sort and page size are untouched; a non-year view or a failed
        count keeps AniList's own pageInfo. */
     const pageInfo = await withRealYearTotal(live.pageInfo, browseArgs);
+    res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
     res.json({
       ok: true,
       page: Math.max(toInt(req.query.page, 1), 1),
@@ -1355,6 +1365,7 @@ app.get("/api/live/:anilistId", async (req, res, next) => {
       return res.status(404).json({ ok: false, error: "not_available" });
     }
     const index = catalogIndex();
+    res.set("Cache-Control", "public, max-age=600, stale-while-revalidate=1800");
     res.json({ ok: true, title: {
       ...withCatalogSlug(title, index),
       relations: title.relations?.map(item => withCatalogSlug(item, index)),
@@ -1372,6 +1383,7 @@ app.get("/api/airing", async (req, res, next) => {
   try {
     const index = catalogIndex();
     const live = await getAiringSchedule(toInt(req.query.page, 1));
+    res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
     res.json({
       ok: true,
       page: Math.max(toInt(req.query.page, 1), 1),
@@ -1395,15 +1407,92 @@ app.get("/api/airing", async (req, res, next) => {
    not an open proxy. */
 const COVER_PROXY_HOSTS = new Set(["s4.anilist.co"]);
 const COVER_PROXY_MAX_BYTES = 8 * 1024 * 1024;
+const COVER_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const COVER_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+const COVER_CACHE_MAX_ENTRIES = 400;
+const coverCache = new Map();
+const coverInflight = new Map();
+let coverCacheBytes = 0;
+
+function coverCacheGet(key) {
+  const hit = coverCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > COVER_CACHE_TTL_MS) {
+    coverCache.delete(key);
+    coverCacheBytes = Math.max(0, coverCacheBytes - hit.buf.byteLength);
+    return null;
+  }
+  return hit;
+}
+
+function coverCacheSet(key, buf, contentType) {
+  if (!buf || buf.byteLength > COVER_PROXY_MAX_BYTES) return;
+  const existing = coverCache.get(key);
+  if (existing) {
+    coverCache.delete(key);
+    coverCacheBytes = Math.max(0, coverCacheBytes - existing.buf.byteLength);
+  }
+  while (
+    (coverCache.size >= COVER_CACHE_MAX_ENTRIES || coverCacheBytes + buf.byteLength > COVER_CACHE_MAX_BYTES) &&
+    coverCache.size > 0
+  ) {
+    const oldestKey = coverCache.keys().next().value;
+    const oldest = coverCache.get(oldestKey);
+    coverCache.delete(oldestKey);
+    if (oldest) coverCacheBytes = Math.max(0, coverCacheBytes - oldest.buf.byteLength);
+  }
+  coverCache.set(key, { buf, contentType, at: Date.now() });
+  coverCacheBytes += buf.byteLength;
+}
+
+async function fetchCoverUpstream(targetUrl) {
+  const signal = AbortSignal.timeout(6000);
+  let target = new URL(targetUrl);
+  let upstream;
+  // Check every redirect destination before contacting it.
+  for (let hops = 0; ; hops++) {
+    upstream = await fetch(target, {
+      signal,
+      redirect: "manual",
+      headers: { Accept: "image/*", "User-Agent": "AniFlick/1.0 (poster proxy)" },
+    });
+    if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
+    const location = upstream.headers.get("location");
+    await upstream.body?.cancel();
+    if (!location || hops >= 2) throw Object.assign(new Error("Invalid cover redirect"), { status: 502 });
+    target = new URL(location, target);
+    if (target.protocol !== "https:" || !COVER_PROXY_HOSTS.has(target.hostname)) {
+      throw Object.assign(new Error("Disallowed cover redirect"), { status: 502 });
+    }
+  }
+  if (!upstream.ok) {
+    await upstream.body?.cancel();
+    throw Object.assign(new Error("cover_unavailable"), { status: upstream.status });
+  }
+  const upstreamCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!/^image\/(jpeg|png|gif|webp|avif)$/.test(upstreamCt) || !upstream.body) {
+    await upstream.body?.cancel();
+    throw Object.assign(new Error("cover_unavailable"), { status: 502 });
+  }
+  const size = Number(upstream.headers.get("content-length"));
+  if (size > COVER_PROXY_MAX_BYTES) {
+    await upstream.body.cancel();
+    throw Object.assign(new Error("cover_too_large"), { status: 413 });
+  }
+  let length = 0;
+  const chunks = [];
+  for await (const chunk of upstream.body) {
+    length += chunk.byteLength;
+    if (length > COVER_PROXY_MAX_BYTES) {
+      throw Object.assign(new Error("cover_too_large"), { status: 413 });
+    }
+    chunks.push(chunk);
+  }
+  return { buf: Buffer.concat(chunks, length), contentType: upstreamCt };
+}
+
 app.get("/api/cover", async (req, res, next) => {
   try {
-    /* Unauthenticated image proxy: per-IP cap (each call costs an upstream
-       fetch of up to 8 MB). */
-    const rl = coverLimiter.check(`ip:${clientIp(req)}`);
-    if (!rl.allowed) {
-      return res.status(429).json({ ok: false, error: "rate_limited" });
-    }
-
     let target;
     try {
       target = new URL(String(req.query.url || ""));
@@ -1414,53 +1503,42 @@ app.get("/api/cover", async (req, res, next) => {
       return res.status(400).json({ ok: false, error: "bad_url" });
     }
 
-    const signal = AbortSignal.timeout(8000);
-    let upstream;
-    try {
-      // Check every redirect destination before contacting it.
-      for (let hops = 0; ; hops++) {
-        upstream = await fetch(target, {
-          signal,
-          redirect: "manual",
-          headers: { Accept: "image/*", "User-Agent": "AniFlick/1.0 (poster proxy)" },
+    const cached = coverCacheGet(target.href);
+    if (cached) {
+      res.set("Content-Type", cached.contentType);
+      res.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+      return res.send(cached.buf);
+    }
+
+    /* Unauthenticated image proxy: per-IP cap on cache misses (each miss
+       costs an upstream fetch of up to 8 MB). */
+    const rl = coverLimiter.check(`ip:${clientIp(req)}`);
+    if (!rl.allowed) {
+      return res.status(429).json({ ok: false, error: "rate_limited" });
+    }
+
+    let pending = coverInflight.get(target.href);
+    if (!pending) {
+      pending = fetchCoverUpstream(target.href)
+        .then((result) => {
+          coverCacheSet(target.href, result.buf, result.contentType);
+          return result;
+        })
+        .finally(() => {
+          coverInflight.delete(target.href);
         });
-        if (![301, 302, 303, 307, 308].includes(upstream.status)) break;
-        const location = upstream.headers.get("location");
-        await upstream.body?.cancel();
-        if (!location || hops >= 2) throw new Error("Invalid cover redirect");
-        target = new URL(location, target);
-        if (target.protocol !== "https:" || !COVER_PROXY_HOSTS.has(target.hostname)) {
-          throw new Error("Disallowed cover redirect");
-        }
-      }
-      if (!upstream.ok) {
-        await upstream.body?.cancel();
-        return res.status(upstream.status).json({ ok: false, error: "cover_unavailable" });
-      }
-      const upstreamCt = (upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      if (!/^image\/(jpeg|png|gif|webp|avif)$/.test(upstreamCt) || !upstream.body) {
-        await upstream.body?.cancel();
-        return res.status(502).json({ ok: false, error: "cover_unavailable" });
-      }
-      const size = Number(upstream.headers.get("content-length"));
-      if (size > COVER_PROXY_MAX_BYTES) {
-        await upstream.body.cancel();
-        return res.status(413).json({ ok: false, error: "cover_too_large" });
-      }
-      let length = 0;
-      const chunks = [];
-      for await (const chunk of upstream.body) {
-        length += chunk.byteLength;
-        if (length > COVER_PROXY_MAX_BYTES) {
-          return res.status(413).json({ ok: false, error: "cover_too_large" });
-        }
-        chunks.push(chunk);
-      }
-      res.set("Content-Type", upstreamCt);
-      res.set("Cache-Control", "public, max-age=86400");
-      return res.send(Buffer.concat(chunks, length));
-    } catch {
-      return res.status(502).json({ ok: false, error: "cover_unavailable" });
+      coverInflight.set(target.href, pending);
+    }
+
+    try {
+      const result = await pending;
+      res.set("Content-Type", result.contentType);
+      res.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+      return res.send(result.buf);
+    } catch (err) {
+      const status = err && Number.isFinite(err.status) ? err.status : 502;
+      const error = status === 413 ? "cover_too_large" : "cover_unavailable";
+      return res.status(status).json({ ok: false, error });
     }
   } catch (err) {
     next(err);
@@ -2482,14 +2560,14 @@ function hindiCollection(titles) {
 app.get("/hindi-dubbed-anime", (_req, res) => {
   const titles = hindiCollection(publicTitles());
   const title = "Hindi Dubbed Anime | AniFlick";
-  const intro = "Explore curated anime with Hindi audio identified for the opening episode. Open a title and check the server options for the episode you want.";
+  const intro = `Explore ${titles.length} curated anime with Hindi audio identified for the opening episode. Hindi availability is tracked only for AniFlick's curated catalog because AniList does not expose Hindi dub metadata.`;
   const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
   const html = pageTemplate("browse")
     .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
     .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
     .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
     .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
-  const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime</h1>
+  const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime (${titles.length})</h1>
     <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
     <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
   res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
@@ -2498,11 +2576,11 @@ app.get("/hindi-dubbed-anime", (_req, res) => {
 app.get("/schedule", (_req, res) => {
   const now = new Date();
   const dates = Array.from({ length: 7 }, (_, index) => {
-    const day = new Date(now.getTime() - ((now.getUTCDay() + 6 - index + 7) % 7) * 86400000);
+    const day = new Date(now.getTime() + index * 86400000);
     return day.toISOString().slice(0, 10);
   });
   let i = 0;
-  const html = pageTemplate("schedule").replace("<!-- date range -->", "Recent airing dates (UTC)")
+  const html = pageTemplate("schedule").replace("<!-- date range -->", "Today & upcoming 7 days (UTC)")
     .replaceAll('<time class="tab-day-date"></time>', () => {
       const date = dates[i++];
       return `<time class="tab-day-date" datetime="${date}">${date.slice(5)}</time>`;
@@ -2537,7 +2615,7 @@ app.get(["/home", "/browse"], (req, res) => {
 
 for (const [name, file] of Object.entries(NAMED_PAGES)) {
   app.get(`/${name}`, (req, res) => {
-    res.sendFile(path.join(SITE_ROOT, file), NO_CACHE_FILE_OPTS);
+    res.sendFile(file, { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
   });
 }
 
@@ -2569,7 +2647,7 @@ app.get("/anime/:slug", (req, res, next) => {
 app.get("/:page", (req, res, next) => {
   const pageFile = path.resolve(SITE_ROOT, `${req.params.page}.html`);
   if (!pageFile.startsWith(SITE_ROOT + path.sep)) return next();
-  res.sendFile(pageFile, NO_CACHE_FILE_OPTS, (err) => {
+  res.sendFile(`${req.params.page}.html`, { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT }, (err) => {
     if (err) next();
   });
 });
@@ -2585,7 +2663,7 @@ app.use((req, res) => {
       error: { code: "NOT_FOUND", message: "Not found." },
     });
   }
-  res.status(404).sendFile(path.join(SITE_ROOT, "404.html"), NO_CACHE_FILE_OPTS);
+  res.status(404).sendFile("404.html", { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
 });
 
 /* ==========================================================================
@@ -2647,6 +2725,12 @@ if (process.argv[1] && process.argv[1].endsWith("index.js")) {
   app.listen(PORT, HOST, () => {
     console.log(`AniFlick Server running at http://${HOST}:${PORT}`);
     console.log(`Serving frontend from: ${SITE_ROOT}`);
+    if (process.env.ANILIST_WARM !== "0") {
+      const warmTimer = setTimeout(() => { warmAniListCaches().catch(() => {}); }, 500);
+      warmTimer.unref();
+      const refreshTimer = setInterval(() => { warmAniListCaches().catch(() => {}); }, 25 * 60 * 1000);
+      refreshTimer.unref();
+    }
   });
 }
 

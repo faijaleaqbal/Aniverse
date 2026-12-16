@@ -21,7 +21,7 @@ import { malIdOverride } from "./mal-overrides.js";
 import { resolveTmdbInfo } from "./tmdb.js";
 
 const ANILIST_URL = (process.env.ANILIST_URL || "https://graphql.anilist.co").replace(/\/+$/, "");
-const TIMEOUT_MS = 8000;
+const TIMEOUT_MS = 6000;
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
 /* Browse lists (trending / popular / top / newest) change slowly — a
    30-min cache keeps most visits warm instead of re-hitting AniList
@@ -73,6 +73,7 @@ export function getAniListRetryAfterMs() {
 /* (query + variables) -> { at, ttl, value }. Lazy expiry on read + a size cap
    with oldest-first eviction keeps the Map bounded without a timer. */
 const cache = new Map();
+const queryInFlight = new Map();
 
 function cacheGet(key) {
   const hit = cache.get(key);
@@ -109,6 +110,7 @@ function cacheSet(key, value, ttl) {
 
 export function clearAniListCache() {
   cache.clear();
+  queryInFlight.clear();
   /* Counts live in their own store, but they are just cached AniList data:
      a test/ops clear must reset them too or a stale count outlives the rest. */
   yearCountCache.clear();
@@ -132,6 +134,7 @@ export const MEDIA_FIELDS = `
   endDate { year month day }
   genres averageScore seasonYear popularity favourites
   nextAiringEpisode { episode airingAt }
+  trailer { id site thumbnail }
   externalLinks { id url site type }
 `;
 
@@ -157,25 +160,35 @@ export async function anilistQuery(query, variables, ttlMs = DEFAULT_TTL_MS, opt
     throw new AniListRateLimitError("AniList rate limit window is empty", blockedFor);
   }
 
+  const running = queryInFlight.get(key);
+  if (running) return running;
+
   /* Search calls pass a shorter deadline + attempt budget so the API can
      answer before the browser gives up (see buildSearchSnapshot). */
   const attempts = Number(options.attempts) > 0 ? Math.max(1, Math.floor(Number(options.attempts))) : 2;
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : TIMEOUT_MS;
 
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    try {
-      return await anilistQueryOnce(query, variables, ttlMs, timeoutMs);
-    } catch (err) {
-      if (err instanceof AniListNotFoundError || err instanceof AniListRateLimitError) throw err;
-      if (attempt < attempts - 1) {
-        await new Promise((r) => setTimeout(r, ANILIST_RETRY_DELAY_MS));
-        continue;
+  const task = (async () => {
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      try {
+        return await anilistQueryOnce(query, variables, ttlMs, timeoutMs);
+      } catch (err) {
+        if (err instanceof AniListNotFoundError || err instanceof AniListRateLimitError) throw err;
+        if (attempt < attempts - 1) {
+          await new Promise((r) => setTimeout(r, ANILIST_RETRY_DELAY_MS));
+          continue;
+        }
+        throw err;
       }
-      throw err;
     }
-  }
-  /* Unreachable: the loop always returns or throws. */
-  throw new AniListBusyError("AniList request failed");
+    /* Unreachable: the loop always returns or throws. */
+    throw new AniListBusyError("AniList request failed");
+  })().finally(() => {
+    queryInFlight.delete(key);
+  });
+
+  queryInFlight.set(key, task);
+  return task;
 }
 
 async function anilistQueryOnce(query, variables, ttlMs, timeoutMs = TIMEOUT_MS) {
@@ -305,6 +318,40 @@ function localCoverUrl(url) {
   return url;
 }
 
+function normalizeTrailer(trailer) {
+  if (!trailer || typeof trailer !== "object") return null;
+  const id = typeof trailer.id === "string" ? trailer.id.trim() : "";
+  const site = typeof trailer.site === "string" ? trailer.site.trim().toLowerCase() : "";
+  if (!id || !site) return null;
+  if (site === "youtube") {
+    if (!/^[A-Za-z0-9_-]{6,32}$/.test(id)) return null;
+    const thumbnail = typeof trailer.thumbnail === "string" && /^https:\/\//i.test(trailer.thumbnail)
+      ? trailer.thumbnail
+      : `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    return {
+      id,
+      site: "youtube",
+      thumbnail,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`,
+      watchUrl: `https://www.youtube.com/watch?v=${id}`,
+    };
+  }
+  if (site === "dailymotion") {
+    if (!/^[A-Za-z0-9_-]{4,32}$/.test(id)) return null;
+    const thumbnail = typeof trailer.thumbnail === "string" && /^https:\/\//i.test(trailer.thumbnail)
+      ? trailer.thumbnail
+      : null;
+    return {
+      id,
+      site: "dailymotion",
+      thumbnail,
+      embedUrl: `https://www.dailymotion.com/embed/video/${id}?autoplay=1`,
+      watchUrl: `https://www.dailymotion.com/video/${id}`,
+    };
+  }
+  return null;
+}
+
 /* Map AniList media to the site's title shape. is18plus is a SERVER rule:
    true when the genres include "Ecchi" (mature-but-not-hentai stays visible
    with an 18+ tag). isAdult titles never reach this mapper — every query
@@ -350,6 +397,7 @@ export function mediaView(media) {
     popularity: media.popularity != null ? Number(media.popularity) : null,
     favourites: media.favourites != null ? Number(media.favourites) : null,
     nextAiringEpisode: media.nextAiringEpisode || null,
+    trailer: normalizeTrailer(media.trailer),
     is18plus: genres.includes("Ecchi"),
     ...resolveTmdbInfo({
       anilistId: media.id,
@@ -372,6 +420,10 @@ export const LIVE_DETAIL_FIELDS = `
       role
       node { name { full } image { large } }
       voiceActors(language: JAPANESE) { name { full } image { large } }
+      voiceActorRoles(language: JAPANESE, sort: [RELEVANCE, ID]) {
+        roleNotes
+        voiceActor { name { full } image { large } }
+      }
     }
   }
   relations {
@@ -389,7 +441,55 @@ export const LIVE_DETAIL_FIELDS = `
     }
   }
   tags { name rank isMediaSpoiler }
+  streamingEpisodes { title thumbnail }
 `;
+
+const MINOR_VA_ROLE_RE = /\b(child|young|kid|teen|boy|girl|infant|baby|flashback)\b/i;
+
+function selectMainVoiceActor(edge) {
+  if (!edge || typeof edge !== "object") return null;
+  if (Array.isArray(edge.voiceActorRoles) && edge.voiceActorRoles.length) {
+    const main = edge.voiceActorRoles.find(
+      (r) => r && r.voiceActor && r.voiceActor.name && !MINOR_VA_ROLE_RE.test(String(r.roleNotes || ""))
+    );
+    if (main && main.voiceActor) return main.voiceActor;
+    const first = edge.voiceActorRoles.find((r) => r && r.voiceActor);
+    if (first && first.voiceActor) return first.voiceActor;
+  }
+  return Array.isArray(edge.voiceActors) ? edge.voiceActors[0] || null : null;
+}
+
+function parseStreamingEpisodes(streamingEpisodes) {
+  if (!Array.isArray(streamingEpisodes) || !streamingEpisodes.length) {
+    return { episodeTitles: {}, episodesList: [] };
+  }
+  const episodeTitles = {};
+  const episodesList = [];
+  for (let i = 0; i < streamingEpisodes.length; i++) {
+    const raw = streamingEpisodes[i];
+    const rawTitle = raw && typeof raw.title === "string" ? raw.title.trim() : "";
+    if (!rawTitle) continue;
+    let epNum = i + 1;
+    let cleanTitle = rawTitle;
+    const m = rawTitle.match(/^(?:Episode|Ep\.?)\s*(\d+)\s*[-–:]\s*(.+)$/i)
+      || rawTitle.match(/^(\d+)\s*[-–:]\s*(.+)$/);
+    if (m) {
+      epNum = Number(m[1]);
+      cleanTitle = m[2].trim();
+    }
+    if (!Number.isFinite(epNum) || epNum <= 0 || !cleanTitle) continue;
+    if (!episodeTitles[epNum]) {
+      episodeTitles[epNum] = cleanTitle;
+      episodesList.push({
+        ep_num: epNum,
+        title: cleanTitle,
+        thumbnail: raw.thumbnail && /^https:\/\//i.test(raw.thumbnail) ? raw.thumbnail : null,
+      });
+    }
+  }
+  episodesList.sort((a, b) => a.ep_num - b.ep_num);
+  return { episodeTitles, episodesList };
+}
 
 /* Map a detail response onto the site shape: everything mediaView exposes,
    plus the live-detail metadata. Studios are animation studios only;
@@ -414,7 +514,7 @@ export function liveDetailView(media) {
   const characters = characterEdges.slice(0, 6)
     .map((edge) => {
       const node = (edge && edge.node) || {};
-      const va = edge && Array.isArray(edge.voiceActors) ? edge.voiceActors[0] : null;
+      const va = selectMainVoiceActor(edge);
       return {
         name: (node.name && node.name.full) || null,
         image: localCoverUrl(node.image && node.image.large),
@@ -451,15 +551,19 @@ export function liveDetailView(media) {
     })
     .filter(Boolean);
 
-  const tags = Array.isArray(media.tags)
+  const rawTags = Array.isArray(media.tags)
     ? media.tags
         .map((t) => ({
           name: t.name || null,
           rank: t.rank != null ? Number(t.rank) : null,
           isMediaSpoiler: !!t.isMediaSpoiler,
         }))
-        .filter((t) => t.name)
+        .filter((t) => t.name && !t.isMediaSpoiler)
+        .sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
     : [];
+  const highRankTags = rawTags.filter((t) => t.rank == null || t.rank >= 75);
+  const tags = (highRankTags.length ? highRankTags : rawTags.filter((t) => t.rank == null || t.rank >= 60)).slice(0, 15);
+  const { episodeTitles, episodesList } = parseStreamingEpisodes(media.streamingEpisodes);
 
   /* Recommendations ("More Like This"). A node whose mediaRecommendation is
      null (deleted/unavailable media) or that points at the title itself is
@@ -505,6 +609,8 @@ export function liveDetailView(media) {
     relations,
     recommendations,
     tags,
+    episodeTitles,
+    episodesList,
     banner: localCoverUrl(media.bannerImage) || base.banner,
   };
 }
@@ -546,7 +652,7 @@ const SEARCH_SNAPSHOT_STALE_TTL_MS = 24 * 60 * 60 * 1000;
 /* Keep a cold search inside the browser's 10s API timeout: two 4s attempts
    plus the retry delay (~8.4s), instead of the default 2 x 8s that the
    browser aborts mid-flight and reports as a failed search. */
-const SEARCH_SNAPSHOT_ANILIST = { timeoutMs: 4000, attempts: 2 };
+const SEARCH_SNAPSHOT_ANILIST = { timeoutMs: 3500, attempts: 2 };
 
 /* In-flight snapshot builds, keyed by the normalized query. The search page
    fires concurrent /api/search calls (dropdown + grid); without dedup every
@@ -588,7 +694,8 @@ async function buildSearchSnapshot(q) {
     seen.add(media.id);
     items.push(mediaView(media));
   }
-  return rankSearchItems(items, q);
+  const ranked = rankSearchItems(items, q);
+  return filterRelevantSearchItems(ranked, q);
 }
 
 /* Token fallback for empty searches: AniList's SEARCH_MATCH is phrase-ish —
@@ -742,6 +849,36 @@ function searchSecondaryBoost(item, refYear) {
     : 0;
   const statusBoost = status === "RELEASING" ? 25 : 0;
   return recencyBoost + popBoost + statusBoost;
+}
+
+function itemBestMatchScore(item, qRawLower, qNorm, qSigTokens, qAllTokens) {
+  const candidates = itemTitleCandidates(item);
+  let matchScore = 0;
+  for (const cand of candidates) {
+    const s = scoreCandidateMatch(cand, qRawLower, qNorm, qSigTokens, qAllTokens);
+    if (s > matchScore) matchScore = s;
+  }
+  return matchScore;
+}
+
+/* Drop completely unrelated AniList fuzzy matches (e.g. "Bleach: Fade to Black"
+   or commercials returned for "Your Name" due to description/romaji-subtitle
+   hits) whenever strong title matches exist. */
+function filterRelevantSearchItems(items, query) {
+  if (!Array.isArray(items) || items.length <= 1) return items || [];
+  const qRawLower = String(query || "").trim().toLowerCase();
+  if (!qRawLower) return items;
+  const qNorm = normalizeSearchText(qRawLower);
+  const qAllTokens = tokenizeSearchText(qRawLower);
+  const qSigTokens = significantQueryTokens(qRawLower);
+
+  const scored = items.map((item) => ({
+    item,
+    matchScore: itemBestMatchScore(item, qRawLower, qNorm, qSigTokens, qAllTokens),
+  }));
+  const hasStrongMatch = scored.some((entry) => entry.matchScore >= 4000);
+  if (!hasStrongMatch) return items;
+  return scored.filter((entry) => entry.matchScore > 0).map((entry) => entry.item);
 }
 
 /* Pure search ranking: exact > prefix > phrase/all-token > partial/fuzzy token,
@@ -1266,19 +1403,106 @@ async function yearCount(year, genres, formats, statuses, tags = [], season = nu
   return build;
 }
 
-/* Replace AniList's capped pageInfo with one built from the real year count.
-   Returns the ORIGINAL pageInfo unchanged when there is no year filter, the
+async function buildFilteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
+  const args = ["type: ANIME", "isAdult: false", "format_not: MUSIC"];
+  const vars = { page: 1, perPage: YEAR_COUNT_PAGE_SIZE };
+  if (genres.length) { args.push("genre_in: $genre"); vars.genre = genres; }
+  if (formats.length) { args.push("format_in: $format"); vars.format = formats; }
+  if (statuses.length) { args.push("status_in: $status"); vars.status = statuses; }
+  if (tags.length) { args.push("tag_in: $tag"); vars.tag = tags; }
+  if (season) { args.push("season: $season"); vars.season = season; }
+  if (minScore != null) { args.push("averageScore_greater: $minScore"); vars.minScore = minScore; }
+  if (maxScore != null) { args.push("averageScore_lesser: $maxScore"); vars.maxScore = maxScore; }
+  if (startAfter != null) { args.push("startDate_greater: $startAfter"); vars.startAfter = startAfter; }
+  if (startBefore != null) { args.push("startDate_lesser: $startBefore"); vars.startBefore = startBefore; }
+  const varDecls = ["$page: Int", "$perPage: Int"];
+  if (vars.genre) varDecls.push("$genre: [String]");
+  if (vars.format) varDecls.push("$format: [MediaFormat]");
+  if (vars.status) varDecls.push("$status: [MediaStatus]");
+  if (vars.tag) varDecls.push("$tag: [String]");
+  if (vars.season) varDecls.push("$season: MediaSeason");
+  if (vars.minScore != null) varDecls.push("$minScore: Int");
+  if (vars.maxScore != null) varDecls.push("$maxScore: Int");
+  if (vars.startAfter != null) varDecls.push("$startAfter: FuzzyDateInt");
+  if (vars.startBefore != null) varDecls.push("$startBefore: FuzzyDateInt");
+  const query = `query (${varDecls.join(", ")}) {
+    Page(page: $page, perPage: $perPage) {
+      ${PAGE_INFO_FIELDS}
+      media(${args.join(", ")}) { id isAdult format }
+    }
+  }`;
+
+  const fetchCountPage = async (p) => {
+    const data = await anilistQuery(query, { ...vars, page: p }, YEAR_COUNT_LIVE_TTL_MS, { timeoutMs: 4000, attempts: 1 });
+    const pageData = data && data.Page;
+    const rawMedia = (pageData && Array.isArray(pageData.media)) ? pageData.media : [];
+    const mediaCount = rawMedia.filter((item) => item && item.id != null && !isAdultMedia(item) && !isMusicMedia(item)).length;
+    return { mediaCount, rawCount: rawMedia.length, pageInfo: pageData && pageData.pageInfo };
+  };
+
+  const p100 = await fetchCountPage(100);
+  if (p100.rawCount >= YEAR_COUNT_PAGE_SIZE) {
+    const reported = Number(p100.pageInfo && p100.pageInfo.total);
+    return Number.isFinite(reported) && reported > YEAR_COUNT_CAP_TOTAL ? reported : YEAR_COUNT_CAP_TOTAL;
+  }
+  if (p100.rawCount > 0) {
+    return 99 * YEAR_COUNT_PAGE_SIZE + p100.mediaCount;
+  }
+
+  let low = 1;
+  let high = 99;
+  let lastPage = 0;
+  let lastCount = 0;
+  while (low <= high) {
+    const mid = (low + high) >> 1;
+    const res = await fetchCountPage(mid);
+    if (res.rawCount > 0) {
+      lastPage = mid;
+      lastCount = res.mediaCount;
+      if (res.rawCount < YEAR_COUNT_PAGE_SIZE) break;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+  if (lastPage === 0) return null;
+  return (lastPage - 1) * YEAR_COUNT_PAGE_SIZE + lastCount;
+}
+
+async function filteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
+  const key = yearCountKey(0, genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
+  const hit = yearCountGet(key);
+  if (hit != null) return hit;
+
+  const running = yearCountInFlight.get(key);
+  if (running) return running;
+
+  const build = buildFilteredCount(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore)
+    .then((count) => {
+      if (count != null) yearCountSet(key, count, YEAR_COUNT_LIVE_TTL_MS);
+      return count;
+    })
+    .finally(() => {
+      yearCountInFlight.delete(key);
+    });
+  yearCountInFlight.set(key, build);
+  return build;
+}
+
+/* Replace AniList's capped pageInfo with one built from the real filtered count.
+   Returns the ORIGINAL pageInfo unchanged when there are no filters, the
    reported total is not capped, or the count could not be measured — so a
-   failure degrades to the current behavior instead of failing the request.
-   The Phase 2 filters are passed into the count's filter set too: AniList
-   supports score/season/tag/date args, so a year view with any of them still
-   gets a real total (and a filter it could not count falls back to capped). */
+   failure degrades to the current behavior instead of failing the request. */
 export async function withRealYearTotal(pageInfo, opts = {}) {
   const {
     year, genres, formats, statuses, tags, season,
     minScore, maxScore, startAfter, startBefore,
   } = normalizeBrowseArgs(opts);
-  if (!year) return pageInfo;
+  const hasFilter = Boolean(
+    year || genres.length || formats.length || statuses.length || tags.length ||
+    season || minScore != null || maxScore != null || startAfter != null || startBefore != null
+  );
+  if (!hasFilter) return pageInfo;
   const reportedTotal = Number(pageInfo && pageInfo.total);
   if (!(reportedTotal >= YEAR_COUNT_CAP_TOTAL)) return pageInfo;
 
@@ -1286,7 +1510,9 @@ export async function withRealYearTotal(pageInfo, opts = {}) {
      already in hand, so degrade to AniList's own (capped) pageInfo. */
   let count;
   try {
-    count = await yearCount(year, genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
+    count = year
+      ? await yearCount(year, genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore)
+      : await filteredCount(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
   } catch {
     return pageInfo;
   }
@@ -1648,16 +1874,41 @@ export async function getLiveTitle(anilistId) {
   return liveDetailView(media);
 }
 
-/* GET /api/airing — episodes aired in the last 7 days, newest first.
-   24 per page, 10-minute cache. Adult and MUSIC media are skipped
-   server-side. */
+/* Fetch just the validated trailer for a curated/catalog AniList ID, cached 1h. */
+export async function getLiveTrailer(anilistId) {
+  let id = Number(anilistId);
+  if (!Number.isFinite(id) || id <= 0) return null;
+  id = LIVE_ID_ALIASES[id] || id;
+  const fullQuery = `query ($id: Int) {
+    Media(id: $id, type: ANIME, isAdult: false, format_not: MUSIC) { ${LIVE_DETAIL_FIELDS} }
+  }`;
+  const fullHit = cacheGet(JSON.stringify({ query: fullQuery, variables: { id: Math.trunc(id) } }));
+  if (fullHit && fullHit.Media) {
+    return normalizeTrailer(fullHit.Media.trailer);
+  }
+  const query = `query ($id: Int) {
+    Media(id: $id, type: ANIME, isAdult: false, format_not: MUSIC) { id trailer { id site thumbnail } }
+  }`;
+  try {
+    const data = await anilistQuery(query, { id: Math.trunc(id) }, LIVE_TITLE_TTL_MS, { timeoutMs: 2000, attempts: 1 });
+    return data && data.Media ? normalizeTrailer(data.Media.trailer) : null;
+  } catch {
+    return null;
+  }
+}
+
+/* GET /api/airing — episodes airing today and over the next 7 days in
+   chronological order. 50 per page, 10-minute cache. Adult and MUSIC media
+   are skipped server-side, and each row's media.episodes reflects the listed
+   episode so SUB counts match the scheduled episode. */
 export async function getAiringSchedule(page = 1, nowSec = Math.floor(Date.now() / 1000)) {
   const pageNum = Number(page);
   const safePage = Number.isFinite(pageNum) && pageNum > 0 ? Math.floor(pageNum) : 1;
+  const startOfTodaySec = Math.floor(nowSec / 86400) * 86400;
   const query = `query ($page: Int, $perPage: Int, $airingAt_greater: Int, $airingAt_lesser: Int) {
     Page(page: $page, perPage: $perPage) {
       ${PAGE_INFO_FIELDS}
-      airingSchedules(airingAt_greater: $airingAt_greater, airingAt_lesser: $airingAt_lesser, sort: TIME_DESC) {
+      airingSchedules(airingAt_greater: $airingAt_greater, airingAt_lesser: $airingAt_lesser, sort: TIME) {
         airingAt episode
         media { ${MEDIA_FIELDS} }
       }
@@ -1665,9 +1916,9 @@ export async function getAiringSchedule(page = 1, nowSec = Math.floor(Date.now()
   }`;
   const vars = {
     page: safePage,
-    perPage: 24,
-    airingAt_greater: nowSec - 7 * 24 * 3600,
-    airingAt_lesser: nowSec,
+    perPage: 50,
+    airingAt_greater: startOfTodaySec,
+    airingAt_lesser: startOfTodaySec + 7 * 24 * 3600,
   };
   const data = await anilistQuery(query, vars);
   const pageData = data && data.Page;
@@ -1675,7 +1926,27 @@ export async function getAiringSchedule(page = 1, nowSec = Math.floor(Date.now()
   return {
     results: rows
       .filter((r) => r && r.media && (!r.media.type || r.media.type === "ANIME") && !isAdultMedia(r.media) && !isMusicMedia(r.media))
-      .map((r) => ({ airingAt: r.airingAt, episode: r.episode, media: mediaView(r.media) })),
+      .map((r) => {
+        const view = mediaView(r.media);
+        const epNum = r.episode != null ? Number(r.episode) : null;
+        if (view && Number.isFinite(epNum) && epNum > 0) {
+          view.episodes = epNum;
+          view.subEpisodes = epNum;
+        }
+        return { airingAt: r.airingAt, episode: r.episode, media: view };
+      }),
     pageInfo: (pageData && pageData.pageInfo) || { total: 0, currentPage: 1, lastPage: 1, hasNextPage: false },
   };
+}
+
+/* Background cache warmer for high-traffic landing/browse/schedule endpoints
+   so cold visits respond in <1s. Runs safely with Promise.allSettled. */
+export async function warmAniListCaches() {
+  await Promise.allSettled([
+    browseAniList({ sort: "trending", page: 1 }),
+    browseAniList({ sort: "popular", page: 1 }),
+    browseAniList({ sort: "top", page: 1 }),
+    getAiringSchedule(1),
+    getAniListGenres(),
+  ]);
 }

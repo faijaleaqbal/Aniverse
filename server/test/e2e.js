@@ -7064,6 +7064,104 @@ async function runTests() {
       assert.equal(oversizedJson.ok, false);
     });
 
+    await test("Part 2: trailers, main VA selection, tag filtering, and episode titles on /api/live/:id", async () => {
+      const detail = fakeMedia({
+        id: 1735,
+        idMal: 1735,
+        title: { romaji: "NARUTO: Shippuuden", english: "Naruto: Shippuden", native: null },
+        trailer: { id: "1dy2zPPrKD0", site: "youtube", thumbnail: "https://i.ytimg.com/vi/1dy2zPPrKD0/hqdefault.jpg" },
+        characters: {
+          edges: [
+            {
+              role: "MAIN",
+              node: { name: { full: "Kakashi Hatake" }, image: { large: "https://s4.anilist.co/kakashi.jpg" } },
+              voiceActors: [
+                { name: { full: "Mutsumi Tamura" }, image: { large: "https://s4.anilist.co/tamura.jpg" } },
+                { name: { full: "Kazuhiko Inoue" }, image: { large: "https://s4.anilist.co/inoue.jpg" } },
+              ],
+              voiceActorRoles: [
+                { roleNotes: "Child", voiceActor: { name: { full: "Mutsumi Tamura" }, image: { large: "https://s4.anilist.co/tamura.jpg" } } },
+                { roleNotes: null, voiceActor: { name: { full: "Kazuhiko Inoue" }, image: { large: "https://s4.anilist.co/inoue.jpg" } } },
+              ],
+            },
+          ],
+        },
+        tags: [
+          { name: "Ninja", rank: 96, isMediaSpoiler: false },
+          { name: "Cultivation", rank: 70, isMediaSpoiler: false },
+          { name: "Kaiju", rank: 54, isMediaSpoiler: true },
+          { name: "Gender Bending", rank: 29, isMediaSpoiler: false },
+        ],
+        streamingEpisodes: [
+          { title: "Episode 1 - Homecoming", thumbnail: "https://img1.ak.crunchyroll.com/ep1.jpg" },
+          { title: "Episode 2 - The Akatsuki Makes Its Move", thumbnail: "https://img1.ak.crunchyroll.com/ep2.jpg" },
+        ],
+      });
+      mockAniList({ mediaById: { 1735: detail } });
+
+      const res = await fetch(`${baseUrl}/api/live/1735`);
+      assert.equal(res.status, 200);
+      const { title } = await res.json();
+      assert.equal(title.trailer.id, "1dy2zPPrKD0");
+      assert.equal(title.trailer.site, "youtube");
+      assert.ok(title.trailer.embedUrl.includes("youtube-nocookie.com/embed/1dy2zPPrKD0"));
+      assert.equal(title.characters[0].voiceActor.name, "Kazuhiko Inoue", "main/adult VA wins over child VA");
+      assert.deepEqual(title.tags.map((t) => t.name), ["Ninja"], "spoiler and <75 rank tags are filtered out");
+      assert.equal(title.episodeTitles[1], "Homecoming");
+      assert.equal(title.episodeTitles[2], "The Akatsuki Makes Its Move");
+      resetAniListMock();
+    });
+
+    await test("Part 2: /api/search drops unrelated fuzzy noise when strong matches exist", async () => {
+      mockAniList({
+        mediaList: [
+          fakeMedia({ id: 97962, idMal: 97962, title: { romaji: "Suntory Minami Alps", english: "Suntory Minami Alps", native: null } }),
+          fakeMedia({ id: 21519, idMal: 32281, title: { romaji: "Kimi no Na wa.", english: "Your Name.", native: "君の名は。" } }),
+          fakeMedia({ id: 4835, idMal: 4835, title: { romaji: "BLEACH: Fade to Black - Kimi no Na wo Yobu", english: "Bleach the Movie: Fade to Black", native: null } }),
+        ],
+      });
+      const res = await fetch(`${baseUrl}/api/search?q=Your%20Name`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.deepEqual(data.results.map((r) => r.anilistId), [21519], "unrelated Bleach/Suntory results are filtered out");
+      resetAniListMock();
+    });
+
+    await test("Part 2: /api/airing and /schedule return today + upcoming 7 days chronologically with matching SUB counts", async () => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      mockAniList({
+        airing: [
+          { airingAt: nowSec + 3600, episode: 7, media: fakeMedia({ id: 901, idMal: 901, episodes: 12 }) },
+        ],
+      });
+      const res = await fetch(`${baseUrl}/api/airing`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.results[0].episode, 7);
+      assert.equal(data.results[0].media.episodes, 7, "media.episodes matches listed episode for SUB count");
+      assert.ok(anilistRequests[0].query.includes("sort: TIME"), "airing schedule is chronological");
+
+      const schedRes = await fetch(`${baseUrl}/schedule`);
+      assert.equal(schedRes.status, 200);
+      const schedHtml = await schedRes.text();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      assert.ok(schedHtml.includes(`datetime="${todayIso}"`), "/schedule includes today in chronological dates");
+      resetAniListMock();
+    });
+
+    await test("Part 2: /api/browse?genre=Action resolves real filtered count instead of 5000 cap", async () => {
+      const all = Array.from({ length: 185 }, (_, i) =>
+        fakeMedia({ id: 700000 + i, idMal: 700000 + i, genres: ["Action"] })
+      );
+      mockAniList({ allMedia: all, alwaysFull: true });
+      const res = await fetch(`${baseUrl}/api/browse?genre=Action`);
+      assert.equal(res.status, 200);
+      const data = await res.json();
+      assert.equal(data.pageInfo.total, 185, "filtered genre count resolves real total");
+      assert.equal(data.pageInfo.lastPage, 16, "185 / 12 = 16 pages");
+      resetAniListMock();
+    });
+
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);
   } finally {
     if (server) {
