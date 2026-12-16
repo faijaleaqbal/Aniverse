@@ -94,7 +94,7 @@
     <div class="info-section">
       <h2>What we collect</h2>
       <p><strong>Account data (only if you create an account).</strong> Your email address, display name, and a password hash — never your password in plain text. If you sign in with Google, Discord, MyAnimeList, or AniList, we store the provider name and your provider account ID so we can recognise you next time; the provider only confirms your identity and returns your name and email.</p>
-      <p><strong>Your activity (only while logged in).</strong> Your watchlist, watch history, episode progress, reminders, and comments. Signed-out visitors generate none of this.</p>
+      <p><strong>Your activity (while logged in).</strong> Your watchlist, watch history, episode progress, reminders, and comments are saved to your account. For signed-out / guest visitors, watch progress, guest watchlist entries, and episode reminders are stored locally in your own browser (<code>localStorage</code>) and are not sent to our servers.</p>
       <p><strong>Session records.</strong> When you log in, the server creates a session record holding a random token, your user ID, an expiry date, and the IP address and browser (user agent) seen at login. This is what keeps you logged in and lets us spot session abuse.</p>
     </div>
     <div class="info-section">
@@ -107,6 +107,7 @@
         <li><strong>av_session</strong> (cookie): the random session token described above. It is set only when you log in, lasts 30 days, and is extended by another 30 days when you visit while fewer than 7 days remain. Logging out deletes the session immediately.</li>
         <li><strong>av_theme</strong> (local storage): your light/dark theme choice, stored only in your own browser.</li>
         <li><strong>av_reminders</strong> (local storage): episode reminders you set, stored only in your own browser.</li>
+        <li><strong>av_guest_watchlist &amp; av_watch_progress</strong> (local storage): guest watchlist entries and local episode playback progress, stored only in your own browser when browsing without an account.</li>
       </ul>
       <p>Clearing cookies or local storage removes these from your device; clearing the session cookie signs you out.</p>
     </div>
@@ -122,7 +123,7 @@
     </div>
     <div class="info-section">
       <h2>Your choices and data requests</h2>
-      <p>You can log out at any time, which ends your session immediately. To ask about, correct, or delete your account data, reach out on our Discord server — join the server and DM a moderator, and tell us the email address on the account so we can find it. We will confirm the request belongs to you before acting on it. We do not offer email support.</p>
+      <p>You can log out at any time, which ends your session immediately. To ask about, correct, or delete your account data, email <a href="mailto:contact@aniflick.duckdns.org">contact@aniflick.duckdns.org</a> or reach out on our Discord server — join the server and DM a moderator, and tell us the email address on the account so we can find it. We will confirm the request belongs to you before acting on it.</p>
       <p><a href="https://discord.com/invite/48yKxyar5g" target="_blank" rel="noopener" class="discord-cta-btn">Join our Discord server</a></p>
     </div>
     <div class="info-section">
