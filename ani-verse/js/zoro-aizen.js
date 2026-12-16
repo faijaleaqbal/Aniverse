@@ -2688,7 +2688,62 @@
       }
       return `watch?slug=${encodeURIComponent(item.slug)}&ep=${encodeURIComponent(ep)}${tParam}`;
     }
-    function renderContinueItems(items) {
+    function dedupeContinueItems(items) {
+      if (!Array.isArray(items) || items.length <= 1) return Array.isArray(items) ? items : [];
+      const pickBetter = (a, b) => {
+        const aTime = Number(a.updatedAt) || 0;
+        const bTime = Number(b.updatedAt) || 0;
+        if (bTime !== aTime) return bTime > aTime ? b : a;
+        const aEp = Number(a.episodeNum) || 0;
+        const bEp = Number(b.episodeNum) || 0;
+        if (bEp !== aEp) return bEp > aEp ? b : a;
+        const aPos = Number(a.positionSec) || 0;
+        const bPos = Number(b.positionSec) || 0;
+        if (bPos !== aPos) return bPos > aPos ? b : a;
+        return b.slug && !a.slug ? b : a;
+      };
+      const identityOf = (item) => {
+        const ani = Number(item && item.anilistId);
+        if (ani > 0) return `anilist:${ani}`;
+        const live = Number(item && item.liveId);
+        if (live > 0) return `anilist:${live}`;
+        const mal = Number(item && item.malId);
+        if (mal > 0) return `mal:${mal}`;
+        if (item && item.slug) return `slug:${String(item.slug).trim().toLowerCase()}`;
+        return `title:${String((item && item.titleName) || "").trim().toLowerCase()}`;
+      };
+      const titleEpOf = (item) => {
+        const name = String((item && item.titleName) || "").trim().toLowerCase();
+        if (!name) return "";
+        return `${name}::${Number(item && item.episodeNum) || 1}`;
+      };
+      const result = [];
+      const byId = new Map();
+      const byTitleEp = new Map();
+      for (const item of items) {
+        if (!item) continue;
+        const idKey = identityOf(item);
+        const teKey = titleEpOf(item);
+        let idx = byId.get(idKey);
+        if (idx === undefined && teKey) idx = byTitleEp.get(teKey);
+        if (idx === undefined) {
+          idx = result.length;
+          result.push(item);
+          byId.set(idKey, idx);
+          if (teKey) byTitleEp.set(teKey, idx);
+        } else {
+          const winner = pickBetter(result[idx], item);
+          result[idx] = winner;
+          byId.set(idKey, idx);
+          byId.set(identityOf(winner), idx);
+          if (teKey) byTitleEp.set(teKey, idx);
+        }
+      }
+      return result;
+    }
+
+    function renderContinueItems(rawItems) {
+      const items = dedupeContinueItems(rawItems);
       const latest = items.find((item) => (item.slug || item.liveId) && viewerCanResume(item.positionSec, item.durationSec));
       if (lead) {
         if (!latest) hideResumeLead();
@@ -2780,6 +2835,8 @@
             byKey.set(key, {
               slug: live ? null : key,
               liveId: live ? live[1] : null,
+              anilistId: Number(record.anilistId) > 0 ? Number(record.anilistId) : (live ? Number(live[1]) : null),
+              malId: Number(record.malId) > 0 ? Number(record.malId) : null,
               titleName: record.title || null,
               episodeNum: epNum,
               positionSec: pos,
@@ -2801,8 +2858,8 @@
         return;
       }
 
-      // Hydrate missing metadata (e.g. legacy localStorage entries without title/cover)
-      const missing = localItems.filter((it) => !it.titleName || !it.cover);
+      // Hydrate missing metadata (e.g. legacy localStorage entries without title/cover/anilistId)
+      const missing = localItems.filter((it) => !it.titleName || !it.cover || (localItems.length > 1 && !it.anilistId && !it.liveId));
       if (missing.length > 0) {
         await Promise.all(missing.map(async (it) => {
           try {
@@ -2814,12 +2871,15 @@
               const t = res.data.title;
               it.titleName = it.titleName || displayTitleName(t);
               it.cover = it.cover || t.cover || t.coverLocal || t.banner || t.bannerLocal || null;
+              if (!it.anilistId && Number(t.anilistId) > 0) it.anilistId = Number(t.anilistId);
+              if (!it.malId && Number(t.malId) > 0) it.malId = Number(t.malId);
             }
           } catch {}
         }));
         if (ticket !== continueRailRequest) return;
       }
 
+      localItems = dedupeContinueItems(localItems);
       renderContinueItems(localItems);
       return;
     }
@@ -4997,6 +5057,11 @@
 
     const SS_SERVER_KEY = "av_player_server";
     const SS_SERVER_MAP_KEY = "av_player_server_by_title";
+    /* The Hindi server is a preference, not a per-title accident: Vidstream-3
+       and Nxsha are the same Hindi audio under different player names, so
+       choosing either one carries to every later title (and to the other
+       name when the first can't serve the episode). */
+    const LS_HINDI_PREF_KEY = "av_hindi_pref";
     const BACKUP_ORIGIN = "https://embed.animetvplus.site";
     const MEGAPLAY_ORIGIN = "https://megaplay.buzz";
     
@@ -5023,6 +5088,52 @@
         else map[key] = server;
         sessionStorage.setItem(SS_SERVER_MAP_KEY, JSON.stringify(map));
       } catch {}
+    }
+
+    function readHindiPreference() {
+      try { return localStorage.getItem(LS_HINDI_PREF_KEY) === "1"; } catch { return false; }
+    }
+    function writeHindiPreference(on) {
+      try {
+        if (on) localStorage.setItem(LS_HINDI_PREF_KEY, "1");
+        else localStorage.removeItem(LS_HINDI_PREF_KEY);
+      } catch {}
+    }
+
+    /* The Hindi server to use for this title: Vidstream-3 when it can serve
+       the episode, otherwise Nxsha (the same Hindi audio under the other
+       player name) when the sweep map carries the title. */
+    function pickHindiServerForTitle() {
+      if (!hasHindiPlayers(titleData)) return null;
+      if (vidstream3State === "unavailable") {
+        return titleData.hindiNitro === true ? NXSHA_SERVER_ID : null;
+      }
+      if (titleData.hindiNitro === true && vidstream3State === "available") return VIDSTREAM3_SERVER_ID;
+      if (vidstream3State === "available") return VIDSTREAM3_SERVER_ID;
+      return titleData.hindiNitro === true ? NXSHA_SERVER_ID : VIDSTREAM3_SERVER_ID;
+    }
+
+    /* Apply the global Hindi preference after the title loads, before the
+       first episode. Returns a notice to show, or null. */
+    function applyHindiPreferenceOnStart() {
+      if (!readHindiPreference()) return null;
+      const target = pickHindiServerForTitle();
+      if (!target) {
+        if (activeServer !== "zoko") {
+          activeServer = "zoko";
+          writeTitleServer(progressKey, "zoko");
+          applyIframeSandbox("zoko");
+        }
+        applyServerUI();
+        return "Hindi isn't available for this title, so it's playing in English/Sub. Pick a server above if you prefer another one.";
+      }
+      if (activeServer === target) return null;
+      activeServer = target;
+      writeTitleServer(progressKey, target);
+      applyIframeSandbox(target);
+      applyServerUI();
+      const label = target === NXSHA_SERVER_ID ? "Nxsha" : "Vidstream-3";
+      return `Hindi preference carried over — switched to ${label} (Hindi).`;
     }
 
     let activeServer = "zoko";
@@ -5340,7 +5451,7 @@
         return false;
       }
       if (overlay) overlay.hidden = true;
-      switchServer("backup");
+      switchServer("backup", false);
       showBackupNote(noticeMessage || "Main player isn't responding — switched to TVplus player.");
       return true;
     }
@@ -5378,7 +5489,7 @@
       const nextServer = pickWorkingFallbackServer(fromServer);
       if (!nextServer) return false;
       if (overlay) overlay.hidden = true;
-      switchServer(nextServer);
+      switchServer(nextServer, false);
       const msg = noticeMessage || (isHindiServer(fromServer)
         ? "Hindi is unavailable for this title. Switched to the default player."
         : "Selected player is not available — switched to a working player.");
@@ -5549,12 +5660,21 @@
       }, HINDI_NO_LOAD_TIMEOUT_MS);
     }
 
-    function switchServer(server) {
+    function switchServer(server, explicit = true) {
       if (server !== "zoko" && server !== "backup" && server !== ANIMEGG_SERVER_ID && !isHindiServer(server)) return;
       if (isHindiServer(server) && !hasHindiPlayers(titleData)) return;
       if (server === VIDSTREAM3_SERVER_ID && vidstream3State === "unavailable") return;
       if (server === NXSHA_SERVER_ID && (!titleData || titleData.hindiNitro !== true)) return;
       if (server === activeServer) return;
+      
+      /* Server choice is remembered per title, but the Hindi choice is a
+         global preference: a Hindi player sticks with you across titles, and
+         an explicit non-Hindi choice clears it. Automatic fallbacks don't
+         clear it — they shouldn't undo the user's preference. */
+      if (isHindiServer(server)) writeHindiPreference(true);
+      else if (explicit && (server === "zoko" || server === "backup" || server === ANIMEGG_SERVER_ID || server === "megaplay")) {
+        writeHindiPreference(false);
+      }
       
       loadToken++;
       loadInFlight = false;
@@ -5746,6 +5866,10 @@
         const entry = { t: Math.floor(pos), d: Math.floor(dur || 0), at: Date.now() };
         if (title) entry.title = title;
         if (cover) entry.cover = cover;
+        const ani = Number(meta && meta.anilistId) || Number(prev.anilistId) || 0;
+        const mal = Number(meta && meta.malId) || Number(prev.malId) || 0;
+        if (ani > 0) entry.anilistId = ani;
+        if (mal > 0) entry.malId = mal;
         map[`${slug}:${ep}`] = entry;
         
         const keys = Object.keys(map);
@@ -7762,6 +7886,7 @@
         const loaded = await loadTitleData();
         if (!loaded) return;
 
+        const preferenceMessage = applyHindiPreferenceOnStart();
         const hindiFallback = fallbackUnavailableHindiOnStart();
         
         if (activeServer === "zoko" && !(titleData && titleData.malId)) {
@@ -7774,7 +7899,8 @@
           }
         }
         await loadEpisode(currentEp, null);
-        if (hindiFallback) showFallbackNotice(hindiFallback);
+        const notice = preferenceMessage || hindiFallback;
+        if (notice && (!fallbackNote || fallbackNote.hidden)) showFallbackNotice(notice);
         return;
       }
       
@@ -7784,9 +7910,11 @@
         episodeDataPromise.catch(() => {});
         return;
       }
+      const preferenceMessage = applyHindiPreferenceOnStart();
       const hindiFallback = fallbackUnavailableHindiOnStart();
       await loadEpisode(currentEp, episodeDataPromise);
-      if (hindiFallback) showFallbackNotice(hindiFallback);
+      const notice = preferenceMessage || hindiFallback;
+      if (notice && (!fallbackNote || fallbackNote.hidden)) showFallbackNotice(notice);
     }
 
     (async () => {

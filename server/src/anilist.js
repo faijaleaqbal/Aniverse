@@ -1410,7 +1410,7 @@ async function yearCount(year, genres, formats, statuses, tags = [], season = nu
   return build;
 }
 
-async function buildFilteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
+function filteredQueryParts(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore) {
   const args = ["type: ANIME", "isAdult: false", "format_not: MUSIC"];
   const vars = { page: 1, perPage: YEAR_COUNT_PAGE_SIZE };
   if (genres.length) { args.push("genre_in: $genre"); vars.genre = genres; }
@@ -1430,6 +1430,16 @@ async function buildFilteredCount(genres, formats, statuses, tags = [], season =
   if (vars.maxScore != null) varDecls.push("$maxScore: Int");
   if (vars.startAfter != null) varDecls.push("$startAfter: FuzzyDateInt");
   if (vars.startBefore != null) varDecls.push("$startBefore: FuzzyDateInt");
+  return { args, vars, varDecls };
+}
+
+/* Count a filtered browse by partitioning it into AniList's disjoint formats.
+   A single Page query is capped at 5,000 entries / page 416 at perPage 50,
+   so each format is binary-searched independently (page 100 is the per-query
+   depth limit) and the totals are summed. Returns the partitions so the tail
+   paginator can fetch only the entries past the 5,000-entry cap. */
+async function buildFilteredPartitions(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
+  const { args, vars, varDecls } = filteredQueryParts(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
   // AniList reports a placeholder total on pages before the final page.
   // Count a disjoint set of formats, locating each final page by its rows.
   const countFormats = formats.length ? [...new Set(formats)] :
@@ -1449,7 +1459,7 @@ async function buildFilteredCount(genres, formats, statuses, tags = [], season =
         " pageInfo { hasNextPage } media(" + args.join(", ") + ", format: $format" + index + ") { id } }";
     });
     const query = "query (" + declarations.join(", ") + ") { " + fields.join(" ") + " }";
-    const data = await anilistQuery(query, parameters, YEAR_COUNT_LIVE_TTL_MS, { timeoutMs: 4000, attempts: 1 });
+    const data = await anilistQuery(query, parameters, YEAR_COUNT_LIVE_TTL_MS, { timeoutMs: 8000, attempts: 1 });
     for (let index = 0; index < pending.length; index++) {
       const part = pending[index];
       const page = parameters["page" + index];
@@ -1470,6 +1480,12 @@ async function buildFilteredCount(genres, formats, statuses, tags = [], season =
       }
     }
   }
+  return partitions;
+}
+
+async function buildFilteredCount(genres, formats, statuses, tags = [], season = null, minScore = null, maxScore = null, startAfter = null, startBefore = null) {
+  const partitions = await buildFilteredPartitions(genres, formats, statuses, tags, season, minScore, maxScore, startAfter, startBefore);
+  if (!partitions) return null;
   return partitions.reduce((total, part) => total + part.total, 0);
 }
 
@@ -1810,11 +1826,11 @@ export function normalizeBrowseArgs(query = {}) {
   };
 }
 
-export async function browseAniList(opts = {}) {
+async function buildBrowseQuery(browseArgs) {
   const {
     sort, genres, formats, statuses, tags, season, year,
     minScore, maxScore, startAfter, startBefore, page, perPage,
-  } = normalizeBrowseArgs(opts);
+  } = browseArgs;
   const args = ["type: ANIME", "sort: " + sort, "isAdult: false", "format_not: MUSIC"];
   const vars = { page, perPage };
   if (genres.length) { args.push("genre_in: $genre"); vars.genre = genres; }
@@ -1846,6 +1862,189 @@ export async function browseAniList(opts = {}) {
   }`;
   const data = await anilistQuery(query, vars, BROWSE_TTL_MS);
   return pageResult(data && data.Page);
+}
+
+export async function browseAniList(opts = {}) {
+  return buildBrowseQuery(normalizeBrowseArgs(opts));
+}
+
+/* Sort two AniList media objects the way the browse sorts order them.
+   AniList's own comparator is opaque, so the tail (past the 5,000-entry
+   offset cap) merges per-format pages and re-sorts with these keys; any
+   sort whose field is not in MEDIA_FIELDS falls back to popularity. */
+function compareBrowseMedia(sort, a, b) {
+  const left = a || {};
+  const right = b || {};
+  const dateValue = (media) => {
+    const start = media.startDate || {};
+    return (start.year || 0) * 10000 + (start.month || 0) * 100 + (start.day || 0);
+  };
+  const endDateValue = (media) => {
+    const end = media.endDate || {};
+    return (end.year || 0) * 10000 + (end.month || 0) * 100 + (end.day || 0);
+  };
+  switch (sort) {
+    case "POPULARITY_DESC":
+      return (right.popularity || 0) - (left.popularity || 0);
+    case "SCORE_DESC":
+      return (right.averageScore || 0) - (left.averageScore || 0)
+        || dateValue(right) - dateValue(left) || right.id - left.id;
+    case "START_DATE_DESC":
+      return dateValue(right) - dateValue(left) || right.id - left.id;
+    case "TITLE_ROMAJI":
+      return String(right.title?.romaji || "").localeCompare(String(left.title?.romaji || ""))
+        || right.id - left.id;
+    case "EPISODES_DESC":
+      return (right.episodes || 0) - (left.episodes || 0) || right.id - left.id;
+    case "FAVOURITES_DESC":
+      return (right.favourites || 0) - (left.favourites || 0) || right.id - left.id;
+    case "END_DATE_DESC":
+      return endDateValue(right) - endDateValue(left) || right.id - left.id;
+    default:
+      /* TRENDING_DESC and UPDATED_ON_DESC have no exposed rank field in
+         MEDIA_FIELDS; popularity keeps a stable, plausible order. */
+      return (right.popularity || 0) - (left.popularity || 0) || right.id - left.id;
+  }
+}
+
+/* Fetch a browse page past AniList's 5,000-entry offset cap. The filter is
+   split into its disjoint formats (each under the cap), pages are read from
+   every format in rounds until the requested global window is collected, and
+   the window is returned in the query's sort order. Returns null when the
+   window cannot be read (e.g. one format alone exceeds the cap). */
+export async function browseAniListTail(opts, pageInfo) {
+  const args = normalizeBrowseArgs(opts);
+  const count = Number(pageInfo && pageInfo.total);
+  if (!Number.isFinite(count) || count <= 0) return null;
+  const lastPage = Math.max(1, Math.ceil(count / args.perPage));
+  const page = Math.min(Math.max(1, args.page), lastPage);
+  const offset = (page - 1) * args.perPage;
+  const limit = Math.max(0, Math.min(args.perPage, count - offset));
+  const needed = offset + limit;
+
+  const partitions = await buildFilteredPartitions(
+    args.genres, args.formats, args.statuses, args.tags, args.season,
+    args.minScore, args.maxScore, args.startAfter, args.startBefore
+  );
+  if (!partitions || !partitions.length) return null;
+  const formats = partitions.map((part) => part.format);
+
+  const baseArgs = ["type: ANIME", "sort: " + args.sort, "isAdult: false", "format_not: MUSIC"];
+  const vars = {};
+  if (args.genres.length) { baseArgs.push("genre_in: $genre"); vars.genre = args.genres; }
+  if (args.formats.length) { baseArgs.push("format_in: $format"); vars.format = args.formats; }
+  if (args.statuses.length) { baseArgs.push("status_in: $status"); vars.status = args.statuses; }
+  if (args.tags.length) { baseArgs.push("tag_in: $tag"); vars.tag = args.tags; }
+  if (args.season) { baseArgs.push("season: $season"); vars.season = args.season; }
+  if (args.year) { baseArgs.push("seasonYear: $year"); vars.year = args.year; }
+  if (args.minScore != null) { baseArgs.push("averageScore_greater: $minScore"); vars.minScore = args.minScore; }
+  if (args.maxScore != null) { baseArgs.push("averageScore_lesser: $maxScore"); vars.maxScore = args.maxScore; }
+  if (args.startAfter != null) { baseArgs.push("startDate_greater: $startAfter"); vars.startAfter = args.startAfter; }
+  if (args.startBefore != null) { baseArgs.push("startDate_lesser: $startBefore"); vars.startBefore = args.startBefore; }
+  const varDecls = ["$perPage: Int"];
+  for (const key of Object.keys(vars)) varDecls.push("$" + key + ": " + (
+    key === "genre" ? "[String]"
+      : key === "format" ? "[MediaFormat]"
+        : key === "status" ? "[MediaStatus]"
+          : key === "tag" ? "[String]"
+            : key === "season" ? "MediaSeason"
+              : key === "year" ? "Int"
+                : key === "minScore" || key === "maxScore" ? "Int"
+                  : "FuzzyDateInt"
+  ));
+  formats.forEach((format, index) => {
+    varDecls.push(`$page${index}: Int`, `$format${index}: MediaFormat`);
+  });
+
+  const fields = formats.map((format, index) =>
+    `p${index}: Page(page: $page${index}, perPage: $perPage) { ${PAGE_INFO_FIELDS} ` +
+    `media(${baseArgs.join(", ")}, format: $format${index}) { ${MEDIA_FIELDS} } }`
+  );
+
+  const parameters = { ...vars, perPage: YEAR_COUNT_PAGE_SIZE };
+  formats.forEach((format, index) => {
+    parameters[`page${index}`] = 1;
+    parameters[`format${index}`] = format;
+  });
+
+  const collected = new Map();
+  const maxRounds = 100;
+  for (let round = 1; round <= maxRounds && collected.size < needed; round++) {
+    const query = `query (${varDecls.join(", ")}) { ${fields.join(" ")} }`;
+    const data = await anilistQuery(query, parameters, BROWSE_TTL_MS, { timeoutMs: 8000, attempts: 1 });
+    let progressed = false;
+    for (let index = 0; index < formats.length; index++) {
+      const result = data && data["p" + index];
+      if (!Array.isArray(result && result.media)) return null;
+      for (const item of result.media) {
+        if (item && item.id != null && !collected.has(item.id)) {
+          collected.set(item.id, item);
+          progressed = true;
+        }
+      }
+    }
+    if (!progressed) break;
+    formats.forEach((format, index) => {
+      parameters[`page${index}`] = round + 1;
+      parameters[`format${index}`] = format;
+    });
+  }
+  if (collected.size < needed) return null;
+  return [...collected.values()]
+    .sort((a, b) => compareBrowseMedia(args.sort, a, b))
+    .slice(offset, offset + limit)
+    .map(mediaView)
+    .filter(Boolean);
+}
+
+/* One browse entry point that serves pages past the AniList offset cap by
+   counting the filtered set per format and reading the tail from the same
+   partitions. Pages inside the cap keep the direct AniList query. */
+export async function browseAniListSmart(opts = {}) {
+  const args = normalizeBrowseArgs(opts);
+  const cappedPage = Math.floor(YEAR_COUNT_CAP_TOTAL / args.perPage);
+  if (args.page <= cappedPage) {
+    const live = await buildBrowseQuery(args);
+    const pageInfo = await withRealYearTotal(live.pageInfo, args);
+    if (pageInfo && pageInfo.exact && pageInfo.accessibleLastPage != null) {
+      const { accessibleLastPage, ...unbounded } = pageInfo;
+      return {
+        results: live.results,
+        pageInfo: {
+          ...unbounded,
+          hasNextPage: unbounded.currentPage < unbounded.lastPage,
+        },
+      };
+    }
+    return { results: live.results, pageInfo };
+  }
+
+  const count = await filteredCount(
+    args.genres, args.formats, args.statuses, args.tags, args.season,
+    args.minScore, args.maxScore, args.startAfter, args.startBefore
+  );
+  if (count == null) {
+    const live = await buildBrowseQuery(args);
+    const pageInfo = await withRealYearTotal(live.pageInfo, args);
+    return { results: live.results, pageInfo };
+  }
+
+  const lastPage = Math.max(1, Math.ceil(count / args.perPage));
+  const page = Math.min(args.page, lastPage);
+  const pageInfo = {
+    total: count,
+    exact: true,
+    currentPage: page,
+    lastPage,
+    hasNextPage: page < lastPage,
+  };
+  if (page <= cappedPage) {
+    const live = await buildBrowseQuery({ ...args, page });
+    return { results: live.results, pageInfo };
+  }
+  const results = await browseAniListTail(args, pageInfo);
+  if (results == null) return { results: [], pageInfo };
+  return { results, pageInfo };
 }
 
 export async function getAniListTitlesByIds(ids) {
