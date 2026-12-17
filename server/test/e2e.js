@@ -3286,7 +3286,7 @@ async function runTests() {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
       assert.ok(js.includes('const LS_HINDI_PREF_KEY = "av_hindi_pref"'));
       assert.ok(js.includes("function applyHindiPreferenceOnStart"));
-      assert.ok(js.includes("Hindi is unavailable for this episode. Switched to Sub."));
+      assert.ok(js.includes("Hindi couldn’t start for this episode. Switched to Sub."));
       assert.match(js, /HINDI_NO_LOAD_TIMEOUT_MS = 8500/);
 
       const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);

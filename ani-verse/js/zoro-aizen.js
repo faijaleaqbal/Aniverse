@@ -5107,7 +5107,7 @@
         }
         applyServerUI();
         preferredTrack = "sub";
-        return "Hindi is unavailable for this episode. Switched to Sub.";
+        return "Hindi couldn’t start for this episode. Switched to Sub.";
       }
       if (activeServer === target) return null;
       activeServer = target;
@@ -5346,8 +5346,8 @@
             showAnimeggFailureOffer("The animegg player isn't responding.");
           }
         } else if (isHindiServer(server)) {
-          if (!fallbackFromUnavailableServer("Hindi is unavailable for this episode. Switched to Sub.")) {
-            showHindiFailureOffer("Hindi is unavailable for this episode.");
+          if (!fallbackFromUnavailableServer("Hindi couldn’t start for this episode. Switched to Sub.")) {
+            showHindiFailureOffer("Hindi couldn’t start for this episode.");
           }
         } else fallbackToBackup("Main player isn't responding — switched to TVplus player.");
       }, SWITCH_SETTLE_TIMEOUT_MS);
@@ -5432,7 +5432,7 @@
       if (overlay) overlay.hidden = true;
       switchServer(nextServer, false);
       const msg = noticeMessage || (isHindiServer(fromServer)
-        ? "Hindi is unavailable for this episode. Switched to Sub."
+        ? "Hindi couldn’t start for this episode. Switched to Sub."
         : "Selected player is not available — switched to a working player.");
       if (nextServer === "backup") showBackupNote(msg);
       else showFallbackNotice(msg);
@@ -5610,7 +5610,7 @@
         markPlayerSettled();
         closeHindiVideo();
         applyServerUI();
-        showHindiFailureOffer("Hindi is unavailable for this episode.");
+        showHindiFailureOffer("Hindi couldn’t start for this episode.");
       }
     }
 
@@ -7832,7 +7832,7 @@
       writeTitleServer(progressKey, nextServer);
       applyIframeSandbox(nextServer);
       applyServerUI();
-      const msg = "Hindi is unavailable for this episode. Switched to Sub.";
+      const msg = "Hindi couldn’t start for this episode. Switched to Sub.";
       showToast(msg, "!", 4500);
       return msg;
     }
