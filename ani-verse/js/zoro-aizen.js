@@ -832,7 +832,7 @@
   }
 
   function hasHindiPlayers(t) {
-    return !isUpcoming(t) && Number(t?.tmdbId) > 0;
+    return !isUpcoming(t) && !t?.hindiUnmapped && Number(t?.tmdbId) > 0;
   }
 
   function getHindiSeasonEpisode(t, epNum) {

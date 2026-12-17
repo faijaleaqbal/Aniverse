@@ -8,7 +8,12 @@ const RECHECK_MS = 45 * 60_000;
 const MAX_EVIDENCE_AGE_MS = 24 * 60 * 60_000;
 const REQUIRED_MISSES = 3;
 const QUALITY_CODES = { 240: "oaa", 360: "baa", 480: "caa", 720: "gaa", 1080: "haa" };
+// Previous shelf opening episodes, plus DAN DA DAN S2. A final false
+// marks a legacy alias that pointed at a different title's opening episode.
 const CATALOGUE_ROWS = JSON.parse(fs.readFileSync(new URL("./hindi-catalogue.json", import.meta.url), "utf8"));
+const ambiguousOpenings = new Map(CATALOGUE_ROWS
+  .filter(([, , , , , eligible]) => eligible === false)
+  .map(([id, tmdbId, season, episode, movie]) => [id, keyFor({ tmdbId, season, episode, movie })]));
 const cache = new Map();
 const pending = new Map();
 let statements;
@@ -62,13 +67,15 @@ export function isBlakiteUnavailableHtml(html) {
 
 export function withHindiAvailability(title = {}) {
   const unavailable = title.status === "NOT_YET_RELEASED" || title.status === "CANCELLED";
-  const available = !unavailable && getKnownVidstream3Availability({
+  const opening = {
     tmdbId: title.tmdbId,
     season: title.tmdbSeason || 1,
     episode: 1 + (title.tmdbEpisodeOffset || 0),
     movie: title.tmdbMovie === true,
-  }) === true;
-  return { ...title, hindiAvailable: available, hindiNitro: false };
+  };
+  const ambiguous = ambiguousOpenings.get(Number(title.anilistId)) === keyFor(opening);
+  const available = !unavailable && !ambiguous && getKnownVidstream3Availability(opening) === true;
+  return { ...title, hindiAvailable: available, hindiNitro: false, ...(ambiguous ? { hindiUnmapped: true } : {}) };
 }
 
 async function availableFile(url, type, signal) {

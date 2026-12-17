@@ -187,7 +187,7 @@ export function titleView(row) {
         malId: row.mal_id != null ? Number(row.mal_id) : null,
         kind: row.kind,
         preferMal: true,
-      }), status: row.status || null }
+      }), anilistId, status: row.status || null }
     ),
   };
 }

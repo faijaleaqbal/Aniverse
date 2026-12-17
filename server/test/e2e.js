@@ -4584,6 +4584,57 @@ async function runTests() {
       }
     });
 
+    await test("Hindi badges survive isolated failures and recover on a later positive check", async () => {
+      let providerStatus = 200;
+      const provider = http.createServer((req, res) => {
+        if (providerStatus !== 200) {
+          res.writeHead(providerStatus).end();
+        } else if (req.url === "/embed/31910/1-1") {
+          res.end('<script>window.CFG={"title":"Naruto: Shippuden (Hindi Dubbed)","dataId":"naruto_1","format":"MP4","qid":2};</script>');
+        } else if (req.url === "/video/naruto_1.baa.mp4") {
+          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
+        } else {
+          res.writeHead(404).end();
+        }
+      });
+      await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
+      const origin = `http://127.0.0.1:${provider.address().port}`;
+      const { checkVidstream3Availability, withHindiAvailability } = await import("../src/hindi.js");
+      const realNow = Date.now;
+      let offset = 0;
+      Date.now = () => realNow() + offset;
+      const check = () => checkVidstream3Availability({ tmdbId: 31910, season: 1, episode: 1 });
+      const badge = (anilistId) => withHindiAvailability({ anilistId, tmdbId: 31910 }).hindiAvailable;
+      _setHindiOriginsForTests({ blakite: origin, media: origin });
+      clearHindiCaches();
+      try {
+        assert.equal((await check()).verification, "verified");
+        assert.equal(badge(1735), true);
+        assert.equal(badge(10075), false, "the OVA shares the key but not the verified episode");
+        providerStatus = 404;
+        offset += 46 * 60_000;
+        assert.equal((await check()).available, true);
+        assert.equal((await check()).available, true, "a cached miss does not count twice");
+        offset += 61_000;
+        assert.equal((await check()).available, true);
+        offset += 61_000;
+        assert.equal((await check()).verification, "unavailable");
+        assert.equal(badge(1735), false);
+        offset += 46 * 60_000;
+        providerStatus = 503;
+        assert.equal((await check()).checked, false, "upstream outages are inconclusive");
+        offset += 61_000;
+        providerStatus = 200;
+        assert.equal((await check()).verification, "verified");
+        assert.equal(badge(1735), true);
+      } finally {
+        Date.now = realNow;
+        _setHindiOriginsForTests();
+        clearHindiCaches();
+        await new Promise((resolve) => provider.close(resolve));
+      }
+    });
+
     await test("No auto-scroll on server switch: switchServer skips scrollIntoView and bindIframeListeners does not scroll", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
       const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
