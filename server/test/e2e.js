@@ -4635,6 +4635,58 @@ async function runTests() {
       }
     });
 
+    await test("Hindi routes follow exact editions, specials and later verified episodes", async () => {
+      const stub = http.createServer((req, res) => {
+        const sources = {
+          "/embed/46261/5-1": [46261, "5-1", false, "fairy2014"],
+          "/embed/566451": [566451, "566451", true, "frozenBond"],
+          "/embed/31910/0-2": [31910, "1-1", false, "wrongEpisode"],
+        };
+        const item = sources[req.url];
+        if (item) {
+          const [tmdb, uid, isMovie, dataId] = item;
+          res.end(`<script>window.CFG=${JSON.stringify({
+            tmdb, uid, isMovie, dataId, title: "Hindi Dubbed", format: "MP4", qid: 1,
+          })};</script>`);
+        } else if (req.url.startsWith("/video/")) {
+          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
+        } else {
+          res.writeHead(404).end();
+        }
+      });
+      await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+      const origin = `http://127.0.0.1:${stub.address().port}`;
+      const { verifiedHindiMappingIds, withHindiAvailability } = await import("../src/hindi.js");
+      const getProbe = (query) => fetch(`${baseUrl}/api/hindi/vidstream3?${query}`).then((r) => r.json());
+      _setHindiOriginsForTests({ blakite: origin, media: origin });
+      clearHindiCaches();
+      try {
+        assert.equal((await getProbe("tmdbId=31910&season=0&episode=2")).available, false, "a source for season 1 cannot verify a special");
+        assert.equal((await getProbe("tmdbId=46261&season=5&episode=1")).available, true);
+        assert.equal((await getProbe("tmdbId=566451&movie=1")).available, true);
+        assert.deepEqual(verifiedHindiMappingIds().sort(), [100049, 20626]);
+        const fairy = withHindiAvailability({ anilistId: 20626, tmdbId: 46261 });
+        const frozen = withHindiAvailability({ anilistId: 100049, tmdbId: 65942 });
+        assert.equal(frozen.hindiAvailable, true);
+        assert.equal(frozen.hindiVerifiedEpisode, 2);
+        assert.equal(frozen.hindiVerifiedSource.tmdbId, 566451);
+
+        const code = readFileSync(ZORO_JS_PATH, "utf8")
+          .match(/__HINDI_PLAYER_LOGIC_START__ \*\/([\s\S]*?)\/\* __HINDI_PLAYER_LOGIC_END__/)[1];
+        const route = new Function("isUpcoming", code + "\nreturn getVidstream3ApiPath;")(() => false);
+        assert.match(route(fairy, 51), /season=5&episode=51$/);
+        assert.match(route(fairy, 52), /season=6&episode=1$/);
+        assert.match(route(fairy, 91), /season=7&episode=1$/);
+        assert.match(route(frozen, 1), /movie=1&tmdbId=532321$/);
+        assert.match(route(frozen, 2), /movie=1&tmdbId=566451$/);
+        assert.equal(route(frozen, 3), null);
+      } finally {
+        _setHindiOriginsForTests();
+        clearHindiCaches();
+        await new Promise((resolve) => stub.close(resolve));
+      }
+    });
+
     await test("No auto-scroll on server switch: switchServer skips scrollIntoView and bindIframeListeners does not scroll", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
       const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
@@ -6145,7 +6197,7 @@ async function runTests() {
         "Zoko",
         "TVplus",
         "Hindi",
-        "opening episode",
+        "episode is verified",
       ]) {
         assert.ok(guidesHtml.includes(expected), `guides.html includes ${expected}`);
       }

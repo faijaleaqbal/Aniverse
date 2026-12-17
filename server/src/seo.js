@@ -103,7 +103,7 @@ export function renderDetailHtml(title, opts = {}) {
   const badgesHtml = [
     epCount > 0 ? `<span class="badge badge-sub">SUB ${epCount}</span>` : "",
     !upcoming && dubCount > 0 ? `<span class="badge badge-dub">DUB ${dubCount}</span>` : "",
-    !upcoming && title.hindiAvailable ? '<span class="badge badge-multi-audio">Hindi</span>' : "",
+    !upcoming && title.hindiAvailable ? `<span class="badge badge-multi-audio">${hindiBadgeLabel(title)}</span>` : "",
     `<span class="badge badge-type">${escapeHtml(title.kind || "Series")}</span>`,
     `<span class="badge badge-hd">HD</span>`,
     scoreStr ? `<span class="badge badge-score">★ ${escapeHtml(scoreStr)}</span>` : "",
@@ -140,18 +140,26 @@ export function pageTemplate(name) {
   return fs.readFileSync(path.join(SITE_ROOT, name + ".html"), "utf8");
 }
 
+function hindiBadgeLabel(title) {
+  return Number(title.hindiVerifiedEpisode) > 1 ? `Hindi · Ep ${Number(title.hindiVerifiedEpisode)}` : "Hindi";
+}
+
 export function catalogueCards(titles) {
   return titles.map((title, index) => {
     const poster = title.cover || `/img/covers/${encodeURIComponent(title.slug)}.jpg`;
     const slug = title.catalogSlug || title.slug;
     const href = slug ? "/anime/" + encodeURIComponent(slug) : "/detail?live=" + encodeURIComponent(title.anilistId);
+    const source = title.hindiVerifiedSource || {
+      tmdbId: title.tmdbId, season: title.tmdbSeason ?? 1,
+      episode: 1 + (title.tmdbEpisodeOffset || 0), movie: title.tmdbMovie,
+    };
     const hindi = title.hindiAvailable
-      ? ` data-hindi-opening="${Number(title.tmdbId)}" data-hindi-season="${Number(title.tmdbSeason) || 1}" data-hindi-offset="${Number(title.tmdbEpisodeOffset) || 0}" data-hindi-movie="${Boolean(title.tmdbMovie)}"`
+      ? ` data-hindi-opening="${Number(source.tmdbId)}" data-hindi-season="${Number(source.season)}" data-hindi-offset="${Number(source.episode) - 1}" data-hindi-movie="${Boolean(source.movie)}"`
       : "";
     return `<article class="zoro-card"${hindi}><a href="${escapeHtml(href)}">
       <span class="zoro-card-poster"><img src="${escapeHtml(poster)}" width="180" height="270" alt="" loading="${index < 6 ? "eager" : "lazy"}" decoding="async"></span>
       <span class="zoro-card-title">${escapeHtml(title.name)}</span></a>
-      ${hindi ? '<span class="badge-mini-multi-audio">Hindi</span>' : ""}</article>`;
+      ${hindi ? `<span class="badge-mini-multi-audio">${hindiBadgeLabel(title)}</span>` : ""}</article>`;
   }).join("\n");
 }
 

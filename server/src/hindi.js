@@ -11,9 +11,11 @@ const QUALITY_CODES = { 240: "oaa", 360: "baa", 480: "caa", 720: "gaa", 1080: "h
 // Previous shelf opening episodes, plus DAN DA DAN S2. A final false
 // marks a legacy alias that pointed at a different title's opening episode.
 const CATALOGUE_ROWS = JSON.parse(fs.readFileSync(new URL("./hindi-catalogue.json", import.meta.url), "utf8"));
-const ambiguousOpenings = new Map(CATALOGUE_ROWS
-  .filter(([, , , , , eligible]) => eligible === false)
-  .map(([id, tmdbId, season, episode, movie]) => [id, keyFor({ tmdbId, season, episode, movie })]));
+const ambiguousTitles = new Set(CATALOGUE_ROWS
+  .filter(([, , , , , eligible]) => eligible === false).map(([id]) => id));
+// AniList episode ranges mapped to the provider's TMDB numbering. A null
+// season is a standalone film. Unmapped editions cannot use their parent's stream.
+const episodeMappings = JSON.parse(fs.readFileSync(new URL("./hindi-episode-mappings.json", import.meta.url), "utf8"));
 const cache = new Map();
 const pending = new Map();
 let statements;
@@ -65,15 +67,36 @@ export function isBlakiteUnavailableHtml(html) {
   return /video\s+unavailable|content\s+not\s+available/i.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " "));
 }
 
+function rangeOpening([, , tmdbId, season, episode]) {
+  return { tmdbId, season: season ?? 1, episode, movie: season === null };
+}
+
+function verifiedRange(ranges) {
+  return ranges.find((range) => getKnownVidstream3Availability(rangeOpening(range)) === true);
+}
+
+export function verifiedHindiMappingIds() {
+  return Object.entries(episodeMappings).filter(([, ranges]) => verifiedRange(ranges)).map(([id]) => Number(id));
+}
+
 export function withHindiAvailability(title = {}) {
   const unavailable = title.status === "NOT_YET_RELEASED" || title.status === "CANCELLED";
+  const id = Number(title.anilistId);
+  const ranges = episodeMappings[id];
+  if (ranges) {
+    const range = !unavailable && verifiedRange(ranges);
+    return { ...title, hindiAvailable: Boolean(range), hindiNitro: false, hindiRanges: ranges,
+      hindiVerifiedEpisode: range ? range[0] : null,
+      hindiVerifiedSource: range ? rangeOpening(range) : null };
+  }
+
   const opening = {
     tmdbId: title.tmdbId,
     season: title.tmdbSeason || 1,
     episode: 1 + (title.tmdbEpisodeOffset || 0),
     movie: title.tmdbMovie === true,
   };
-  const ambiguous = ambiguousOpenings.get(Number(title.anilistId)) === keyFor(opening);
+  const ambiguous = ambiguousTitles.has(id);
   const available = !unavailable && !ambiguous && getKnownVidstream3Availability(opening) === true;
   return { ...title, hindiAvailable: available, hindiNitro: false, ...(ambiguous ? { hindiUnmapped: true } : {}) };
 }
@@ -104,8 +127,13 @@ async function checkPlaylist(url, signal) {
   return availableFile(segment, /^(?:video\/|application\/(?:octet-stream|mp4))/i, signal);
 }
 
-async function verifyMedia(config, signal) {
+async function verifyMedia(config, requested, signal) {
   if (config?.err) return { checked: true, stream: null };
+  if (config && ((config.tmdb != null && String(config.tmdb) !== String(requested.tmdbId)) ||
+      (config.uid != null && String(config.uid) !== keyFor(requested).split(":").at(-1)) ||
+      (config.isMovie != null && config.isMovie !== Boolean(requested.movie)))) {
+    return { checked: true, stream: null };
+  }
   if (!config || !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(config.dataId || "")) {
     return { checked: false, stream: null };
   }
@@ -171,7 +199,8 @@ function nextCheckAt(entry) {
 
 export async function checkVidstream3Availability({ tmdbId, season = 1, episode = 1, movie = false } = {}) {
   const args = { tmdbId: Number(tmdbId), season: Number(season), episode: Number(episode), movie };
-  if (![args.tmdbId, args.season, args.episode].every((n) => Number.isSafeInteger(n) && n > 0)) {
+  if (![args.tmdbId, args.episode].every((n) => Number.isSafeInteger(n) && n > 0) ||
+      !Number.isSafeInteger(args.season) || args.season < 0) {
     return responseFor({ checked: true });
   }
   const key = keyFor(args);
@@ -184,7 +213,7 @@ export async function checkVidstream3Availability({ tmdbId, season = 1, episode 
     const signal = AbortSignal.timeout(PROBE_MS);
     try {
       const response = await fetch(`${embedOrigin}/embed/${key.replace(":", "/")}`, { signal });
-      if (response.ok) result = await verifyMedia(embedConfig(await response.text()), signal);
+      if (response.ok) result = await verifyMedia(embedConfig(await response.text()), args, signal);
       else {
         await response.body?.cancel();
         result.checked = [404, 410].includes(response.status);
@@ -216,9 +245,16 @@ export function startHindiRechecks(db) {
   };
 
   const candidates = new Map();
-  for (const [, tmdbId, season, episode, movie] of CATALOGUE_ROWS) {
+  for (const [id, tmdbId, season, episode, movie] of CATALOGUE_ROWS) {
+    if (ambiguousTitles.has(id)) continue;
     const info = { tmdbId, season, episode, movie };
     candidates.set(keyFor(info), info);
+  }
+  for (const ranges of Object.values(episodeMappings)) {
+    for (const range of ranges) {
+      const info = rangeOpening(range);
+      candidates.set(keyFor(info), info);
+    }
   }
   let running = false;
   async function run() {

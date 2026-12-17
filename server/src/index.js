@@ -104,7 +104,7 @@ import {
 import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
 import { CANONICAL_ORIGIN, catalogueCards, pageTemplate, renderDetailHtml, renderSitemap } from "./seo.js";
 import { hindiMappedAniListIds, resolveTmdbInfo } from "./tmdb.js";
-import { checkVidstream3Availability, startHindiRechecks, withHindiAvailability } from "./hindi.js";
+import { checkVidstream3Availability, startHindiRechecks, verifiedHindiMappingIds, withHindiAvailability } from "./hindi.js";
 
 const app = express();
 
@@ -1034,7 +1034,7 @@ function withCatalogSlug(live, index) {
       rec ? { ...rec, ...withHindiAvailability(rec) } : rec
     );
   }
-  if (live.anilistId && live.tmdbId) {
+  if (live.anilistId && (live.tmdbId || live.hindiRanges)) {
     if (!hindiMetadata.has(live.anilistId) && hindiMetadata.size >= 640) {
       hindiMetadata.delete(hindiMetadata.keys().next().value);
     }
@@ -1201,8 +1201,10 @@ const hindiMetadata = new Map();
 
 async function hindiCatalogue(index = catalogIndex()) {
   const curated = publicTitles().filter((title) => title.hindiAvailable);
-  const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable)
-    .filter((id) => !hindiMetadata.has(id));
+  const ids = [...new Set([
+    ...hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable),
+    ...verifiedHindiMappingIds(),
+  ])].filter((id) => !hindiMetadata.has(id));
   const titles = new Map(curated.map((title) => [title.anilistId || title.slug, title]));
   try {
     // Cards and detail routes also populate this map. Keep their metadata
@@ -1777,7 +1779,7 @@ function parseHindiQuery(query = {}) {
   const tmdbId = toInt(query.tmdbId, null);
   const season = query.season != null && query.season !== "" ? toInt(query.season, null) : 1;
   const episode = query.episode != null && query.episode !== "" ? toInt(query.episode, null) : 1;
-  if (tmdbId == null || tmdbId <= 0 || season == null || season <= 0 || episode == null || episode <= 0) {
+  if (tmdbId == null || tmdbId <= 0 || season == null || season < 0 || episode == null || episode <= 0) {
     return null;
   }
   return { tmdbId, season, episode, movie: query.movie === "1" };
@@ -1791,7 +1793,7 @@ app.get("/api/hindi/vidstream3", async (req, res, next) => {
     }
     const parsed = parseHindiQuery(req.query);
     if (!parsed) {
-      return res.status(400).json({ ok: false, error: "Valid positive numeric tmdbId, season, and episode are required." });
+      return res.status(400).json({ ok: false, error: "A positive tmdbId and episode and a non-negative season are required." });
     }
     const result = await checkVidstream3Availability(parsed);
     return res.json(result);
@@ -2632,7 +2634,7 @@ app.get("/hindi-dubbed-anime", async (_req, res) => {
   try {
     const titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
     const title = "Hindi Dubbed Anime | AniFlick";
-    const intro = `Explore ${titles.length} anime with verified Hindi audio for the opening episode.`;
+    const intro = `Explore ${titles.length} anime with at least one episode verified in Hindi.`;
     const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
     const html = pageTemplate("browse")
       .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)

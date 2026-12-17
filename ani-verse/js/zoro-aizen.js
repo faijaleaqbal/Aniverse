@@ -832,28 +832,38 @@
   }
 
   function hasHindiPlayers(t) {
-    return !isUpcoming(t) && !t?.hindiUnmapped && Number(t?.tmdbId) > 0;
+    return !isUpcoming(t) && !t?.hindiUnmapped &&
+      (Array.isArray(t?.hindiRanges) || Number(t?.tmdbId) > 0);
   }
 
-  function getHindiSeasonEpisode(t, epNum) {
-    const seasonRaw = Number(t && t.tmdbSeason);
-    const season = Number.isFinite(seasonRaw) && seasonRaw > 0 ? Math.floor(seasonRaw) : 1;
-    const offsetRaw = Number(t && t.tmdbEpisodeOffset);
-    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
-    const epBase = Number(epNum);
-    const ep = Math.max(1, (Number.isFinite(epBase) && epBase > 0 ? Math.floor(epBase) : 1) + offset);
-    return { season, ep };
+  function getHindiSource(t, epNum) {
+    if (!hasHindiPlayers(t)) return null;
+    const episode = Math.max(1, Math.floor(Number(epNum)) || 1);
+    if (t.hindiRanges) {
+      const range = t.hindiRanges.find(([first, last]) => episode >= first && episode <= last);
+      if (!range) return null;
+      const [first, , tmdbId, season, start] = range;
+      return { tmdbId, season, episode: start + episode - first, movie: season === null };
+    }
+    return {
+      tmdbId: Number(t.tmdbId),
+      season: Number(t.tmdbSeason ?? 1),
+      episode: episode + (Number(t.tmdbEpisodeOffset) || 0),
+      movie: t.tmdbMovie === true,
+    };
   }
 
   function hindiEpisodeKey(t, epNum) {
-    const { season, ep } = getHindiSeasonEpisode(t, epNum);
-    return t?.tmdbMovie ? String(t.tmdbId) : `${t?.tmdbId}:${season}-${ep}`;
+    const source = getHindiSource(t, epNum);
+    if (!source) return null;
+    return source.movie ? String(source.tmdbId) : `${source.tmdbId}:${source.season}-${source.episode}`;
   }
 
   function hindiFailed(t, epNum, record = false) {
     try {
       const failed = JSON.parse(sessionStorage.getItem(HINDI_FAILURES) || "{}");
       const key = hindiEpisodeKey(t, epNum);
+      if (!key) return false;
       if (record) {
         failed[key] = Date.now();
         sessionStorage.setItem(HINDI_FAILURES, JSON.stringify(failed));
@@ -867,26 +877,31 @@
   }
 
   function isHindiConfirmedAvailable(t) {
-    return hasHindiPlayers(t) && t.hindiAvailable === true && !hindiFailed(t, 1);
+    return hasHindiPlayers(t) && t.hindiAvailable === true && !hindiFailed(t, t.hindiVerifiedEpisode || 1);
+  }
+
+  function hindiBadgeLabel(t) {
+    return Number(t.hindiVerifiedEpisode) > 1 ? `Hindi · Ep ${Number(t.hindiVerifiedEpisode)}` : "Hindi";
   }
 
   function multiAudioBadge(t) {
-    return isHindiBadgeAllowed(t) ? `<span class="badge-mini-multi-audio">Hindi</span>` : "";
+    return isHindiBadgeAllowed(t) ? `<span class="badge-mini-multi-audio">${hindiBadgeLabel(t)}</span>` : "";
   }
 
   function multiAudioInlineBadge(t) {
-    return isHindiBadgeAllowed(t) ? `<span class="badge-mini-multi-audio-inline">Hindi</span>` : "";
+    return isHindiBadgeAllowed(t) ? `<span class="badge-mini-multi-audio-inline">${hindiBadgeLabel(t)}</span>` : "";
   }
 
   function multiAudioDetailBadge(t) {
-    return isHindiBadgeAllowed(t) ? `<span class="badge badge-multi-audio">Hindi</span>` : "";
+    return isHindiBadgeAllowed(t) ? `<span class="badge badge-multi-audio">${hindiBadgeLabel(t)}</span>` : "";
   }
 
   function getVidstream3ApiPath(t, epNum) {
-    if (!hasHindiPlayers(t)) return null;
-    if (t.tmdbMovie === true) return "/api/hindi/vidstream3?movie=1&tmdbId=" + Math.floor(Number(t.tmdbId));
-    const { season, ep } = getHindiSeasonEpisode(t, epNum);
-    return `/api/hindi/vidstream3?tmdbId=${Math.floor(Number(t.tmdbId))}&season=${season}&episode=${ep}`;
+    const source = getHindiSource(t, epNum);
+    if (!source) return null;
+    const { tmdbId, season, episode, movie } = source;
+    const key = movie ? `movie=1&tmdbId=${tmdbId}` : `tmdbId=${tmdbId}&season=${season}&episode=${episode}`;
+    return "/api/hindi/vidstream3?" + key;
   }
 
   /* __HINDI_PLAYER_LOGIC_END__ */
@@ -8504,7 +8519,7 @@
       badges.innerHTML = `
         ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
         ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
-        ${isHindiConfirmedAvailable(t) ? `<span class="badge badge-multi-audio">Hindi</span>` : ""}
+        ${multiAudioDetailBadge(t)}
         ${t.is18plus ? `<span class="badge badge-18plus">18+</span>` : ""}
         <span class="badge badge-type">${escapeHtml(liveFormatLabel(t))}</span>
         <span class="badge badge-hd">HD</span>
@@ -8875,7 +8890,7 @@
       badges.innerHTML = `
         <span class="badge badge-sub">SUB ${epCount || 1}</span>
         ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
-        ${isHindiConfirmedAvailable(t) ? `<span class="badge badge-multi-audio">Hindi</span>` : ""}
+        ${multiAudioDetailBadge(t)}
         <span class="badge badge-type">${escapeHtml(t.kind)}</span>
         <span class="badge badge-hd">HD</span>
         ${scoreLabel(t) ? `<span class="badge badge-score">★ ${scoreLabel(t)}</span>` : ""}
