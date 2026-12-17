@@ -1,21 +1,11 @@
 /* Shared viewer journey; the existing player and page themes remain intact. */
 .landing-viewer-title { margin: 0; font-size: clamp(1.9rem, 6vw, 3rem); line-height: 1.15; }
-.viewer-home-entry { padding-block: 1rem; display: grid; gap: .7rem; }
-.viewer-home-search { display: grid; gap: .45rem; max-width: 38rem; }
-.viewer-home-search label { font-weight: 700; }
-.viewer-search-controls { display: flex; flex-wrap: wrap; gap: .5rem; }
-.viewer-search-controls input,
 .viewer-playback-help select,
 .viewer-playback-help textarea {
   min-height: 44px; padding: .55rem .7rem; border-radius: .55rem;
   color: var(--text-main); background: var(--bg-surface); border: 1px solid var(--border-subtle);
 }
-.viewer-search-controls input { flex: 1 1 12rem; min-width: 0; }
-.viewer-home-shortcuts, .viewer-audio-nav { display: flex; flex-wrap: wrap; gap: .5rem 1rem; }
-.viewer-home-shortcuts a, .viewer-home-resume a { min-height: 44px; display: inline-flex; align-items: center; }
-.viewer-home-resume a { gap: .6rem; flex-wrap: wrap; }
-.viewer-home-resume span { color: var(--text-sub); }
-.viewer-audio-nav { margin-block: .75rem; }
+.viewer-audio-nav { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block: .75rem; }
 .viewer-audio-nav a { min-height: 44px; display: inline-flex; align-items: center; }
 .viewer-audio-nav [aria-current="page"] { font-weight: 700; outline: 1px solid currentColor; }
 
