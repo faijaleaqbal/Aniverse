@@ -104,7 +104,7 @@ import {
 import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
 import { CANONICAL_ORIGIN, catalogueCards, pageTemplate, renderDetailHtml, renderSitemap } from "./seo.js";
 import { hindiMappedAniListIds, resolveTmdbInfo } from "./tmdb.js";
-import { checkVidstream3Availability, warmHindiAvailability, withHindiAvailability } from "./hindi.js";
+import { checkVidstream3Availability, startHindiRechecks, withHindiAvailability } from "./hindi.js";
 
 const app = express();
 
@@ -1200,7 +1200,6 @@ app.get("/api/search", async (req, res, next) => {
 const hindiMetadata = new Map();
 
 async function hindiCatalogue(index = catalogIndex()) {
-  await warmHindiAvailability();
   const curated = publicTitles().filter((title) => title.hindiAvailable);
   const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable)
     .filter((id) => !hindiMetadata.has(id));
@@ -2820,6 +2819,7 @@ db.prepare("DELETE FROM password_reset_tokens WHERE expires_at <= ?").run(nowIso
 
 // Start Server
 if (process.argv[1] && process.argv[1].endsWith("index.js")) {
+  startHindiRechecks(db);
   app.listen(PORT, HOST, () => {
     console.log(`AniFlick Server running at http://${HOST}:${PORT}`);
     console.log(`Serving frontend from: ${SITE_ROOT}`);
@@ -2833,6 +2833,3 @@ if (process.argv[1] && process.argv[1].endsWith("index.js")) {
 }
 
 export default app;
-
-void warmHindiAvailability();
-setInterval(warmHindiAvailability, 5 * 60_000).unref();

@@ -6283,6 +6283,8 @@ async function runTests() {
         }),
       }] });
       try {
+        const probe = await fetch(baseUrl + "/api/hindi/vidstream3?tmdbId=240411&season=2&episode=1");
+        assert.equal((await probe.json()).available, true);
         const res = await fetch(baseUrl + "/api/browse?view=hindi-dubbed");
         assert.equal(res.status, 200);
         const data = await res.json();
