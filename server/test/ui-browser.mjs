@@ -179,7 +179,10 @@ try {
  await page.locator('#title-lang-toggle [data-lang="en"]').click();
  await page.getByRole('button',{name:'Next Slide'}).click();
  assert.equal(await page.locator('.spotlight-slide.is-active').getAttribute('data-index'),'1');
- await visible('#viewer-home-resume');
+ await visible('#continue-watching-section .btn-continue-resume');
+ assert.match(await page.locator('#continue-watching-section .btn-continue-resume').first().getAttribute('href'), /ep=2&t=87/);
+ assert.equal(await page.locator('#viewer-home-resume').count(), 0);
+ assert.equal(await page.locator('#main-content > section').first().getAttribute('aria-label'), 'Spotlight Carousel');
  // Reproduce the live screenshot and exercise the desktop/tablet/mobile breakpoints.
  for (const width of [1920, 1873, 1440, 1280, 1150, 1100, 1024, 901, 900, 821, 820, 600, 390, 320]) {
    await page.setViewportSize({ width, height: 900 });
@@ -211,11 +214,20 @@ try {
    await page.keyboard.press('Escape');
    await drawer.waitFor({ state: 'hidden' });
    assert.equal(await menu.evaluate((button) => document.activeElement === button), true);
-   await page.locator('#btn-mobile-search').click();
-   await page.waitForFunction(() => document.activeElement?.id === 'zoro-search-input');
-   await page.locator('#zoro-search-input').press('Escape');
+   const searchToggle = page.locator('#btn-mobile-search');
+   if (width > 900) {
+     await visible('.header-actions #home-header-search');
+     assert.equal(await searchToggle.isVisible(), false);
+   } else {
+     assert.equal(await searchToggle.evaluate(button => Array.from(button.parentElement.children).filter(el => el.getClientRects().length).at(-1)?.id), 'header-user-slot');
+     await searchToggle.click();
+     await page.waitForFunction(() => document.activeElement?.id === 'zoro-search-input');
+     await page.locator('#zoro-search-input').press('Escape');
+     assert.equal(await searchToggle.getAttribute('aria-expanded'), 'false');
+     assert.equal(await searchToggle.evaluate(button => document.activeElement === button), true);
+   }
  }
- await page.setViewportSize({ width: 1280, height: 900 });
+ await page.setViewportSize({ width: 390, height: 844 });
  // An earlier, slower request must not reopen search after closing it.
  let releaseSearch;
  const heldSearch = new Promise((resolve) => { releaseSearch = resolve; });
@@ -235,6 +247,10 @@ try {
  assert.equal(await page.locator('#zoro-search-dropdown').evaluate((el) => el.classList.contains('is-open')), false);
  await page.locator('#zoro-search-input').press('Escape');
  await page.unroute('**/api/search?*');
+ await page.locator('#btn-mobile-search').click();
+ await page.locator('#zoro-search-input').fill(firstName);
+ await page.locator('#home-header-search button[type="submit"]').click();
+ await page.waitForURL(url => url.pathname === '/browse' && url.searchParams.get('q') === firstName);
  await page.goto(base+'/');
  await page.locator('form[action="/browse"] input').fill(firstName);
  await page.locator('form[action="/browse"] input').press('Enter');

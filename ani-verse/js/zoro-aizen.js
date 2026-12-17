@@ -1652,17 +1652,14 @@
           e.preventDefault();
           e.stopPropagation();
           setDrawer(false);
-          const homeInput = document.getElementById("viewer-home-search");
-          if (homeInput) {
-            homeInput.focus();
-            return;
-          }
           const header = document.querySelector(".zoro-header");
           const input = document.getElementById("zoro-search-input");
-          if (header) header.classList.add("mobile-search-open");
           const mobileSearchBtn = document.getElementById("btn-mobile-search");
-          if (mobileSearchBtn) mobileSearchBtn.setAttribute("aria-expanded", "true");
-          if (input) setTimeout(() => input.focus(), 50);
+          if (mobileSearchBtn?.getClientRects().length && !header?.classList.contains("mobile-search-open")) {
+            mobileSearchBtn.click();
+          } else {
+            input?.focus();
+          }
         });
       }
 
@@ -2155,10 +2152,7 @@
     return res;
   }
 
-  /* One search type-ahead implementation for every search box on the site:
-     the header box (browse/genres/schedule/…) and the large home hero box.
-     Both show the same live AniList results, library matches, related genres
-     and busy/retry states. */
+  // Shared type-ahead for the site header search.
   function attachLiveSearch(input, dropdown, options = {}) {
     const form = options.form || null;
     let debounceTimer = null;
@@ -2380,17 +2374,6 @@
   }
 
   function initSearch() {
-    const homeInput = document.getElementById("viewer-home-search");
-    const homeDropdown = document.getElementById("viewer-home-search-dropdown");
-    if (homeInput && homeDropdown) {
-      attachLiveSearch(homeInput, homeDropdown, {
-        form: homeInput.closest("form"),
-        onSubmit: (q) => {
-          window.location.href = `/browse?q=${encodeURIComponent(q)}`;
-        },
-      });
-    }
-
     const input = document.getElementById("zoro-search-input");
     const dropdown = document.getElementById("zoro-search-dropdown");
     if (!input || !dropdown) return;
@@ -2408,6 +2391,7 @@
       mobileSearchBtn.className = "icon-action-btn mobile-search-toggle";
       mobileSearchBtn.setAttribute("aria-label", "Toggle Search");
       mobileSearchBtn.setAttribute("aria-expanded", "false");
+      if (searchWrapper?.id) mobileSearchBtn.setAttribute("aria-controls", searchWrapper.id);
       mobileSearchBtn.innerHTML =
         '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>';
       const userSlot = document.getElementById("header-user-slot");
@@ -2423,7 +2407,7 @@
         header.classList.toggle("mobile-search-open", nextOpen);
         mobileSearchBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
         if (nextOpen) {
-          setTimeout(() => input.focus(), 20);
+          input.focus();
         } else {
           if (headerSearch) headerSearch.closeDropdown();
           closeMobileSearch();
@@ -2437,6 +2421,7 @@
     }
 
     headerSearch = attachLiveSearch(input, dropdown, {
+      form: input.form,
       onOutsideClick: (e) => {
         if (
           searchWrapper &&
@@ -2446,7 +2431,11 @@
           closeMobileSearch();
         }
       },
-      onEscape: closeMobileSearch,
+      onEscape: () => {
+        const wasOpen = header?.classList.contains("mobile-search-open");
+        closeMobileSearch();
+        if (wasOpen) mobileSearchBtn?.focus();
+      },
       onSubmit: (q) => {
         const isBrowsePage = window.location.pathname.endsWith("browse") || window.location.pathname.endsWith("/browse");
         if (isBrowsePage) {
@@ -2657,13 +2646,7 @@
     const row = document.getElementById("continue-watching-row");
     if (!row) return;
 
-    const lead = document.getElementById("viewer-home-resume");
     const ticket = ++continueRailRequest;
-    function hideResumeLead() {
-      if (!lead) return;
-      lead.hidden = true;
-      lead.replaceChildren();
-    }
     function formatSec(s) {
       const sec = Math.floor(Math.max(0, s || 0));
       const m = Math.floor(sec / 60);
@@ -2744,24 +2727,6 @@
 
     function renderContinueItems(rawItems) {
       const items = dedupeContinueItems(rawItems);
-      const latest = items.find((item) => (item.slug || item.liveId) && viewerCanResume(item.positionSec, item.durationSec));
-      if (lead) {
-        if (!latest) hideResumeLead();
-        else {
-          const episode = Number(latest.episodeNum) || 1;
-          const titleLabel = latest.titleName || latest.slug || `Live #${latest.liveId}`;
-          const posSec = Math.floor(Number(latest.positionSec) || 0);
-          const durSec = Math.floor(Number(latest.durationSec) || 0);
-          const timeStr = durSec > 0 ? `${formatSec(posSec)} / ${formatSec(durSec)}` : formatSec(posSec);
-          const link = document.createElement("a");
-          link.className = "btn-zoro-primary";
-          link.href = buildItemResumeHref(latest);
-          link.textContent = `Resume ${titleLabel} - Ep ${episode} - ${timeStr}`;
-          lead.replaceChildren(link);
-          lead.hidden = false;
-        }
-      }
-
       row.innerHTML = items
         .map((item) => {
           const poster = item.cover || COVER_FALLBACK;
@@ -2851,7 +2816,6 @@
       } catch { /* Local progress can be unavailable in private browsing. */ }
 
       if (localItems.length === 0) {
-        hideResumeLead();
         section.hidden = true;
         section.style.display = "none";
         row.innerHTML = "";
@@ -2888,7 +2852,6 @@
       const res = await api("/api/progress/continue");
       if (ticket !== continueRailRequest) return;
       if (!res.ok || !res.data || !Array.isArray(res.data.items) || res.data.items.length === 0) {
-        hideResumeLead();
         section.hidden = true;
         section.style.display = "none";
         row.innerHTML = "";
@@ -2899,7 +2862,6 @@
     } catch (err) {
       if (ticket !== continueRailRequest) return;
       console.error("Failed to load continue watching rail:", err);
-      hideResumeLead();
       section.hidden = true;
       section.style.display = "none";
     }
