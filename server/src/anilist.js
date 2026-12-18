@@ -724,6 +724,160 @@ async function buildSearchSnapshot(q) {
   return filterRelevantSearchItems(ranked, q);
 }
 
+/* ---------------------------------------------------------------------------
+   PREFIX SEARCH SUPPLEMENT
+
+   AniList's `search` argument is WHOLE-WORD, not prefix: "naruto" finds the
+   show, "narut" finds NOTHING, and "nar" finds only titles whose word IS
+   "nar" (Narudoma). A viewer typing a live prefix — the normal way anyone
+   searches — got "no results" for a title one keystroke away, so the search
+   box looked broken for every partial query.
+
+   AniList cannot be asked for prefix matches, so the site matches them itself
+   against ONE shared pool: the most popular titles, fetched once (10 pages x
+   50) and reused for every prefix query for six hours. `nar` then resolves
+   Naruto (popularity #12) and Naruto: Shippuden (#26) without any extra
+   upstream request per keystroke.
+
+   The pool is a best-effort candidate set, never a filter: a pool failure
+   leaves the normal search result untouched, and a pool hit only ADDS titles
+   (ranked, de-duplicated) — it never removes one.
+   ------------------------------------------------------------------------ */
+const PREFIX_POOL_PAGES = 6;
+const PREFIX_POOL_PER_PAGE = 50;
+const PREFIX_POOL_TTL_MS = 6 * 60 * 60 * 1000;
+const PREFIX_POOL_STALE_TTL_MS = 24 * 60 * 60 * 1000;
+/* A failed/empty pool is retried soon: the shared AniList budget is empty for
+   at most a minute at a time, so caching the failure for five would keep
+   prefix search dark long after AniList recovered. */
+const PREFIX_POOL_RETRY_MS = 60 * 1000;
+/* Wait this long for a cold pool before answering without it. AniList can be
+   slow; the browser gives up on the whole search at 10s. */
+const PREFIX_POOL_WAIT_MS = 4000;
+/* Below this many live results a query looks like a partial word. */
+const PREFIX_THIN_RESULTS = 12;
+const PREFIX_MAX_QUERY = 24;
+
+const prefixPoolInFlight = new Map();
+
+/* The words a prefix query is matched against: lowercased, punctuation
+   stripped, at least 2 characters, at most four of them. */
+export function prefixQueryTokens(query) {
+  const norm = normalizeSearchText(query);
+  if (!norm) return [];
+  return norm.split(" ").filter((w) => w.length >= 2).slice(0, 4);
+}
+
+/* Every query word must begin a word of at least one title candidate
+   ("nar shipp" matches "Naruto: Shippuden"). Matching a word START — not a
+   substring — is what makes "nar" a prefix search instead of noise. */
+export function itemMatchesPrefix(item, tokens) {
+  if (!item || !Array.isArray(tokens) || !tokens.length) return false;
+  const words = itemTitleCandidates(item)
+    .map((c) => normalizeSearchText(c))
+    .filter(Boolean)
+    .map((c) => c.split(" "));
+  if (!words.length) return false;
+  return tokens.every((tok) =>
+    words.some((list) => list.some((word) => word.startsWith(tok)))
+  );
+}
+
+/* Stable identity for a pooled/merged item: mediaView() exposes `anilistId`,
+   NOT `id`, so keying on `id` alone silently dropped every candidate. */
+export function searchItemKey(item) {
+  if (!item || typeof item !== "object") return null;
+  const raw = item.id ?? item.anilistId ?? item.malId;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/* Pure: take the pool and return the items whose title starts a query word,
+   de-duplicated by id and capped. Exposed for tests. */
+export function filterPrefixPool(pool, query, limit = 30) {
+  const tokens = prefixQueryTokens(query);
+  if (!tokens.length || !Array.isArray(pool)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const item of pool) {
+    const key = searchItemKey(item);
+    if (key == null || seen.has(key)) continue;
+    if (!itemMatchesPrefix(item, tokens)) continue;
+    seen.add(key);
+    out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+async function buildPrefixPool() {
+  const query = `query ($page: Int, $perPage: Int) {
+    Page(page: $page, perPage: $perPage) {
+      media(type: ANIME, sort: POPULARITY_DESC, isAdult: false, format_not: MUSIC) { ${MEDIA_FIELDS} }
+    }
+  }`;
+  const pages = await Promise.all(
+    Array.from({ length: PREFIX_POOL_PAGES }, (_, i) =>
+      anilistQuery(query, { page: i + 1, perPage: PREFIX_POOL_PER_PAGE })
+        .then((data) => (data && data.Page && Array.isArray(data.Page.media) ? data.Page.media : []))
+        .catch(() => [])
+    )
+  );
+  const seen = new Set();
+  const items = [];
+  for (const media of pages.flat()) {
+    if (!media || media.id == null || seen.has(media.id)) continue;
+    if (isAdultMedia(media) || isMusicMedia(media)) continue;
+    seen.add(media.id);
+    items.push(mediaView(media));
+  }
+  return items;
+}
+
+/* The shared pool, cached. A failed build is remembered for a few minutes so
+   one outage does not turn every keystroke into ten more requests. */
+async function prefixPool() {
+  const key = "prefix-pool:popular";
+  const hit = cacheGet(key);
+  if (hit) return hit;
+  const running = prefixPoolInFlight.get(key);
+  if (running) return running;
+  const build = buildPrefixPool()
+    .then((items) => {
+      if (items.length) cacheSet(key, items, PREFIX_POOL_TTL_MS);
+      else cacheSet(key, [], PREFIX_POOL_RETRY_MS);
+      return items;
+    })
+    .catch((err) => {
+      const stale = cacheGetStale(key, PREFIX_POOL_STALE_TTL_MS);
+      cacheSet(key, stale || [], PREFIX_POOL_RETRY_MS);
+      if (!stale) throw err;
+      return stale;
+    })
+    .finally(() => prefixPoolInFlight.delete(key));
+  prefixPoolInFlight.set(key, build);
+  return build;
+}
+
+/* Titles the pool knows by prefix but AniList's word search missed. Never
+   throws: a busy/failed pool just contributes nothing. */
+export async function searchPrefixSupplement(query, { limit = 30, waitMs = PREFIX_POOL_WAIT_MS } = {}) {
+  const q = String(query || "").trim();
+  if (q.length < 2 || q.length > PREFIX_MAX_QUERY) return [];
+  if (!prefixQueryTokens(q).length) return [];
+  let pool;
+  try {
+    pool = await Promise.race([
+      prefixPool(),
+      new Promise((resolve) => setTimeout(() => resolve(null), waitMs)),
+    ]);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(pool) || !pool.length) return [];
+  return filterPrefixPool(pool, q, limit);
+}
+
 /* Token fallback for empty searches: AniList's SEARCH_MATCH is phrase-ish —
    "Trap in a dating" matches NOTHING even though "Trapped in a Dating Sim"
    exists ("Trap" is not a word in the title). When the full-query snapshot
@@ -1094,10 +1248,33 @@ export function _expireSearchSnapshotsForTests({ beyondStale = false } = {}) {
 }
 
 /* The whole search result set for a query (stable, snapshot-backed). The
-   caller slices it into pages. */
+   caller slices it into pages.
+
+   The PREFIX supplement is applied HERE, not inside the cached snapshot
+   builder: a supplement that misses (pool still warming, budget momentarily
+   empty) must never be baked into the six-hour snapshot cache — that is what
+   made the first "nar" of a session return one title and every later "nar"
+   inherit it. Filtering the already-cached pool is a few hundred string
+   comparisons, so doing it per request is free. */
 export async function searchAniList(q) {
   const items = await searchSnapshot(q);
-  return { items, total: items.length };
+  if (!Array.isArray(items) || items.length >= PREFIX_THIN_RESULTS) {
+    return { items, total: items.length };
+  }
+  let extra = [];
+  try {
+    extra = await searchPrefixSupplement(q, { limit: SEARCH_SNAPSHOT_PER_PAGE });
+  } catch {
+    extra = [];
+  }
+  if (!extra.length) return { items, total: items.length };
+  const seen = new Set(items.map(searchItemKey));
+  const merged = items.concat(extra.filter((item) => {
+    const key = searchItemKey(item);
+    return key != null && !seen.has(key);
+  }));
+  const ranked = rankSearchItems(merged, q).slice(0, SEARCH_SNAPSHOT_PER_PAGE);
+  return { items: ranked, total: ranked.length };
 }
 
 /* GET /api/az — A-Z list. AniList has NO prefix search, so a letter is served

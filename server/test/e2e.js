@@ -1015,7 +1015,8 @@ async function runTests() {
       const idSets = results.map((r) => r.items.map((t) => t.anilistId).join(","));
       assert.equal(new Set(idSets).size, 1, "every concurrent caller must get the SAME result set");
       for (const r of results) assert.equal(r.total, r.items.length, "total is the snapshot count");
-      assert.equal(anilistRequests.length, 1, "one build = one page fetch, not 5 builds");
+      assert.equal(anilistRequests.filter((r) => r.variables?.search).length, 1, "one search snapshot build, not 5 builds");
+      assert.equal(anilistRequests.filter((r) => !r.variables?.search).length, 6, "concurrent calls share one six-page prefix pool");
       resetAniListMock();
     });
 
@@ -1128,7 +1129,7 @@ async function runTests() {
       assert.equal(data.ok, true);
       assert.equal(data.liveAvailable, true);
       assert.ok(data.results.some((t) => t.anilistId === 987654));
-      assert.equal(anilistRequests.length, 2, "1 failed page + 1 retried page, no more");
+      assert.equal(anilistRequests.filter((r) => r.variables?.search).length, 2, "1 failed search page + 1 retried search page");
       resetAniListMock();
     });
 
@@ -1176,7 +1177,8 @@ async function runTests() {
       const afterFirst = anilistRequests.length;
       /* 1 snapshot page + 3 token-fallback fetches (the query has 3
          significant tokens: definitely, match, xyz — all return empty). */
-      assert.equal(afterFirst, 4, "one snapshot page (1) + token fallback (3)");
+      assert.equal(anilistRequests.filter((r) => r.variables?.search).length, 4, "one snapshot page (1) + token fallback (3)");
+      assert.equal(afterFirst, 10, "the shared six-page prefix pool is also fetched");
       const res2 = await fetch(`${baseUrl}/api/search?q=definitely-no-match-xyz`);
       assert.equal(res2.status, 200);
       const data2 = await res2.json();
@@ -6395,7 +6397,10 @@ async function runTests() {
         const landing = await fetch(baseUrl + "/hindi-dubbed-anime");
         assert.equal(landing.status, 200);
         const html = await landing.text();
-        assert.ok(html.includes("Hindi Dubbed Anime (1)"));
+        assert.match(html, /Hindi Dubbed Anime <span id="hindi-catalogue-count">\(1\)<\/span>/);
+        assert.ok(html.includes('id="hindi-catalogue-search"'));
+        const filtered = await fetch(baseUrl + "/api/browse?view=hindi-dubbed&q=unmatched&sort=az");
+        assert.equal((await filtered.json()).pageInfo.total, 0);
         assert.ok(html.includes("DAN DA DAN S2"));
         assert.ok(html.includes('data-hindi-season="2"'));
       } finally {

@@ -12,11 +12,11 @@
   <meta property="og:url" content="https://aniflick.duckdns.org/privacy">
   <meta property="og:image" content="/images/aniflick-logo-og.png">
   <link rel="canonical" href="https://aniflick.duckdns.org/privacy">
-  <link rel="preload" href="/css/zoro-aizen.css?v=51" as="style">
-  <link rel="preload" href="/js/zoro-aizen.js?v=83" as="script">
+  <link rel="preload" href="/css/zoro-aizen.css?v=52" as="style">
+  <link rel="preload" href="/js/zoro-aizen.js?v=84" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="/css/zoro-aizen.css?v=51">
+  <link rel="stylesheet" href="/css/zoro-aizen.css?v=52">
   <link rel="stylesheet" href="/css/ui-layout.css?v=4">
 </head>
 <body>
@@ -106,8 +106,11 @@
       <ul>
         <li><strong>av_session</strong> (cookie): the random session token described above. It is set only when you log in, lasts 30 days, and is extended by another 30 days when you visit while fewer than 7 days remain. Logging out deletes the session immediately.</li>
         <li><strong>av_theme</strong> (local storage): your light/dark theme choice, stored only in your own browser.</li>
+        <li><strong>aniflick-title-lang</strong> (local storage): your EN/JP title preference. Signed-in visitors keep it on their account instead.</li>
+        <li><strong>av_zoko_settings, av_zoko_track, av_hindi_pref, av_player_server</strong> (local/session storage): player preferences — autoplay, auto-skip, auto-next, your chosen Sub/Dub/Hard-sub track, whether you prefer a Hindi player, and the last player you used for a title.</li>
+        <li><strong>av_dub_probe</strong> (local storage): the titles where your own player check confirmed an English dub, so the DUB badge stays honest between visits.</li>
         <li><strong>av_reminders</strong> (local storage): episode reminders you set, stored only in your own browser.</li>
-        <li><strong>av_guest_watchlist &amp; av_watch_progress</strong> (local storage): guest watchlist entries and local episode playback progress, stored only in your own browser when browsing without an account.</li>
+        <li><strong>av_guest_watchlist &amp; av_zoko_progress</strong> (local storage): guest watchlist entries and local episode playback progress, stored only in your own browser when browsing without an account.</li>
       </ul>
       <p>Clearing cookies or local storage removes these from your device; clearing the session cookie signs you out.</p>
     </div>
@@ -115,6 +118,7 @@
       <h2>Third-party services</h2>
       <p><strong>AniList.</strong> The catalog, search results, schedules, and title details come from the AniList API, queried by our server. Your browser does not send your personal data to AniList.</p>
       <p><strong>Video players.</strong> Episodes play inside third-party player embeds (such as Zoko and TVplus). Those players are separate services with their own privacy policies; AniFlick cannot see what they collect. Their in-player ads are theirs, not ours.</p>
+      <p><strong>Hindi streaming providers.</strong> Hindi audio is resolved through Vidstream-3 and Nxsha (Nitro). For a Hindi episode, our server asks those providers which stream URL applies to the title and episode you selected; the request carries the episode identifier and a short-lived access token, never your account details, email, IP-linked history or watchlist. Like the other players, those providers are separate services with their own privacy policies, and the video itself is served by them, not by us.</p>
       <p><strong>Social login providers.</strong> Google, Discord, MyAnimeList, and AniList verify your identity at sign-in. They never receive your AniFlick data — your watchlist, history, and comments stay in our database.</p>
     </div>
     <div class="info-section">
@@ -151,7 +155,7 @@
           <div class="zoro-footer-links zoro-footer-links-secondary">
             <a href="/news">News</a>
             <a href="/guides">Guides</a>
-            <a href="#request" data-request-anime>Request</a>
+            <button type="button" class="zoro-footer-link-btn" data-request-anime>Request</button>
             <a href="/faq">FAQ</a>
             <a href="/about">About</a>
             <a href="/privacy">Privacy</a>
@@ -166,11 +170,11 @@
         <p>AniFlick does not store any files on its server.</p>
         <p class="footer-engine">ANIFLICK STREAM ENGINE 2026</p>
       </div>
-      <p class="zoro-footer-copy">© <span class="js-footer-year">2026</span> AniFlick. All rights reserved.</p>
+      <p class="zoro-footer-copy">©&nbsp;<span class="js-footer-year">2026</span>&nbsp;AniFlick. All rights reserved.</p>
     </div>
   </footer>
 
-  <script src="/js/zoro-aizen.js?v=83"></script>
+  <script src="/js/zoro-aizen.js?v=84"></script>
   <script src="/js/cookie-consent.js?v=3"></script>
 </body>
 </html>

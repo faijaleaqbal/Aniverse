@@ -156,9 +156,27 @@ export function catalogueCards(titles) {
     const hindi = title.hindiAvailable
       ? ` data-hindi-opening="${Number(source.tmdbId)}" data-hindi-season="${Number(source.season)}" data-hindi-offset="${Number(source.episode) - 1}" data-hindi-movie="${Boolean(source.movie)}"`
       : "";
+    /* Same metadata line the client cards render: format / year / score, so a
+       server-rendered shelf (the Hindi page, the SSR browse) is not a bare
+       poster + name while the hydrated grid shows years and ratings. */
+    const format = String(title.format || (String(title.kind || "").toLowerCase() === "film" ? "MOVIE" : "TV")).toUpperCase();
+    const formatLabel = { TV: "TV", TV_SHORT: "TV Short", MOVIE: "Movie", OVA: "OVA", ONA: "ONA", SPECIAL: "Special" }[format] || format;
+    const year = Number(title.seasonYear ?? title.year);
+    const score = title.score != null ? (Number(title.score) / 10).toFixed(1) : null;
+    const meta = [
+      `<span>${escapeHtml(formatLabel)}</span>`,
+      Number.isFinite(year) && year > 1800 ? `<span>${year}</span>` : "",
+      score ? `<span class="text-zoro-lime">★ ${score}</span>` : "",
+    ].filter(Boolean).join(" • ");
+    const episodes = Number(title.episodes);
+    const subBadge = Number.isFinite(episodes) && episodes > 0 && title.status !== "NOT_YET_RELEASED"
+      ? `<span class="badge-mini-sub">SUB ${episodes}</span>`
+      : "";
     return `<article class="zoro-card"${hindi}><a href="${escapeHtml(href)}">
       <span class="zoro-card-poster"><img src="${escapeHtml(poster)}" width="180" height="270" alt="" loading="${index < 6 ? "eager" : "lazy"}" decoding="async"></span>
-      <span class="zoro-card-title">${escapeHtml(title.name)}</span></a>
+      <span class="zoro-card-title">${escapeHtml(title.name)}</span>
+      <span class="zoro-card-submeta">${meta}</span></a>
+      ${subBadge}
       ${hindi ? `<span class="badge-mini-multi-audio">${hindiBadgeLabel(title)}</span>` : ""}</article>`;
   }).join("\n");
 }

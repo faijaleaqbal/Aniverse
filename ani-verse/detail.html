@@ -7,11 +7,11 @@
   <base href="/">
   <title>Anime Details - AniFlick</title>
   <meta name="description" content="Anime details, episodes, and recommendations on AniFlick.">
-  <link rel="preload" href="css/zoro-aizen.css?v=51" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=83" as="script">
+  <link rel="preload" href="css/zoro-aizen.css?v=52" as="style">
+  <link rel="preload" href="js/zoro-aizen.js?v=84" as="script">
   <script src="/js/boot.js?v=2"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="css/zoro-aizen.css?v=51">
+  <link rel="stylesheet" href="css/zoro-aizen.css?v=52">
   <link rel="stylesheet" href="/css/viewer-ux.css?v=2">
   <link rel="stylesheet" href="/css/ui-layout.css?v=4">
 </head>
@@ -92,6 +92,17 @@
 
     <!-- Content -->
     <div id="detail-content" hidden>
+      <!-- Breadcrumb: the detail page had none, so there was no way back up the
+           hierarchy short of the header nav. -->
+      <nav class="detail-breadcrumb container-main" id="detail-breadcrumb" aria-label="Breadcrumb">
+        <a href="/home">Home</a>
+        <span aria-hidden="true">/</span>
+        <a href="/browse">Catalog</a>
+        <span aria-hidden="true">/</span>
+        <a id="detail-breadcrumb-type" href="browse?view=all">Anime</a>
+        <span aria-hidden="true">/</span>
+        <span id="detail-breadcrumb-current" aria-current="page"></span>
+      </nav>
       <!-- Hero -->
       <section class="detail-hero">
         <div class="detail-hero-backdrop" id="detail-backdrop"></div>
@@ -202,7 +213,7 @@
           <div class="zoro-footer-links zoro-footer-links-secondary">
             <a href="/news">News</a>
             <a href="/guides">Guides</a>
-            <a href="#request" data-request-anime>Request</a>
+            <button type="button" class="zoro-footer-link-btn" data-request-anime>Request</button>
             <a href="/faq">FAQ</a>
             <a href="/about">About</a>
             <a href="/privacy">Privacy</a>
@@ -217,11 +228,11 @@
         <p>AniFlick does not store any files on its server.</p>
         <p class="footer-engine">ANIFLICK STREAM ENGINE 2026</p>
       </div>
-      <p class="zoro-footer-copy">© <span class="js-footer-year">2026</span> AniFlick. All rights reserved.</p>
+      <p class="zoro-footer-copy">©&nbsp;<span class="js-footer-year">2026</span>&nbsp;AniFlick. All rights reserved.</p>
     </div>
   </footer>
 
-  <script src="js/zoro-aizen.js?v=83"></script>
+  <script src="js/zoro-aizen.js?v=84"></script>
   <script src="/js/cookie-consent.js?v=3"></script>
   <script src="/js/viewer-ux.js?v=2" defer></script>
 </body>

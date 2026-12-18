@@ -4,7 +4,15 @@ import { fileURLToPath } from "node:url";
 import { buildEmbedUrl, ZOKO_SOURCES } from "../src/zoko.js";
 import { ZOKO_EMBED_ORIGIN, ANIVEXA_BASE_URL } from "../src/config.js";
 import { episodeSetFromAnivexa, pickAnimeggStreamUrl } from "../src/animegg.js";
-import { isMusicMedia, canonicalFormat, canonicalGenre, normalizeBrowseArgs } from "../src/anilist.js";
+import {
+  isMusicMedia,
+  canonicalFormat,
+  canonicalGenre,
+  normalizeBrowseArgs,
+  prefixQueryTokens,
+  itemMatchesPrefix,
+  filterPrefixPool,
+} from "../src/anilist.js";
 import {
   pkceChallenge,
   buildRedirectUri,
@@ -267,6 +275,67 @@ test("isMusicMedia flags only AniList's MUSIC format", () => {
   assert.equal(isMusicMedia({ format: "music" }), false, "the enum is uppercase");
   /* A genre named "Music" is not the media format. */
   assert.equal(isMusicMedia({ format: "TV", genres: ["Music"] }), false);
+});
+
+// ===========================================================================
+// Prefix search (the "nar" -> Naruto: Shippuden fix)
+// ===========================================================================
+console.log("\n-- prefix search supplement --");
+
+/* A miniature popularity pool: exactly the titles AniList's whole-word search
+   misses for a partial query. */
+const PREFIX_POOL_FIXTURE = [
+  { id: 20, name: "Naruto", englishTitle: "Naruto", romajiTitle: "NARUTO", nativeTitle: "NARUTO -ナルト-" },
+  { id: 1735, name: "Naruto: Shippuden", englishTitle: "Naruto: Shippuden", romajiTitle: "NARUTO: Shippuuden" },
+  { id: 21027, name: "Narudoma", romajiTitle: "Narudoma" },
+  { id: 21, name: "ONE PIECE", romajiTitle: "ONE PIECE" },
+  { id: 113415, name: "JUJUTSU KAISEN", romajiTitle: "Jujutsu Kaisen" },
+];
+
+test("prefixQueryTokens keeps 2+ char words and drops the rest", () => {
+  assert.deepEqual(prefixQueryTokens("nar"), ["nar"]);
+  assert.deepEqual(prefixQueryTokens("Naruto Shipp"), ["naruto", "shipp"]);
+  assert.deepEqual(prefixQueryTokens("a"), []);
+  assert.deepEqual(prefixQueryTokens("  !!  "), []);
+});
+
+test("\"nar\" prefix-matches Naruto AND Naruto: Shippuden", () => {
+  const ids = filterPrefixPool(PREFIX_POOL_FIXTURE, "nar").map((i) => i.id);
+  assert.ok(ids.includes(20), "\"nar\" must find Naruto");
+  assert.ok(ids.includes(1735), "\"nar\" must find Naruto: Shippuden");
+  assert.ok(!ids.includes(21), "\"nar\" must not pull in One Piece");
+});
+
+test("\"narut\" (a prefix AniList returns nothing for) finds both Naruto titles", () => {
+  const ids = filterPrefixPool(PREFIX_POOL_FIXTURE, "narut").map((i) => i.id);
+  assert.deepEqual(ids.slice().sort((a, b) => a - b), [20, 1735]);
+});
+
+test("\"shipp\" finds Shippuden by its second word", () => {
+  const ids = filterPrefixPool(PREFIX_POOL_FIXTURE, "shipp").map((i) => i.id);
+  assert.deepEqual(ids, [1735]);
+});
+
+test("multi-word prefix search requires every word to match", () => {
+  assert.deepEqual(filterPrefixPool(PREFIX_POOL_FIXTURE, "nar shipp").map((i) => i.id), [1735]);
+  assert.deepEqual(filterPrefixPool(PREFIX_POOL_FIXTURE, "nar onepiece").map((i) => i.id), []);
+});
+
+test("prefix matching is word-start, not substring", () => {
+  /* "udo" appears inside Narudoma but starts no word, so it must not match. */
+  assert.deepEqual(filterPrefixPool(PREFIX_POOL_FIXTURE, "udo").map((i) => i.id), []);
+});
+
+test("filterPrefixPool de-duplicates by id and honours the limit", () => {
+  const dupes = [...PREFIX_POOL_FIXTURE, PREFIX_POOL_FIXTURE[0], PREFIX_POOL_FIXTURE[1]];
+  assert.deepEqual(filterPrefixPool(dupes, "nar").map((i) => i.id), [20, 1735, 21027]);
+  assert.equal(filterPrefixPool(PREFIX_POOL_FIXTURE, "nar", 1).length, 1);
+});
+
+test("itemMatchesPrefix is false for empty input", () => {
+  assert.equal(itemMatchesPrefix(PREFIX_POOL_FIXTURE[0], []), false);
+  assert.equal(itemMatchesPrefix(null, ["nar"]), false);
+  assert.deepEqual(filterPrefixPool(null, "nar"), []);
 });
 
 // 16. canonicalFormat('MUSIC') is null so a format=MUSIC request can never

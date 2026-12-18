@@ -1221,10 +1221,35 @@ async function hindiCatalogue(index = catalogIndex()) {
   return [...titles.values()];
 }
 
+/* Keep verified editions, including mapped specials and OVAs. Exclude music,
+   non-anime video game entries and unreleased or cancelled titles. */
+const HIDDEN_HINDI_FORMATS = new Set(["MUSIC"]);
+function isHiddenHindiEntry(title) {
+  if (!title) return true;
+  const format = String(title.format || "").toUpperCase();
+  if (HIDDEN_HINDI_FORMATS.has(format)) return true;
+  const status = String(title.status || "").toUpperCase();
+  if (status === "NOT_YET_RELEASED" || status === "CANCELLED") return true;
+  const labels = [...(Array.isArray(title.genres) ? title.genres : []),
+    ...(Array.isArray(title.anilistGenres) ? title.anilistGenres : []),
+    ...(Array.isArray(title.tags) ? title.tags : [])]
+    .map((g) => String(g).toLowerCase());
+  return labels.includes("video game");
+}
+
 function filterAudioCatalogue(titles, query, view) {
   const { genres, formats, statuses, tags, year, season, minScore, maxScore,
     startAfter, startBefore, perPage, page } = normalizeBrowseArgs(query);
+  /* Free-text search over the shelf (the Hindi page's search box). */
+  const q = String(query.q || "").trim().toLowerCase();
   const matches = titles.filter((title) => {
+    if (view === "hindi-dubbed" && isHiddenHindiEntry(title)) return false;
+    if (q) {
+      const names = [title.name, title.englishTitle, title.romajiTitle, title.nativeTitle]
+        .filter(Boolean)
+        .map((n) => String(n).toLowerCase());
+      if (!names.some((n) => n.includes(q))) return false;
+    }
     const date = title.startDate;
     const fuzzyDate = date?.year ? date.year * 10000 + (date.month || 0) * 100 + (date.day || 0) : null;
     return (!genres.length || genres.some((genre) => title.genres?.includes(genre))) &&
@@ -2630,9 +2655,30 @@ function publicTitles() {
 const sitemapPages = ["/", "/home", "/browse", "/genres", "/az-list", "/schedule",
   "/hindi-dubbed-anime", "/about", "/contact", "/dmca", "/faq", "/guides", "/news", "/privacy", "/terms"];
 
-app.get("/hindi-dubbed-anime", async (_req, res) => {
+app.get("/hindi-dubbed-anime", async (req, res) => {
   try {
-    const titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
+    /* The shelf is still server-rendered (SEO + works without JS), but it now
+       honours ?sort= and ?q= and hides entries that can never have a Hindi
+       track (music clips, Video Game entries, unreleased
+       titles). The client upgrades the same grid into a live, sortable,
+       searchable list — the SSR cards are the initial paint, not a dead end. */
+    const visible = (await hindiCatalogue()).filter((entry) => !isHiddenHindiEntry(entry));
+    const sortParam = String(req.query.sort || "az").toLowerCase();
+    const sorters = {
+      az: (a, b) => String(a.name).localeCompare(String(b.name)),
+      top: (a, b) => (b.score || 0) - (a.score || 0),
+      newest: (a, b) => (b.seasonYear || b.year || 0) - (a.seasonYear || a.year || 0),
+      episodes: (a, b) => (b.episodes || 0) - (a.episodes || 0),
+    };
+    const sortKey = Object.hasOwn(sorters, sortParam) ? sortParam : "az";
+    const q = String(req.query.q || "").trim();
+    const qLower = q.toLowerCase();
+    const titles = visible
+      .filter((entry) => !qLower || [entry.name, entry.englishTitle, entry.romajiTitle, entry.nativeTitle]
+        .filter(Boolean)
+        .some((name) => String(name).toLowerCase().includes(qLower)))
+      .sort(sorters[sortKey]);
+
     const title = "Hindi Dubbed Anime | AniFlick";
     const intro = `Explore ${titles.length} anime with at least one episode verified in Hindi.`;
     const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
@@ -2641,9 +2687,25 @@ app.get("/hindi-dubbed-anime", async (_req, res) => {
       .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
       .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
       .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
-    const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime (${titles.length})</h1>
-      <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
-      <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
+    const sortOption = (value, label) =>
+      `<option value="${value}"${sortKey === value ? " selected" : ""}>${label}</option>`;
+    const main = `<main class="container-main page-main-compact" id="hindi-catalogue-page">
+      <h1 class="section-title">Hindi Dubbed Anime <span id="hindi-catalogue-count">(${titles.length})</span></h1>
+      <p>${intro}</p>
+      <div class="hindi-catalogue-toolbar">
+        <label class="sr-only" for="hindi-catalogue-search">Search Hindi dubbed titles</label>
+        <input id="hindi-catalogue-search" class="landing-search-input" type="search" value="${escapeHtml(q)}" placeholder="Search Hindi titles…" autocomplete="off">
+        <label class="sr-only" for="hindi-catalogue-sort">Sort Hindi titles</label>
+        <select id="hindi-catalogue-sort" class="sort-select-zoro" aria-label="Sort Hindi titles">
+          ${sortOption("az", "Name A–Z")}
+          ${sortOption("top", "Top rated")}
+          ${sortOption("newest", "Newest")}
+          ${sortOption("episodes", "Most episodes")}
+        </select>
+      </div>
+      <div class="cards-grid-zoro" id="hindi-catalogue-grid" data-hindi-catalogue-grid>${catalogueCards(titles)}</div>
+      <p class="text-zoro-sub" id="hindi-catalogue-note">Hindi availability is confirmed per title and can vary by episode. <a href="/browse?view=hindi-dubbed">Open in Browse →</a></p>
+    </main>`;
     res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
   } catch (err) {
     console.error("[hindi-dubbed-anime] render failed:", err);

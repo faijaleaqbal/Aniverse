@@ -1851,6 +1851,7 @@ img.zoro-brand-icon {
 }
 
 .zoro-card-title {
+  display: block;
   font-size: 0.875rem;
   font-weight: 700;
   color: #fff;
@@ -4796,6 +4797,107 @@ body.drawer-open .zoro-header {
   margin-top: 1.25rem;
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+/* The footer "Request" entry is a button (it opens the request modal) but must
+   look exactly like the links beside it — previously it was an <a href="#request">
+   pointing at an anchor that does not exist, so clicking it just jumped the
+   page and left a dead hash in the URL. */
+.zoro-footer-link-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  line-height: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.zoro-footer-link-btn:hover,
+.zoro-footer-link-btn:focus-visible {
+  color: var(--text-strong, inherit);
+  text-decoration: underline;
+}
+
+/* Audio badges inside a search-dropdown row. */
+.search-result-badges {
+  display: inline-flex;
+  gap: 0.25rem;
+  vertical-align: middle;
+}
+
+/* Guest posting / voting note: says up front that sign-in is what unlocks an
+   account-backed comment or vote. */
+.comment-guest-note,
+.watch-vote-login-prompt {
+  margin: 0.375rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text-sub);
+}
+
+.comment-guest-note a,
+.watch-vote-login-prompt a {
+  color: var(--accent-lime, #cae962);
+  text-decoration: underline;
+}
+
+/* Hindi shelf toolbar (search + sort). */
+.hindi-catalogue-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0 1.25rem;
+}
+
+.hindi-catalogue-toolbar .landing-search-input {
+  flex: 1 1 260px;
+  min-width: 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.12));
+  background: var(--bg-card, #171a23);
+  color: inherit;
+  font: inherit;
+}
+
+.hindi-catalogue-toolbar .sort-select-zoro {
+  flex: 0 0 auto;
+}
+
+/* Native subtitle cues inside our own <video> player: readable size and a
+   contrast plate instead of the browser's tiny default. */
+video::cue {
+  font-size: 100%;
+  line-height: 1.35;
+  color: #ffffff;
+  background-color: rgba(0, 0, 0, 0.62);
+}
+
+/* Per-day release count on the schedule tabs. */
+.schedule-day-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  margin-left: 0.375rem;
+  padding: 0 0.3125rem;
+  border-radius: 999px;
+  background: rgba(202, 233, 98, 0.16);
+  color: var(--text-strong, inherit);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.schedule-day-tab.is-empty-day .schedule-day-count {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+  font-weight: 600;
 }
 
 /* 404 page */

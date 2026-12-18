@@ -206,6 +206,13 @@
       document.documentElement.setAttribute("data-title-lang", next);
     }
     syncTitleLangButtons(next);
+    /* Alt text follows the same toggle: a JP-mode card whose name is Japanese
+       must not keep an English alt attribute (screen readers and the browser's
+       broken-image label both read it). */
+    document.querySelectorAll("[data-alt-en][data-alt-jp]").forEach((el) => {
+      const value = next === "jp" ? el.getAttribute("data-alt-jp") : el.getAttribute("data-alt-en");
+      if (value) el.setAttribute("alt", value);
+    });
     document.querySelectorAll("[data-title-en][data-title-jp]").forEach((el) => {
       const value = next === "jp" ? el.getAttribute("data-title-jp") : el.getAttribute("data-title-en");
       if (!value) return;
@@ -576,10 +583,21 @@
     return slug ? `/img/${dir}/${slug}.jpg` : "";
   }
 
+  /* Catalog rows store RELATIVE cover paths ("img/covers/x.jpg"). On a nested
+     route (a detail page, the watch page) that resolves against the wrong
+     directory and the poster renders blank — the blank Naruto poster in the
+     search dropdown. Anchor every relative asset at the site root. */
+  function absAssetPath(src) {
+    const s = String(src == null ? "" : src).trim();
+    if (!s) return "";
+    if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|\/)/i.test(s)) return s;
+    return "/" + s.replace(/^\.?\//, "");
+  }
+
   function coverOf(t) {
     if (!t) return COVER_FALLBACK;
     const known = t.cover || t.coverLocal;
-    return known || localAssetFor(t, "covers") || COVER_FALLBACK;
+    return absAssetPath(known) || localAssetFor(t, "covers") || COVER_FALLBACK;
   }
 
   function livePosterAttrs(eager = false) {
@@ -600,7 +618,7 @@
   function bannerOf(t) {
     if (!t) return COVER_FALLBACK;
     const known = t.banner || t.bannerLocal || t.cover || t.coverLocal;
-    return known || localAssetFor(t, "banners") || COVER_FALLBACK;
+    return absAssetPath(known) || localAssetFor(t, "banners") || COVER_FALLBACK;
   }
   /* __POSTER_LOGIC_END__ */
   if (typeof document !== "undefined") {
@@ -644,14 +662,120 @@
     const n = Number(t?.subEpisodes ?? aired ?? t?.episodes);
     return Number.isFinite(n) && n > 0 ? n : null;
   }
+
+  /* -------------------------------------------------------------------------
+     ONE source of truth for the audio badges (SUB / DUB / Hindi).
+     Card, detail, watch, schedule, search dropdown and Continue Watching all
+     read this model, so the same title can no longer say "SUB 28" on the card
+     and "SUB 28 · DUB 27" nowhere, or count episodes on a MOVIE.
+     Rules:
+       - upcoming / cancelled → no badges at all (nothing has aired).
+       - MOVIE  → plain "SUB" / "DUB", never "SUB 1".
+       - series → "SUB n"; "DUB n" from verified per-episode probes, "DUB" when
+         only availability is known, and "DUB n/m" when the probe count is
+         lower than the sub count so the gap is stated instead of looking like
+         a bug.
+       - a Dub confirmed by THIS visitor's own player probe counts as verified
+         availability (dubProbeKnown), so a title that offers a Dub in the
+         player shows the DUB badge instead of nothing.
+     ---------------------------------------------------------------------- */
+  const LS_DUB_PROBE_KEY = "av_dub_probe";
+
+  function readDubProbes() {
+    try {
+      const raw = localStorage.getItem(LS_DUB_PROBE_KEY);
+      const map = raw ? JSON.parse(raw) : {};
+      return map && typeof map === "object" ? map : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function dubProbeKeyOf(t) {
+    if (!t) return "";
+    if (t.malId != null) return `mal:${Number(t.malId)}`;
+    if (t.anilistId != null) return `anilist:${Number(t.anilistId)}`;
+    return "";
+  }
+
+  /* Called by the watch page once a probe CONFIRMS an English dub. */
+  function rememberDubProbe(t, available) {
+    const key = dubProbeKeyOf(t);
+    if (!key || available !== true) return;
+    try {
+      const map = readDubProbes();
+      map[key] = 1;
+      localStorage.setItem(LS_DUB_PROBE_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  function dubProbeKnown(t) {
+    const key = dubProbeKeyOf(t);
+    return !!(key && readDubProbes()[key]);
+  }
+
+  /* Is there ANY evidence this title has an English dub? Used before an
+     automatic Dub load: requesting a track that does not exist leaves the
+     embedded player on a frozen frame (the "shuffled onto a title and it hangs"
+     report), so an unverified title falls back to Sub instead. */
+  function titleHasVerifiedDub(t) {
+    if (!t || typeof t !== "object") return false;
+    if (Number(t.dubCount) > 0) return true;
+    if (t.dubAvailable === true) return true;
+    return dubProbeKnown(t);
+  }
+
+  function audioBadgeState(t) {
+    if (!t || typeof t !== "object") return { sub: null, dub: null, note: "" };
+    if (isUpcoming(t) || t.status === "CANCELLED") return { sub: null, dub: null, note: "" };
+    const isFilm =
+      String(t.kind || "").toLowerCase() === "film" ||
+      String(t.format || "").toUpperCase() === "MOVIE";
+    const subN = subCount(t);
+    const dubN = Number(t.dubCount) > 0 ? Number(t.dubCount) : 0;
+    const dubKnown = dubN > 0 || t.dubAvailable === true || dubProbeKnown(t);
+
+    const sub = subN == null ? null : (isFilm ? "plain" : subN);
+    let dub = null;
+    let note = "";
+    if (dubKnown) {
+      if (isFilm || dubN <= 0) dub = "plain";
+      else if (subN != null && dubN < subN) dub = `${dubN}/${subN}`;
+      else dub = dubN;
+      if (!isFilm && dubN > 0 && subN != null && dubN < subN) {
+        note = `${dubN} of ${subN} episodes confirmed with an English dub`;
+      }
+    }
+    return { sub, dub, note };
+  }
+
+  function audioBadgeText(kind, value) {
+    if (value == null) return "";
+    return `${kind}${typeof value === "number" || typeof value === "string" && value.includes("/") ? " " + value : ""}`;
+  }
+
+  /* Detail-style badges (big pill). */
+  function audioBadges(t) {
+    const state = audioBadgeState(t);
+    const out = [];
+    if (state.sub !== null) {
+      out.push(`<span class="badge badge-sub">${audioBadgeText("SUB", state.sub)}</span>`);
+    }
+    if (state.dub !== null) {
+      out.push(
+        `<span class="badge badge-dub"${state.note ? ` title="${escapeHtml(state.note)}"` : ""}>${audioBadgeText("DUB", state.dub)}</span>`
+      );
+    }
+    return out.join("");
+  }
   function subBadge(t) {
-    const n = subCount(t);
-    if (n == null) return "";
-    return `<span class="badge-mini-sub">SUB ${n}</span>`;
+    const value = audioBadgeState(t).sub;
+    return value == null ? "" : `<span class="badge-mini-sub">${audioBadgeText("SUB", value)}</span>`;
   }
   function dubBadge(t) {
-    if (!t || isUpcoming(t) || t.status === "CANCELLED" || !(t.dubCount > 0 || t.dubAvailable)) return "";
-    return "<span class=\"badge-mini-dub\">DUB" + (t.dubCount > 0 ? " " + t.dubCount : "") + "</span>";
+    const state = audioBadgeState(t);
+    if (state.dub == null) return "";
+    return `<span class="badge-mini-dub"${state.note ? ` title="${escapeHtml(state.note)}"` : ""}>${audioBadgeText("DUB", state.dub)}</span>`;
   }
   function detailHref(slug) {
     return `/anime/${encodeURIComponent(slug)}`;
@@ -675,6 +799,39 @@
     if (!s) return "Unknown";
     const map = { FINISHED: "Finished", RELEASING: "Airing", NOT_YET_RELEASED: "Upcoming", CANCELLED: "Cancelled", HIATUS: "Hiatus" };
     return map[s] || s;
+  }
+
+  /* ONE duration format for every surface — Continue Watching, the player
+     clock, resume notices and detail/Watch CTAs. Before this, the same
+     position read "01:30" on the player and "1:30" in Continue Watching, and
+     anything past an hour rendered as "106:31" instead of "1:46:31". */
+  function formatDuration(seconds) {
+    const sec = Math.floor(Math.max(0, Number(seconds) || 0));
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    const s = sec % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    return `${m}:${String(s).padStart(2, "0")}`;
+  }
+
+  /* Put the page heading and the filter row back at the top of the viewport on
+     every page change. Measured on the CURRENT layout, before the results are
+     replaced — measuring after the swap (the old behaviour) landed the viewer
+     mid-page with the heading scrolled out of sight. */
+  function scrollBrowseResultsToTop() {
+    const anchor =
+      document.getElementById("browse-heading") ||
+      document.getElementById("live-filter-row") ||
+      document.getElementById("zoro-main-grid") ||
+      document.getElementById("az-grid");
+    if (!anchor || typeof anchor.getBoundingClientRect !== "function") return;
+    const box = anchor.getBoundingClientRect();
+    const target = Math.max(0, box.top + window.scrollY - 84);
+    try {
+      window.scrollTo({ top: target, behavior: "auto" });
+    } catch {
+      window.scrollTo(0, target);
+    }
   }
 
   const API_TIMEOUT_MS = 10000;
@@ -908,7 +1065,15 @@
 
   function liveFormatLabel(t) {
     if (!t || !t.format) return "TV";
-    const map = { TV: "TV", MOVIE: "Movie", OVA: "OVA", ONA: "ONA", SPECIAL: "Special" };
+    const map = {
+      TV: "TV",
+      TV_SHORT: "TV Short",
+      MOVIE: "Movie",
+      OVA: "OVA",
+      ONA: "ONA",
+      SPECIAL: "Special",
+      MUSIC: "Music",
+    };
     return map[t.format] || t.format;
   }
 
@@ -1032,7 +1197,13 @@
      (startDate.year and seasonYear both null) — show just the format
      instead of a "—" placeholder. */
   function cardYearPart(t) {
-    return t && t.year != null ? ` • <span>${escapeHtml(String(t.year))}</span>` : "";
+    /* AniList live rows carry seasonYear, not year. Cards rendered from the
+       "Newest" sort showed no year at all because only `year` was read. */
+    if (!t) return "";
+    const raw = t.year ?? t.seasonYear ?? (t.startDate && t.startDate.year);
+    const year = Number(raw);
+    if (!Number.isFinite(year) || year < 1800 || year > 2200) return "";
+    return ` • <span>${escapeHtml(String(Math.floor(year)))}</span>`;
   }
 
   function fillRecommendations(items, limit = 6) {
@@ -1068,10 +1239,12 @@
     const score = scoreLabel(t);
     const typeLabel = isCatalog ? (t.kind || "Series") : liveFormatLabel(t);
     const name = displayTitleName(t);
+    const altEn = escapeHtml(titleEnOf(t) || name);
+    const altJp = escapeHtml(titleJpOf(t) || name);
     return `
       <div class="zoro-card" data-anilist-id="${escapeHtml(t.anilistId)}" data-title="${escapeHtml(name)}">
         <a class="zoro-card-poster" href="${href}">
-          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="${opts.eager ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(!!opts.eager)}>
+          <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" data-alt-en="${altEn}" data-alt-jp="${altJp}" loading="${opts.eager ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(!!opts.eager)}>
           ${isUpcoming(t) ? "" : '<div class="zoro-play-overlay"><div class="zoro-play-circle">▶</div></div>'}
           ${multiAudioBadge(t)}
           <div class="zoro-poster-badges">
@@ -1083,7 +1256,7 @@
           </div>
         </a>
         <div class="zoro-card-info">
-          <a class="zoro-card-title" href="${href}" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
+          <span class="zoro-card-title" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</span>
           <div class="zoro-card-submeta">
             <span>${escapeHtml(typeLabel)}</span>${cardYearPart(t)}${score ? ` • <span class="text-zoro-lime">★ ${score}</span>` : ""}
           </div>
@@ -1368,15 +1541,20 @@
     const isLive = !!(t && t.live);
     const formatLabel = isLive ? liveFormatLabel(t) : (t && t.kind) || "Series";
     const epLabel = isUpcoming(t) ? upcomingLabel(t) : subCount(t) ? `EP ${subCount(t)}` : "ONGOING";
+    const badgeBits = `${subBadge(t)}${dubBadge(t)}${multiAudioInlineBadge(t)}`;
     const metaBits = [];
     if (t && t.year) metaBits.push(`<span>${escapeHtml(String(t.year))}</span>`);
     metaBits.push(`<span>${escapeHtml(formatLabel)}</span>`);
-    metaBits.push(`<span class="text-zoro-sub">${escapeHtml(epLabel)}</span>${multiAudioInlineBadge(t)}`);
+    metaBits.push(`<span class="text-zoro-sub">${escapeHtml(epLabel)}</span>`);
+    if (badgeBits) metaBits.push(`<span class="search-result-badges">${badgeBits}</span>`);
     const meta = metaBits.join(" • ");
     const name = displayTitleName(t);
+    /* Alt text follows the EN/JP toggle like every other poster. */
+    const altEn = escapeHtml(titleEnOf(t) || name);
+    const altJp = escapeHtml(titleJpOf(t) || name);
     return `
       <a class="search-result-item" href="${href}" role="option" aria-selected="false">
-        <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" loading="eager" decoding="async" ${livePosterAttrs(true)}>
+        <img class="search-result-thumb" src="${escapeHtml(coverOf(t))}" alt="${escapeHtml(name)}" data-alt-en="${altEn}" data-alt-jp="${altJp}" loading="eager" decoding="async" ${livePosterAttrs(true)}>
         <div class="search-result-info">
           <div class="search-result-title"><span class="search-result-title-text" ${titleDataAttrs(t)} data-search-query="${escapeHtml(query)}">${highlightSearchMatch(name, query)}</span>${t && t.is18plus ? ' <span class="badge-mini-18">18+</span>' : ""}</div>
           <div class="search-result-meta">${meta}</div>
@@ -2572,8 +2750,7 @@
             <span class="spotlight-rank">🔥 #${idx + 1} Spotlight</span>
             <h2 class="spotlight-title"><a class="spotlight-title-link" href="${dHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a></h2>
             <div class="spotlight-badges">
-              ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
-              ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
+              ${audioBadges(t)}
               ${multiAudioDetailBadge(t)}
               ${eighteenBadge(t)}
               <span class="badge badge-type">${escapeHtml(typeLabel)}</span>
@@ -2633,18 +2810,52 @@
     if (label) label.textContent = `${resume ? "Resume" : "Watch"} Episode ${episode}`;
   }
 
+  /* Continue Watching used to appear out of nowhere AFTER the rail below it had
+     painted, pushing the whole page down ~230px. A returning viewer (the only
+     one who can have a rail) now gets placeholder cards at the reserved height,
+     so the real cards drop into the same space. */
+  const LS_CW_HINT_KEY = "av_cw_hint";
+
+  function continueWatchingExpected() {
+    try {
+      return localStorage.getItem(LS_CW_HINT_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  function markContinueWatchingExpected() {
+    try {
+      localStorage.setItem(LS_CW_HINT_KEY, "1");
+    } catch {}
+  }
+
+  function renderContinueWatchingSkeleton(section, row) {
+    if (!section || !row || !continueWatchingExpected()) return;
+    if (row.querySelector(".zoro-card")) return;
+    row.innerHTML = Array.from({ length: 6 }, () => `
+      <div class="zoro-card continue-card-skeleton" aria-hidden="true">
+        <div class="zoro-card-poster skeleton-shimmer"></div>
+        <div class="zoro-card-info">
+          <div class="skeleton-line skeleton-shimmer skeleton-w-85"></div>
+          <div class="skeleton-line skeleton-shimmer skeleton-w-55"></div>
+        </div>
+      </div>`).join("");
+    section.hidden = false;
+    section.style.display = "";
+  }
+
   async function initContinueWatchingRail() {
     const section = document.getElementById("continue-watching-section");
     if (!section) return;
     const row = document.getElementById("continue-watching-row");
     if (!row) return;
+    renderContinueWatchingSkeleton(section, row);
 
     const ticket = ++continueRailRequest;
     function formatSec(s) {
-      const sec = Math.floor(Math.max(0, s || 0));
-      const m = Math.floor(sec / 60);
-      const rem = sec % 60;
-      return `${m}:${rem < 10 ? "0" : ""}${rem}`;
+      /* Delegates to the ONE shared formatter (0:25 / 1:46:31). */
+      return formatDuration(s);
     }
     function escapeText(str) {
       if (!str) return "";
@@ -2736,7 +2947,13 @@
       row.innerHTML = items
         .map((item, index) => {
           const poster = item.cover || COVER_FALLBACK;
-          const safeName = escapeText(item.titleName || item.slug || `Anime #${item.liveId || ""}`);
+          /* EN/JP aware: the rail follows the same title-language toggle as
+             every other shelf, and the poster alt text follows it too. */
+          const nameEn = titleEnOf(item) || item.slug || `Anime #${item.liveId || ""}`;
+          const nameJp = titleJpOf(item) || nameEn;
+          const safeEn = escapeText(nameEn);
+          const safeJp = escapeText(nameJp);
+          const safeName = getTitleLang() === "jp" ? safeJp : safeEn;
           const epNum = item.episodeNum || 1;
           const detailLink = item.liveId
             ? `detail?live=${encodeURIComponent(item.liveId)}`
@@ -2752,7 +2969,7 @@
           return `
             <div class="zoro-card" data-slug="${escapeText(item.slug || `live-${item.liveId}`)}">
               <a class="zoro-card-poster" href="${detailLink}">
-                <img src="${poster}" alt="${safeName}" loading="lazy" decoding="async" fetchpriority="low" ${livePosterAttrs()}>
+                <img src="${poster}" alt="${safeName}" data-alt-en="${safeEn}" data-alt-jp="${safeJp}" loading="lazy" decoding="async" fetchpriority="low" ${livePosterAttrs()}>
                 <div class="zoro-play-overlay">
                   <div class="zoro-play-circle">▶</div>
                 </div>
@@ -2764,7 +2981,7 @@
                 </div>
               </a>
               <div class="zoro-card-info">
-                <a class="zoro-card-title" href="${detailLink}" title="${safeName}">${safeName}</a>
+                <a class="zoro-card-title" href="${detailLink}" title="${safeName}" data-title-en="${safeEn}" data-title-jp="${safeJp}">${safeName}</a>
                 <div class="zoro-card-submeta continue-card-submeta">
                   <span>Ep ${epNum}</span> • <span>${timeLabel}</span>
                 </div>
@@ -3306,7 +3523,7 @@
             </div>
           </a>
           <div class="zoro-card-info">
-            <a class="zoro-card-title" href="${cardHref}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
+            <span class="zoro-card-title" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</span>
             <div class="zoro-card-submeta">
               <span>${escapeHtml(t.kind)}</span> • <span>${t.runtimeMin}m</span>
             </div>
@@ -3494,6 +3711,12 @@
     if (searchInput && state.q) searchInput.value = state.q;
 
     function renderGridSkeleton() {
+      /* Reserve the height of the results being replaced. Without it the grid
+         collapses to the skeleton's height, the document gets shorter than the
+         current scroll offset and the browser clamps the view upward — the
+         "page jumps and the heading disappears" report. */
+      const previousHeight = grid.offsetHeight;
+      if (previousHeight > 0) grid.style.minHeight = `${previousHeight}px`;
       grid.innerHTML = Array.from({ length: LIVE_PAGE_SIZE }, () => `
         <div class="zoro-card zoro-card-skeleton" aria-hidden="true">
           <div class="zoro-card-poster skeleton-shimmer"></div>
@@ -3815,7 +4038,13 @@
       } else if (viewIsDubbed) {
         title = `English Dub <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (viewIsMovie) {
-        title = `Movies <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "")}</span>`;
+        /* "Movies ·" with a dangling separator when the sort had no label —
+           the trailing dot was the bug, so the separator only renders with a
+           sort name after it. */
+        const movieSort = SORT_LABELS[state.sort] || "";
+        title = movieSort
+          ? `Movies <span class="accent">· ${escapeHtml(movieSort)}</span>`
+          : `Movies`;
       } else if (viewFormat) {
         title = `${escapeHtml(VIEW_LABEL[view] || state.format)} <span class="accent">· ${escapeHtml(SORT_LABELS[state.sort] || "Trending")}</span>`;
       } else if (chips.length) {
@@ -3873,6 +4102,9 @@
     updateViewNote(null);
 
     function renderPagination(pageInfo) {
+      /* The results are on screen again — release the height the skeleton
+         reserved. */
+      if (grid) grid.style.minHeight = "";
       if (!paginationWrap) return;
       const current = (pageInfo && Number(pageInfo.currentPage)) || state.page;
       const hasFilter = !!(state.genre || state.format || state.status || state.year || hasPhase2Filters());
@@ -3916,6 +4148,7 @@
 
     function renderBrowseError(limited) {
       renderLiveNotice(null);
+      grid.style.minHeight = "";
       grid.innerHTML = `<div class="zoro-empty-state">
         <h3 class="zoro-empty-state-title">${limited ? "Page outside the browsing limit" : "Catalogue temporarily unavailable"}</h3>
         <p class="zoro-empty-state-msg">${limited ? "Return to page 1 or refine your filters." : "Your filters are saved. Try loading the results again."}</p>
@@ -3939,6 +4172,7 @@
        never ran — show that honestly with a Retry, never library titles. */
     function renderSearchError() {
       renderLiveNotice("Search couldn't reach the live catalog — try again.", "busy");
+      grid.style.minHeight = "";
       grid.innerHTML = `
         <div class="zoro-empty-state">
           <h3 class="zoro-empty-state-title">Search is unavailable right now</h3>
@@ -4077,7 +4311,7 @@
                   </div>
                 </a>
                 <div class="zoro-card-info">
-                  <a class="zoro-card-title" href="${detailHref(t.slug)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
+                  <span class="zoro-card-title" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</span>
                   <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
                 </div>
               </div>`;
@@ -4181,9 +4415,8 @@
         if (!Number.isFinite(p) || p === state.page) return;
         state.page = p;
         updateUrl();
+        scrollBrowseResultsToTop();
         load();
-        const top = grid.getBoundingClientRect().top + window.scrollY - 90;
-        window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
       });
     }
 
@@ -4472,7 +4705,7 @@
             </div>
           </a>
           <div class="zoro-card-info">
-            <a class="zoro-card-title" href="${detailHref(t.slug)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</a>
+            <span class="zoro-card-title" title="${escapeHtml(name)}" ${titleDataAttrs(t)}>${escapeHtml(name)}</span>
             <div class="zoro-card-submeta"><span>${escapeHtml(t.kind || "Series")}</span>${cardYearPart(t)}</div>
           </div>
         </div>`;
@@ -4546,9 +4779,8 @@
         if (!Number.isFinite(p) || p === state.page) return;
         state.page = p;
         updateUrl();
+        scrollBrowseResultsToTop();
         load();
-        const top = grid.getBoundingClientRect().top + window.scrollY - 90;
-        window.scrollTo({ top: Math.max(0, top), behavior: "instant" });
       });
     }
 
@@ -4687,6 +4919,13 @@
     music: { icon: "🎸", kanji: "音楽", label: "Music", desc: "Basement guitar riffs, bedroom beatmakers, midnight diner jams, and soul-stirring concert climaxes." },
     mystery: { icon: "🔍", kanji: "謎解", label: "Mystery", desc: "Time loop paradoxes, cold case crimes, cryptic disappearance notices, and cerebral deductions." },
     life: { icon: "🍜", kanji: "日常", label: "Slice of Life", desc: "Cozy noodle bars after hours, quiet afternoon walks, nostalgic memories, and everyday companionship." },
+    /* The five AniList genres that used to fall through to the generic
+       "Explore this curated shelf of titles." placeholder every card showed. */
+    ecchi: { icon: "💋", kanji: "微熱", label: "Ecchi", desc: "Suggestive comedy and fan service in otherwise mainstream stories — mature themes, marked 18+." },
+    "mahou shoujo": { icon: "🪄", kanji: "魔法少女", label: "Mahou Shoujo", desc: "Transforming heroines, talking mascots, and sparkling magic in the fight against the dark." },
+    psychological: { icon: "🧠", kanji: "心理", label: "Psychological", desc: "Mind games, unreliable narrators, and stories that turn the pressure inward instead of outward." },
+    "sci-fi": { icon: "🛰️", kanji: "科学", label: "Sci-Fi", desc: "Cybernetic cities, generation ships, AI ethics, and futures that extrapolate today's science." },
+    thriller: { icon: "🔪", kanji: "緊張", label: "Thriller", desc: "Cat-and-mouse chases, ticking clocks, and stakes that tighten with every episode." },
   };
 
   const GENRE_LABELS = {
@@ -4965,6 +5204,11 @@
     let resumeNoteArmOnPlay = false;
     let resumeNoteShownForLoad = false;
     let resumeTimeForLoad = 0;
+    /* True only when THIS load actually asked the player to resume from a
+       stored position. The "Resumed from" note is allowed to appear solely on
+       that evidence — see the position-inference guards in the player event
+       handlers. */
+    let resumeIntentThisLoad = false;
     let loadStartedAt = 0;
     let skippedThisLoad = false;
     let seekCommandThisLoad = false;
@@ -5642,6 +5886,36 @@
       });
       if (stream.type === "hls" && window.Hls?.isSupported()) {
         hindiHls = new window.Hls({ enableWorker: false });
+        /* Quality: start on the best level at or below 1080p instead of the
+           ABR default (hls.js starts low and creeps up, so the first minute
+           looked like a 480p stream even when 1080p existed). ABR stays
+           enabled afterwards — only the STARTING level is pinned. */
+        hindiHls.on(window.Hls.Events.MANIFEST_PARSED, (_event, data) => {
+          if (!active()) return;
+          const levels = Array.isArray(data && data.levels) ? data.levels : [];
+          if (!levels.length) return;
+          const CAP_HEIGHT = 1080;
+          let bestIdx = -1;
+          let bestHeight = 0;
+          levels.forEach((level, idx) => {
+            const height = Number(level && level.height) || 0;
+            if (height > 0 && height <= CAP_HEIGHT && height > bestHeight) {
+              bestHeight = height;
+              bestIdx = idx;
+            }
+          });
+          if (bestIdx >= 0 && bestHeight > 480) hindiHls.startLevel = bestIdx;
+        });
+        /* Captions: prefer the first declared subtitle track when the stream
+           ships one, so a Sub episode does not open with captions off. */
+        video.addEventListener("loadedmetadata", () => {
+          if (!active()) return;
+          try {
+            const tracks = Array.from(video.textTracks || []);
+            const wanted = tracks.find((track) => track.kind === "subtitles" || track.kind === "captions");
+            if (wanted) wanted.mode = "showing";
+          } catch {}
+        });
         hindiHls.on(window.Hls.Events.ERROR, (_event, error) => {
           if (active() && error.fatal) failHindi(token);
         });
@@ -5705,10 +5979,12 @@
       const badgesEl = document.getElementById("watch-anime-badges");
       if (!badgesEl || !titleData) return;
       const showMultiAudio = vidstream3State === "available" && !hindiFailed(titleData, currentEp);
+      /* Episode-level dub evidence from the player probe is folded into the ONE
+         badge model, so the watch page and the cards can never disagree. */
+      const probedDub = dubAvailability.get(Number(currentEp)) === true;
+      if (probedDub) rememberDubProbe(titleData, true);
       const badgeParts = [
-        '<span class="badge badge-sub">SUB</span>',
-        titleData.dubCount > 0 || titleData.dubAvailable || dubAvailability.get(Number(currentEp)) === true
-          ? '<span class="badge badge-dub">DUB</span>' : "",
+        audioBadges(titleData),
         showMultiAudio ? `<span class="badge badge-multi-audio">Hindi</span>` : "",
         titleData.is18plus ? `<span class="badge badge-18plus">18+</span>` : "",
       ].filter(Boolean);
@@ -5848,6 +6124,8 @@
           for (const k of keys.slice(0, keys.length - 200)) delete map[k];
         }
         localStorage.setItem(LS_PROGRESS_KEY, JSON.stringify(map));
+        /* A rail will exist on the next visit — reserve its space up front. */
+        markContinueWatchingExpected();
       } catch {}
     }
     function getSwitchPosition() {
@@ -5893,6 +6171,8 @@
         } else {
           api("/api/progress", { method: "POST", body: payload });
         }
+        /* Signed-in visitor: the server-side rail exists on the next visit. */
+        markContinueWatchingExpected();
       }
     }
     function clearLocalProgress(slug, ep) {
@@ -5920,12 +6200,11 @@
       }
     }
 
-    // Helper: Format seconds to MM:SS
+    // Player clock — same ONE formatter as Continue Watching and the resume
+    // notices (defined once at module scope), kept as a separate name because
+    // the watch page binds it in a dozen places.
     function formatTime(s) {
-      const sec = Math.floor(Math.max(0, s));
-      const m = Math.floor(sec / 60);
-      const remainingSec = sec % 60;
-      return `${String(m).padStart(2, "0")}:${String(remainingSec).padStart(2, "0")}`;
+      return formatDuration(s);
     }
 
     // Spec-compliant embed URL builder (ZokoAnime spec only).
@@ -6182,7 +6461,45 @@
         });
       }
 
+      /* Signed out: say so BEFORE the click, not only after a failed one. The
+         buttons stay readable but carry the sign-in requirement next to them. */
+      if (!currentUser && loginPrompt) loginPrompt.hidden = false;
+      buttons.forEach((b) => {
+        b.setAttribute("aria-disabled", currentUser ? "false" : "true");
+        if (currentUser) b.removeAttribute("title");
+        else b.setAttribute("title", "Sign in to vote");
+      });
+
       refreshVotes();
+    }
+
+    /* The watch sidebar only ever filled "Aired" on the live branch. A catalog
+       title has no startDate in the DB, so it showed a permanent "Aired: —".
+       Pull the dates from the AniList record once and, when there is genuinely
+       no date, hide the row instead of printing a dash. */
+    async function hydrateWatchAiredDates() {
+      const el = document.getElementById("watch-detail-aired");
+      if (!el || !titleData) return;
+      let range = liveAiredRange(titleData.startDate, titleData.endDate);
+      if (!range && titleData.anilistId) {
+        try {
+          const res = await api(`/api/live/${encodeURIComponent(titleData.anilistId)}`, { timeoutMs: 6000 });
+          const live = res.ok && res.data && res.data.title ? res.data.title : null;
+          if (live) {
+            if (!titleData.startDate && live.startDate) titleData.startDate = live.startDate;
+            if (!titleData.endDate && live.endDate) titleData.endDate = live.endDate;
+            if (!titleData.season && live.season) titleData.season = live.season;
+            range = liveAiredRange(titleData.startDate, titleData.endDate);
+          }
+        } catch {}
+      }
+      const row = el.parentElement;
+      if (!range) {
+        if (row && row.tagName === "DIV") row.hidden = true;
+        return;
+      }
+      el.textContent = range;
+      if (row && row.tagName === "DIV") row.hidden = false;
     }
 
     /* Load Title Details (retryable) */
@@ -6236,6 +6553,10 @@
       setText("watch-detail-episodes", titleData.episodes || episodesList.length || "—");
       
       setText("watch-detail-duration", titleData.runtimeMin ? `${titleData.runtimeMin}m per ep` : "—");
+      /* "Aired" was only ever filled on the LIVE branch, so every catalog title
+         showed a permanent "Aired: —" even though the dates exist. Hydrate them
+         from the AniList record (the same call the trailer button already makes). */
+      hydrateWatchAiredDates();
       const detailLink = document.getElementById("watch-detail-link");
       if (detailLink) detailLink.href = detailHref(currentSlug);
       if (coverOverlay) coverOverlay.style.backgroundImage = `url('${bannerOf(titleData)}')`;
@@ -6491,12 +6812,30 @@
             ? `Episode ${ep.epNum}`
             : `Episode ${ep.epNum}: ${ep.title}`;
         }
+        syncWatchDocumentTitle(ep.epNum);
         return ep;
       } else {
         if (epSubtitle && isCurrent) epSubtitle.textContent = `Episode ${epNum}`;
+        syncWatchDocumentTitle(epNum);
         return null;
       }
     }
+
+    /* The watch tab used to be the static "Watch Anime - AniFlick" on EVERY
+       episode, so a viewer with several tabs open (or a bookmark) could not
+       tell which show or episode a tab was showing. Title + episode, in the
+       current EN/JP language. */
+    function syncWatchDocumentTitle(epNum) {
+      try {
+        const name = titleData ? displayTitleName(titleData) : "";
+        const ep = Number(epNum != null ? epNum : currentEp) || 1;
+        document.title = name
+          ? `${name} Episode ${ep} | AniFlick`
+          : `Watch Anime - AniFlick`;
+      } catch {}
+    }
+    /* Follows the EN/JP toggle like every other title on the page. */
+    titleLangListeners.add(() => syncWatchDocumentTitle(currentEp));
 
     /* Load an episode */
     const episodeDataCache = new Map();
@@ -6602,6 +6941,7 @@
       hideResumeNote();
       resumeNoteShownForLoad = false;
       resumeTimeForLoad = 0;
+      resumeIntentThisLoad = false;
       loadStartedAt = Date.now();
       playbackEvidenceForLoad = false;
       skippedThisLoad = false;
@@ -6631,8 +6971,11 @@
         applyTrackPill(currentTrack);
         updateTrackLabel();
       } else if (isLive) {
-        
-        currentTrack = preferredTrack === "hsub" ? "hsub" : preferredTrack;
+        /* Same rule as the load path: never auto-request an unavailable track
+           for a live title (a missing track freezes the embed). */
+        currentTrack = preferredTrack !== "sub" && titleHasVerifiedDub(titleData)
+          ? preferredTrack
+          : "sub";
         applyTrackPill(currentTrack);
         updateTrackLabel();
       } else {
@@ -6755,6 +7098,7 @@
       if (isHindiServer(activeServer)) switchProgressFloor = resumeTime;
       if (manualResume) switchProgressFloor = resumeTime;
       resumeTimeForLoad = resumeTime;
+      resumeIntentThisLoad = resumeTime >= 5 && !startFromBeginning;
       pendingSeekTarget = activeServer === "zoko" && !startFromBeginning && resumeTime >= 5 ? resumeTime : 0;
       pendingSeekAttempts = 0;
       pendingSeekSetAt = Date.now();
@@ -6777,8 +7121,12 @@
 
       if (activeServer === "zoko") {
         if (isLive) {
-          
-          currentTrack = preferredTrack === "hsub" ? "hsub" : preferredTrack;
+          /* A live title has no per-episode dub probe. Only auto-load Dub when
+             the title has verified dub evidence — otherwise the embed is asked
+             for a track that does not exist and sits on a frozen frame. */
+          currentTrack = preferredTrack !== "sub" && titleHasVerifiedDub(titleData)
+            ? preferredTrack
+            : "sub";
           applyTrackPill(currentTrack);
         } else if (preferredTrack === "dub") {
           
@@ -7353,6 +7701,12 @@
           }
           
           if (
+            /* A "Resumed from" note needs a resume INTENT, not just a
+               position: Auto-skip makes the embedded player jump past the
+               intro within seconds of a FRESH start, and inferring a resume
+               from that jump is what made every auto-skip start claim
+               "Resumed from 1:30". */
+            resumeIntentThisLoad &&
             !resumeNoteShownForLoad &&
             resumeTimeForLoad === 0 &&
             !skippedThisLoad &&
@@ -7617,6 +7971,12 @@
         }
 
         if (
+          /* A "Resumed from" note needs a resume INTENT, not just a
+             position: Auto-skip makes the embedded player jump past the
+             intro within seconds of a FRESH start, and inferring a resume
+             from that jump is what made every auto-skip start claim
+             "Resumed from 1:30". */
+          resumeIntentThisLoad &&
           !resumeNoteShownForLoad &&
           resumeTimeForLoad === 0 &&
           !skippedThisLoad &&
@@ -7894,6 +8254,21 @@
 
     loadCommentTurnstile();
 
+    /* Guests CAN post (as a guest name) — say that plainly instead of letting
+       them discover it, and point at sign-in for an account-backed comment. */
+    if (form && !document.getElementById("comment-guest-note")) {
+      const note = document.createElement("p");
+      note.id = "comment-guest-note";
+      note.className = "comment-guest-note";
+      if (currentUser) {
+        note.textContent = "";
+      } else {
+        note.innerHTML = 'Posting as a guest with the name above — <a href="/login">sign in</a> to post from your account.';
+        const anchor = (input && input.parentElement) || form;
+        anchor.insertBefore(note, anchor.querySelector(".watch-comment-actions") || null);
+      }
+    }
+
     let loadedEpisode = null;
     let pendingEpisode = null;
     let commentRequest = 0;
@@ -8036,6 +8411,30 @@
     altEl.hidden = parts.length === 0;
   }
 
+  /* Breadcrumb for the detail page: Home / Catalog / <format> / <title>.
+     Kept in one place so the EN/JP toggle updates the last crumb too. */
+  function updateDetailBreadcrumb(t, lang) {
+    const typeEl = document.getElementById("detail-breadcrumb-type");
+    const currentEl = document.getElementById("detail-breadcrumb-current");
+    if (!typeEl && !currentEl) return;
+    const fmt = String((t && (t.format || t.kind)) || "").toUpperCase();
+    const typeMap = {
+      MOVIE: { label: "Movies", href: "browse?view=movie" },
+      FILM: { label: "Movies", href: "browse?view=movie" },
+      OVA: { label: "OVAs", href: "browse?format=OVA" },
+      ONA: { label: "ONAs", href: "browse?view=ona" },
+      SPECIAL: { label: "Specials", href: "browse?view=special" },
+    };
+    const type = typeMap[fmt] || { label: "Series", href: "browse?view=tv" };
+    if (typeEl) {
+      typeEl.textContent = type.label;
+      typeEl.setAttribute("href", type.href);
+    }
+    if (currentEl && t) {
+      currentEl.textContent = displayTitleName(t, lang || getTitleLang());
+    }
+  }
+
   function bindDetailTitleAndShare(t, canonicalPath) {
     const titleEl = document.getElementById("detail-title");
     const altEl = document.getElementById("detail-alt-titles");
@@ -8049,6 +8448,7 @@
         setTitleDataAttributes(titleEl, t);
       }
       renderDetailAltTitles(altEl, t, lang);
+      updateDetailBreadcrumb(t, lang);
       if (shareEl) {
         renderShareBar(shareEl, {
           heading: "Share Anime",
@@ -8479,8 +8879,7 @@
     const badges = document.getElementById("detail-badges");
     if (badges) {
       badges.innerHTML = `
-        ${subCount(t) ? `<span class="badge badge-sub">SUB ${subCount(t)}</span>` : ""}
-        ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
+        ${audioBadges(t)}
         ${multiAudioDetailBadge(t)}
         ${t.is18plus ? `<span class="badge badge-18plus">18+</span>` : ""}
         <span class="badge badge-type">${escapeHtml(liveFormatLabel(t))}</span>
@@ -8850,8 +9249,7 @@
     const badges = document.getElementById("detail-badges");
     if (badges) {
       badges.innerHTML = `
-        <span class="badge badge-sub">SUB ${epCount || 1}</span>
-        ${!isUpcoming(t) && (t.dubCount > 0 || t.dubAvailable) ? `<span class="badge badge-dub">DUB${t.dubCount > 0 ? " " + t.dubCount : ""}</span>` : ""}
+        ${audioBadges(t)}
         ${multiAudioDetailBadge(t)}
         <span class="badge badge-type">${escapeHtml(t.kind)}</span>
         <span class="badge badge-hd">HD</span>
@@ -9151,12 +9549,23 @@
           hour: "2-digit",
           minute: "2-digit",
         });
+        /* JST is 3.5 h ahead of IST, so a late-evening local slot lands on the
+           NEXT Japanese day. Printing a bare "00:00 JST" made that look like
+           midnight of the same day — show the date whenever the two calendars
+           disagree. */
+        const localDay = dt.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+        const jstDay = dt.toLocaleDateString("en-CA", {
+          timeZone: "Asia/Tokyo",
+          month: "short",
+          day: "numeric",
+        });
         const slot = {
           airingAt: Number(row.airingAt),
           episode: row.episode || 1,
           localTime: localParts.timeStr,
           localTz: localParts.tzName,
           jstTime,
+          jstDay: jstDay !== localDay ? jstDay : "",
           real: row.media,
           dayKey,
         };
@@ -9256,7 +9665,7 @@
           <div class="schedule-item-left">
             <div class="schedule-slot-time">
               <span class="schedule-slot-local">${escapeHtml(localDisplay)}</span>
-              <span class="schedule-slot-jst">${escapeHtml(slot.jstTime)} JST</span>
+              <span class="schedule-slot-jst">${escapeHtml(slot.jstTime)} JST${slot.jstDay ? ` · ${escapeHtml(slot.jstDay)}` : ""}</span>
             </div>
             <a class="schedule-thumb" href="${dHref}">
               <img src="${escapeHtml(cover)}" alt="${escapeHtml(name)}" loading="${idx < 6 ? "eager" : "lazy"}" decoding="async" ${livePosterAttrs(idx < 6)}>
@@ -9313,6 +9722,24 @@
         renderScheduleForDay(tabDay);
       });
     });
+
+    /* Per-day release counts on the day tabs. The tab used to give no clue how
+       busy a day was, so picking tomorrow was a blind choice. */
+    function renderDayCounts() {
+      dayTabs.forEach((tab) => {
+        const count = (scheduleByDay[tab.dataset.day] || []).length;
+        let el = tab.querySelector(".schedule-day-count");
+        if (!el) {
+          el = document.createElement("span");
+          el.className = "schedule-day-count";
+          tab.appendChild(el);
+        }
+        el.textContent = String(count);
+        el.setAttribute("aria-label", `${count} ${count === 1 ? "release" : "releases"}`);
+        tab.classList.toggle("is-empty-day", count === 0);
+      });
+    }
+    renderDayCounts();
 
     renderScheduleForDay(activeDayKey());
     markContentReady();
@@ -10112,6 +10539,80 @@
     }
   }
 
+  /* /hindi-dubbed-anime: the SSR grid is the first paint; this turns the same
+     page into a live, searchable, sortable shelf (no inline script — the CSP
+     only allows same-origin files). */
+  function initHindiCataloguePage() {
+    const page = document.getElementById("hindi-catalogue-page");
+    const grid = document.getElementById("hindi-catalogue-grid");
+    if (!page || !grid) return;
+
+    const searchInput = document.getElementById("hindi-catalogue-search");
+    const sortSelect = document.getElementById("hindi-catalogue-sort");
+    const countEl = document.getElementById("hindi-catalogue-count");
+    const noteEl = document.getElementById("hindi-catalogue-note");
+    let requestToken = 0;
+    let debounceTimer = null;
+
+    async function refresh() {
+      const token = ++requestToken;
+      const params = new URLSearchParams();
+      params.set("view", "hindi-dubbed");
+      params.set("perPage", "60");
+      params.set("sort", sortSelect ? sortSelect.value : "az");
+      const q = searchInput ? searchInput.value.trim() : "";
+      if (q) params.set("q", q);
+
+      const res = await api(`/api/browse?${params.toString()}`);
+      if (token !== requestToken) return;
+      let results = res.ok && res.data && Array.isArray(res.data.results) ? res.data.results : null;
+      if (results && res.data.pageInfo?.lastPage > 1) {
+        const pages = await Promise.all(Array.from({ length: res.data.pageInfo.lastPage - 1 }, (_, i) => {
+          const pageParams = new URLSearchParams(params);
+          pageParams.set("page", String(i + 2));
+          return api(`/api/browse?${pageParams.toString()}`);
+        }));
+        if (token !== requestToken) return;
+        if (pages.every((result) => result.ok && Array.isArray(result.data?.results))) {
+          results = results.concat(...pages.map((result) => result.data.results));
+        } else {
+          results = null;
+        }
+      }
+      if (!results) {
+        if (noteEl) noteEl.textContent = "The Hindi shelf could not be refreshed — showing the saved list.";
+        return;
+      }
+      grid.innerHTML = results.length
+        ? results.map((t, i) => renderLiveCard(t, { eager: i < 6 })).join("")
+        : `<div class="zoro-empty-state" style="grid-column: 1 / -1;">
+             <h3 class="zoro-empty-state-title">No Hindi titles match</h3>
+             <p class="zoro-empty-state-msg">Try a different search term, or <a href="/browse?view=hindi-dubbed">open the Hindi filter in Browse</a>.</p>
+           </div>`;
+      if (countEl) countEl.textContent = `(${results.length})`;
+      if (noteEl) {
+        noteEl.innerHTML = 'Hindi availability is confirmed per title and can vary by episode. <a href="/browse?view=hindi-dubbed">Open in Browse →</a>';
+      }
+    }
+
+    if (sortSelect) {
+      sortSelect.addEventListener("change", () => refresh());
+    }
+    if (searchInput) {
+      searchInput.addEventListener("input", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(refresh, 320);
+      });
+      searchInput.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(debounceTimer);
+          refresh();
+        }
+      });
+    }
+  }
+
   function initRequestAnimeModal() {
     const triggers = document.querySelectorAll("[data-request-anime]");
     if (!triggers.length) return;
@@ -10288,6 +10789,7 @@
     initHomeShareBar();
 
     initSchedulePage();
+    initHindiCataloguePage();
 
     const authReady = checkAuthSession();
     authReadyPromise = authReady;

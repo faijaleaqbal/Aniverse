@@ -143,6 +143,39 @@ input:focus-visible {
   gap: 18px;
 }
 
+/* Splash navigation: the landing page is a real page of the site now, not a
+   dead end with one button. */
+.landing-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+  width: 100%;
+  max-width: var(--container-max);
+  margin: 0 auto 0.25rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.875rem;
+}
+
+.landing-nav-link {
+  color: var(--text-sub);
+  text-decoration: none;
+  padding: 0.25rem 0.125rem;
+  border-radius: 6px;
+}
+
+.landing-nav-link:hover,
+.landing-nav-link:focus-visible {
+  color: var(--text-main, #fff);
+  text-decoration: underline;
+}
+
+.landing-nav-cta {
+  color: var(--accent, #cae962);
+  font-weight: 600;
+}
+
 .landing-brand {
   display: inline-flex;
   align-items: center;
