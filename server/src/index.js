@@ -79,7 +79,6 @@ import {
   normalizeAzLetter,
   getAniListGenres,
   browseViewFormat,
-  canonicalFormat,
 } from "./anilist.js";
 import {
   ApiError,
@@ -105,7 +104,7 @@ import {
 import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
 import { CANONICAL_ORIGIN, catalogueCards, pageTemplate, renderDetailHtml, renderSitemap } from "./seo.js";
 import { hindiMappedAniListIds, resolveTmdbInfo } from "./tmdb.js";
-import { checkVidstream3Availability, withHindiAvailability } from "./hindi.js";
+import { checkVidstream3Availability, startHindiRechecks, verifiedHindiMappingIds, withHindiAvailability } from "./hindi.js";
 
 const app = express();
 
@@ -127,7 +126,8 @@ const CSP_HEADER = [
   "img-src 'self' data: https://s4.anilist.co",
   "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com https://blakiteapi.xyz https://nxsha.space",
   "frame-ancestors 'self'",
-  "connect-src 'self' https://zokoanime.video",
+  "connect-src 'self' https://zokoanime.video https://hugh.cdn.rumble.cloud",
+  "media-src 'self' blob: https://hugh.cdn.rumble.cloud",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -699,11 +699,19 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
 const resumableProgressCte = `
   WITH ranked AS (
     SELECT p.*, ROW_NUMBER() OVER (
-      PARTITION BY COALESCE(NULLIF(t.anilist_id, 0), NULLIF(t.mal_id, 0), p.title_slug)
+      PARTITION BY COALESCE(
+        CASE
+          WHEN t.anilist_id > 0 THEN 'ani:' || t.anilist_id
+          WHEN p.title_slug LIKE 'live:%' THEN 'ani:' || SUBSTR(p.title_slug, 6)
+          WHEN t.mal_id > 0 THEN 'mal:' || t.mal_id
+          ELSE NULL
+        END,
+        p.title_slug
+      )
       ORDER BY p.updated_at DESC, p.episode_num DESC
     ) AS resume_rank
     FROM watch_progress p
-    JOIN titles t ON t.slug = p.title_slug
+    LEFT JOIN titles t ON t.slug = p.title_slug
     WHERE p.user_id = ?
   ), resumable AS (
     SELECT * FROM ranked
@@ -1026,6 +1034,13 @@ function withCatalogSlug(live, index) {
       rec ? { ...rec, ...withHindiAvailability(rec) } : rec
     );
   }
+  if (live.anilistId && (live.tmdbId || live.hindiRanges)) {
+    if (!hindiMetadata.has(live.anilistId) && hindiMetadata.size >= 640) {
+      hindiMetadata.delete(hindiMetadata.keys().next().value);
+    }
+    const { recommendations, relations, characters, ...metadata } = live;
+    hindiMetadata.set(live.anilistId, metadata);
+  }
   return live;
 }
 
@@ -1182,28 +1197,31 @@ app.get("/api/search", async (req, res, next) => {
    availability. This view therefore reads the catalog, never AniList, and it
    keeps working while AniList is down. Filters / sorts / pagination behave
    like every other browse view. */
-const DUBBED_PAGE_SIZE = 12;
-
-let hindiMetadata = [];
+const hindiMetadata = new Map();
 
 async function hindiCatalogue(index = catalogIndex()) {
-  const curated = publicTitles().filter((title) => title.hindiAvailable &&
-    (title.tmdbSeason === 1 && title.tmdbEpisodeOffset === 0));
-  const ids = hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable);
+  const curated = publicTitles().filter((title) => title.hindiAvailable);
+  const ids = [...new Set([
+    ...hindiMappedAniListIds((info) => withHindiAvailability(info).hindiAvailable),
+    ...verifiedHindiMappingIds(),
+  ])].filter((id) => !hindiMetadata.has(id));
   const titles = new Map(curated.map((title) => [title.anilistId || title.slug, title]));
   try {
-    hindiMetadata = await getAniListTitlesByIds(ids);
+    // Cards and detail routes also populate this map. Keep their metadata
+    // usable when AniList is busy and recheck availability for every shelf read.
+    const fresh = await getAniListTitlesByIds(ids);
+    for (const media of fresh) withCatalogSlug(media, index);
   } catch (err) {
-    if (!(err instanceof AniListBusyError) || !hindiMetadata.length) throw err;
+    console.warn("[hindi] live metadata unavailable, using cached metadata:", err?.message || err);
   }
-  for (const media of hindiMetadata) {
-    const title = withCatalogSlug({ ...media }, index);
+  for (const media of hindiMetadata.values()) {
+    const title = withHindiAvailability(media);
     if (title.hindiAvailable) titles.set(title.anilistId, title);
   }
   return [...titles.values()];
 }
 
-function filterHindiCatalogue(titles, query) {
+function filterAudioCatalogue(titles, query, view) {
   const { genres, formats, statuses, tags, year, season, minScore, maxScore,
     startAfter, startBefore, perPage, page } = normalizeBrowseArgs(query);
   const matches = titles.filter((title) => {
@@ -1236,71 +1254,23 @@ function filterHindiCatalogue(titles, query) {
   return {
     ok: true,
     page: currentPage,
-    view: "hindi-dubbed",
+    view,
     results: matches.slice((currentPage - 1) * perPage, currentPage * perPage),
     pageInfo: { total, currentPage, lastPage, hasNextPage: currentPage < lastPage, perPage },
   };
 }
 
-function catalogDubBrowse(query = {}) {
-  const genre = String(query.genre || "").trim().toLowerCase();
-  const yearRaw = Number(query.year);
-  const year = Number.isFinite(yearRaw) && yearRaw > 1800 && yearRaw < 2200 ? Math.floor(yearRaw) : null;
-  const format = canonicalFormat(query.format);
-  const sortKey = String(query.sort || "trending").toLowerCase();
-  const page = Math.max(toInt(query.page, 1), 1);
-  const perPageRaw = Number(query.perPage);
-  const perPage = Number.isFinite(perPageRaw) && perPageRaw > 0
-    ? Math.max(1, Math.min(50, Math.floor(perPageRaw)))
-    : DUBBED_PAGE_SIZE;
-
-  const where = [];
-  const params = [];
-  if (genre) { where.push("LOWER(t.genres) LIKE ?"); params.push(`%${genre}%`); }
-  if (year) { where.push("t.year = ?"); params.push(year); }
-  /* The catalog's `kind` is "Film" for movies and "Series" for everything
-     else, so only a MOVIE preset maps cleanly onto it. */
-  if (format === "MOVIE") where.push("LOWER(t.kind) = 'film'");
-  else if (format) where.push("LOWER(t.kind) <> 'film'");
-  const whereSql = where.length ? `WHERE ${where.join(" AND ")}` : "";
-
-  const orderSql = {
-    newest: "t.year DESC, t.slug ASC",
-    az: "t.name ASC",
-    name: "t.name ASC",
-    episodes: "t.episodes DESC, t.slug ASC",
-    top: "t.score DESC, t.year DESC, t.slug ASC",
-    popular: "t.score DESC, t.year DESC, t.slug ASC",
-  }[sortKey] || "t.year DESC, t.slug ASC";
-
-  const total = db
-    .prepare(`SELECT COUNT(DISTINCT t.slug) AS c FROM titles t JOIN dub_checks d ON d.title_slug = t.slug AND d.available = 1 ${whereSql}`)
-    .get(...params).c;
-  const rows = db
-    .prepare(`
-      SELECT t.*, COUNT(d.ep_num) AS dub_count
-      FROM titles t
-      JOIN dub_checks d ON d.title_slug = t.slug AND d.available = 1
-      ${whereSql}
-      GROUP BY t.slug
-      ORDER BY ${orderSql}
-      LIMIT ? OFFSET ?
-    `)
-    .all(...params, perPage, (page - 1) * perPage);
-
-  return {
-    ok: true,
-    page,
-    view: "dubbed",
-    results: rows.map((row) => ({ ...titleView(row), dubCount: row.dub_count })),
-    pageInfo: {
-      total,
-      currentPage: page,
-      lastPage: Math.max(1, Math.ceil(total / perPage)),
-      hasNextPage: page * perPage < total,
-      perPage,
-    },
-  };
+function catalogAudioBrowse(query, sub = false) {
+  const rows = db.prepare(`
+    SELECT t.*, COUNT(d.ep_num) AS dub_count
+    FROM titles t
+    LEFT JOIN dub_checks d ON d.title_slug = t.slug AND d.available = 1
+    WHERE t.episodes > 0 AND COALESCE(t.status, '') NOT IN ('NOT_YET_RELEASED', 'CANCELLED')
+    GROUP BY t.slug
+    ${sub ? "" : "HAVING COUNT(d.ep_num) > 0"}
+  `).all();
+  const titles = rows.map((row) => ({ ...titleView(row), dubCount: sub ? 0 : row.dub_count }));
+  return filterAudioCatalogue(titles, query, sub ? "english-sub" : "dubbed");
 }
 
 /* GET /api/browse?sort=&genre=&format=&status=&year=&page=
@@ -1308,12 +1278,15 @@ function catalogDubBrowse(query = {}) {
 app.get("/api/browse", async (req, res, next) => {
   try {
     const index = catalogIndex();
-    const view = String(req.query.view || "").toLowerCase();
+    const audio = String(req.query.audio || "").toLowerCase();
+    const view = audio === "dub" ? "dubbed" : String(req.query.view || "").toLowerCase();
+
+    if (audio === "sub") return res.json(catalogAudioBrowse(req.query, true));
 
     /* English dub checks come from the local catalogue. The Hindi shelf also
        includes live titles matched to the provider's availability map. */
-    if (view === "hindi-dubbed") return res.json(filterHindiCatalogue(await hindiCatalogue(index), req.query));
-    if (view === "dubbed") return res.json(catalogDubBrowse(req.query));
+    if (view === "hindi-dubbed") return res.json(filterAudioCatalogue(await hindiCatalogue(index), req.query, "hindi-dubbed"));
+    if (view === "dubbed") return res.json(catalogAudioBrowse(req.query));
 
     /* A type view (?view=movie|ona|special|tv) is a format preset. It wins
        over a ?format= param so ?view=movie can never silently mean "TV". */
@@ -1335,9 +1308,10 @@ app.get("/api/browse", async (req, res, next) => {
       page: req.query.page,
     };
     const live = await browseAniListSmart(browseArgs);
+    if (live.limited) return res.status(422).json({ ok: false, error: "page_limit", pageInfo: live.pageInfo });
     // Count capped filter results independently from the sorted grid.
     const pageInfo = live.pageInfo;
-    res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+    res.set("Cache-Control", "public, max-age=120");
     res.json({
       ok: true,
       page: Math.max(toInt(req.query.page, 1), 1),
@@ -1346,7 +1320,7 @@ app.get("/api/browse", async (req, res, next) => {
       pageInfo,
     });
   } catch (err) {
-    if (err instanceof AniListBusyError) return busyResponse(res);
+    if (err instanceof AniListBusyError) return res.status(503).json({ ok: false, error: "browse_unavailable" });
     next(err);
   }
 });
@@ -1409,7 +1383,7 @@ app.get("/api/az", async (req, res, next) => {
    cannot be opened even by direct link. */
 app.get("/api/live/:anilistId", async (req, res, next) => {
   try {
-    const id = toInt(req.params.anilistId, null);
+    const id = positiveParam(req.params.anilistId);
     if (id == null || id <= 0) {
       return res.status(404).json({ ok: false, error: "not_available" });
     }
@@ -1418,14 +1392,21 @@ app.get("/api/live/:anilistId", async (req, res, next) => {
       return res.status(404).json({ ok: false, error: "not_available" });
     }
     const index = catalogIndex();
-    res.set("Cache-Control", "public, max-age=600, stale-while-revalidate=1800");
+    res.set("Cache-Control", "public, max-age=120");
     res.json({ ok: true, title: {
       ...withCatalogSlug(title, index),
       relations: title.relations?.map(item => withCatalogSlug(item, index)),
       recommendations: title.recommendations?.map(item => withCatalogSlug(item, index)),
     } });
   } catch (err) {
-    if (err instanceof AniListBusyError) return busyResponse(res);
+    if (err instanceof AniListBusyError) {
+      const row = catalogIndex().byAnilist.get(positiveParam(req.params.anilistId));
+      if (row) {
+        const title = withDubCount(titleView(row));
+        return res.set("Cache-Control", "no-store").json({ ok: true, title: { ...title, catalogSlug: title.slug } });
+      }
+      return busyResponse(res);
+    }
     next(err);
   }
 });
@@ -1435,7 +1416,7 @@ app.get("/api/live/:anilistId", async (req, res, next) => {
 app.get("/api/airing", async (req, res, next) => {
   try {
     const index = catalogIndex();
-    const live = await getAiringSchedule(toInt(req.query.page, 1));
+    const live = await getAiringSchedule(toInt(req.query.page, 1), undefined, req.query.mode === "recent");
     res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
     res.json({
       ok: true,
@@ -1798,7 +1779,7 @@ function parseHindiQuery(query = {}) {
   const tmdbId = toInt(query.tmdbId, null);
   const season = query.season != null && query.season !== "" ? toInt(query.season, null) : 1;
   const episode = query.episode != null && query.episode !== "" ? toInt(query.episode, null) : 1;
-  if (tmdbId == null || tmdbId <= 0 || season == null || season <= 0 || episode == null || episode <= 0) {
+  if (tmdbId == null || tmdbId <= 0 || season == null || season < 0 || episode == null || episode <= 0) {
     return null;
   }
   return { tmdbId, season, episode, movie: query.movie === "1" };
@@ -1812,7 +1793,7 @@ app.get("/api/hindi/vidstream3", async (req, res, next) => {
     }
     const parsed = parseHindiQuery(req.query);
     if (!parsed) {
-      return res.status(400).json({ ok: false, error: "Valid positive numeric tmdbId, season, and episode are required." });
+      return res.status(400).json({ ok: false, error: "A positive tmdbId and episode and a non-negative season are required." });
     }
     const result = await checkVidstream3Availability(parsed);
     return res.json(result);
@@ -2519,12 +2500,58 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get(["/detail", "/detail.html"], (req, res, next) => {
+function positiveParam(value) {
+  return typeof value === "string" && /^[1-9]\d*$/.test(value) &&
+    Number.isSafeInteger(Number(value)) && Number(value) <= 2147483647 ? Number(value) : null;
+}
+
+function pageNotFound(res) {
+  return res.status(404).sendFile("404.html", { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
+}
+
+function airedEpisodeLimit(title) {
+  if (title.status === "NOT_YET_RELEASED" || title.status === "CANCELLED") return 0;
+  const next = title.nextAiringEpisode;
+  if (Number(next?.episode) > 0) {
+    const released = next.airingAt <= Date.now() / 1000 ? next.episode : next.episode - 1;
+    return Math.min(released, Number(title.episodes) || released);
+  }
+  return Number(title.episodes) || (title.format === "MOVIE" && title.status === "FINISHED" ? 1 : 0);
+}
+
+app.get("/watch", async (req, res, next) => {
+  const episode = req.query.ep === undefined ? 1 : positiveParam(req.query.ep);
+  if (!episode) return pageNotFound(res);
+  let title;
+  try {
+    if (req.query.live !== undefined) {
+      const id = positiveParam(req.query.live);
+      if (!id) return pageNotFound(res);
+      const row = catalogIndex().byAnilist.get(id);
+      title = row ? titleView(row) : await getLiveTitle(id);
+    } else {
+      const raw = req.query.slug ?? req.query.id;
+      if (typeof raw !== "string" || !raw.trim()) return pageNotFound(res);
+      title = titleView(db.prepare("SELECT * FROM titles WHERE slug = ?").get(resolveSlug(raw)));
+    }
+    if (!title || episode > airedEpisodeLimit(title)) return pageNotFound(res);
+    return res.sendFile("watch.html", { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.get(["/detail", "/detail.html"], async (req, res, next) => {
   if (req.query.live !== undefined) {
-    const live = req.query.live;
-    if (typeof live !== "string" || !/^[1-9]\d*$/.test(live)) return next();
-    const row = catalogIndex().byAnilist.get(Number(live));
-    if (!row) return next();
+    const live = positiveParam(req.query.live);
+    if (!live) return pageNotFound(res);
+    const row = catalogIndex().byAnilist.get(live);
+    if (!row) {
+      try {
+        if (!await getLiveTitle(live)) return pageNotFound(res);
+        return res.sendFile("detail.html", { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
+      } catch (err) { return next(err); }
+    }
     // Keep the live URL. Resume history and reminders can use the live ID.
     return res.set("Cache-Control", "no-store").type("html").send(renderDetailHtml(withDubCount(titleView(row)), { liveId: live }));
   }
@@ -2534,10 +2561,10 @@ app.get(["/detail", "/detail.html"], (req, res, next) => {
       : typeof req.query.id === "string"
         ? req.query.id.trim()
         : "";
-  if (!rawSlug) return next();
+  if (!rawSlug) return pageNotFound(res);
   const slug = resolveSlug(rawSlug);
   const row = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
-  if (!row) return next();
+  if (!row) return pageNotFound(res);
   res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   return res.type("html").send(renderDetailHtml(withDubCount(titleView(row))));
 });
@@ -2575,8 +2602,7 @@ const NO_CACHE_FILE_OPTS = {
    query string (?live=…&ep=…), same as /watch.html does today. These sit
    after all /api/* routes and the static handler, so neither is affected. */
 const NAMED_PAGES = {
-  watch: "watch.html",
-  detail: "detail.html",
+  "my-list": "my-list.html",
   genres: "genres.html",
   profile: "profile.html",
   settings: "settings.html",
@@ -2604,25 +2630,29 @@ function publicTitles() {
 const sitemapPages = ["/", "/home", "/browse", "/genres", "/az-list", "/schedule",
   "/hindi-dubbed-anime", "/about", "/contact", "/dmca", "/faq", "/guides", "/news", "/privacy", "/terms"];
 
-app.get("/hindi-dubbed-anime", async (_req, res, next) => {
-  let titles;
+app.get("/hindi-dubbed-anime", async (_req, res) => {
   try {
-    titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
+    const titles = (await hindiCatalogue()).sort((a, b) => a.name.localeCompare(b.name));
+    const title = "Hindi Dubbed Anime | AniFlick";
+    const intro = `Explore ${titles.length} anime with at least one episode verified in Hindi.`;
+    const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
+    const html = pageTemplate("browse")
+      .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
+      .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
+      .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
+      .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
+    const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime (${titles.length})</h1>
+      <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
+      <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
+    res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
   } catch (err) {
-    return next(err);
+    console.error("[hindi-dubbed-anime] render failed:", err);
+    const html = pageTemplate("browse");
+    const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime</h1>
+      <p>The Hindi catalogue is temporarily busy. Please try again in a few moments.</p>
+      <p><a class="btn-zoro-primary" href="/hindi-dubbed-anime">Retry</a> <a href="/browse?view=hindi-dubbed">Open Browse</a></p></main>`;
+    res.status(503).type("html").set("Cache-Control", "no-store").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
   }
-  const title = "Hindi Dubbed Anime | AniFlick";
-  const intro = `Explore ${titles.length} anime with Hindi audio identified for the opening episode.`;
-  const url = escapeHtml(CANONICAL_ORIGIN + "/hindi-dubbed-anime");
-  const html = pageTemplate("browse")
-    .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
-    .replace(/(property="og:title" content=")[^"]+/, `$1${title}`)
-    .replace(/((?:name="description"|property="og:description") content=")[^"]+/g, `$1${intro}`)
-    .replace(/((?:property="og:url" content|rel="canonical" href)=")[^"]+/g, (_, prefix) => prefix + url);
-  const main = `<main class="container-main page-main-compact"><h1 class="section-title">Hindi Dubbed Anime (${titles.length})</h1>
-    <p>${intro}</p><div class="cards-grid-zoro">${catalogueCards(titles)}</div>
-    <p><a href="/browse?view=hindi-dubbed">Filter Hindi titles</a></p></main>`;
-  res.type("html").set("Cache-Control", "no-cache").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
 });
 
 app.get("/schedule", (_req, res) => {
@@ -2676,6 +2706,8 @@ for (const [name, file] of Object.entries(NAMED_PAGES)) {
     res.sendFile(file, { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
   });
 }
+
+app.get("/watchlist", (_req, res) => res.redirect(302, "/my-list"));
 
 app.get("/register", (req, res) => {
   const qIndex = req.originalUrl.indexOf("?");
@@ -2754,6 +2786,15 @@ app.use((err, req, res, next) => {
   }
 
   console.error("Unhandled server error:", err);
+  if (!req.path.startsWith("/api/") && req.accepts("html")) {
+    try {
+      const html = pageTemplate("browse");
+      const main = `<main class="container-main page-main-compact"><h1 class="section-title">Temporarily Unavailable</h1>
+        <p>Something went wrong loading this page. Please try again in a moment.</p>
+        <p><a class="btn-zoro-primary" href="${escapeHtml(req.originalUrl || "/")}">Retry</a> <a href="/home">Go Home</a></p></main>`;
+      return res.status(503).type("html").set("Cache-Control", "no-store").send(html.replace(/<main\b[\s\S]*?<\/main>/, () => main));
+    } catch {}
+  }
   res.status(500).json({
     ok: false,
     error: {
@@ -2780,6 +2821,7 @@ db.prepare("DELETE FROM password_reset_tokens WHERE expires_at <= ?").run(nowIso
 
 // Start Server
 if (process.argv[1] && process.argv[1].endsWith("index.js")) {
+  startHindiRechecks(db);
   app.listen(PORT, HOST, () => {
     console.log(`AniFlick Server running at http://${HOST}:${PORT}`);
     console.log(`Serving frontend from: ${SITE_ROOT}`);

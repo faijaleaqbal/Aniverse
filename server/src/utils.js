@@ -182,12 +182,12 @@ export function titleView(row) {
     bannerLocal,
     bannerRemote,
     ...withHindiAvailability(
-      resolveTmdbInfo({
+      { ...resolveTmdbInfo({
         anilistId,
         malId: row.mal_id != null ? Number(row.mal_id) : null,
         kind: row.kind,
         preferMal: true,
-      })
+      }), anilistId, status: row.status || null }
     ),
   };
 }

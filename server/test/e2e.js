@@ -450,8 +450,8 @@ async function runTests() {
       ["/", "AniFlick - Watch Anime Online Free"],
       ["/home", "Watch Anime Online Free - AniFlick | Hindi Dubbed, Sub &amp; Dub"],
       ["/browse", "Browse Anime by Genre, Format and Year | AniFlick"],
-      ["/watch", "Watch Anime - AniFlick"],
-      ["/detail", "Anime Details - AniFlick"],
+      ["/watch?slug=frieren-beyond-journeys-end&ep=1", "Watch Anime - AniFlick"],
+      ["/my-list", "My List | AniFlick"],
       ["/schedule", "Anime Airing Schedule and Episode Times | AniFlick"],
       ["/genres", "Explore Anime Genres | AniFlick"],
       ["/az-list", "A–Z Anime Title Index | AniFlick"],
@@ -474,6 +474,19 @@ async function runTests() {
         assert.ok(body.includes(`<title>${title}</title>`), `${route} served the wrong page`);
       });
     }
+
+    await test("Watch and detail reject invalid IDs and episode numbers before sending a player", async () => {
+      for (const route of [
+        "/watch?slug=frieren-beyond-journeys-end&ep=999",
+        "/watch?live=185660&ep=-5",
+        "/watch?live=abc&ep=1",
+        "/detail?live=abc",
+      ]) {
+        const res = await fetch(baseUrl + route);
+        assert.equal(res.status, 404, route);
+        assert.ok(!(await res.text()).includes('id="zoko-embed-frame"'), route);
+      }
+    });
 
     await test("GET /home footer links to all info pages + Discord + Request", async () => {
       const res = await fetch(`${baseUrl}/home`);
@@ -950,15 +963,13 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 19. AniList down -> HTTP 502 search_busy (never a stack trace, never a
-    //     500 that would break the page).
-    await test("GET /api/browse returns 502 search_busy when AniList fails", async () => {
+    await test("GET /api/browse returns 503 browse_unavailable when AniList fails", async () => {
       mockAniList({ fail: true });
       const res = await fetch(`${baseUrl}/api/browse?sort=trending`);
-      assert.equal(res.status, 502);
+      assert.equal(res.status, 503);
       const data = await res.json();
       assert.equal(data.ok, false);
-      assert.equal(data.error, "search_busy");
+      assert.equal(data.error, "browse_unavailable");
       resetAniListMock();
     });
 
@@ -1215,15 +1226,15 @@ async function runTests() {
     await test("failed search shows an error + retry, never library titles", async () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
       /* The call site: renderSearchError() must sit inside a !res.ok branch
-         that first checks isSearch(), and before renderLibraryFallback(). */
+         that first checks isSearch(), and before the generic Browse error. */
       const callIdx = js.indexOf("renderSearchError();");
       assert.ok(callIdx > 0, "load() must call renderSearchError() on a failed search");
       const window_ = js.slice(Math.max(0, callIdx - 600), callIdx + 1000);
       assert.ok(/if \(!res\.ok\)/.test(window_), "renderSearchError() must sit inside a !res.ok branch");
       assert.ok(/if \(isSearch\(\)\)/.test(window_), "the branch must distinguish searches");
       assert.ok(
-        window_.includes("renderLibraryFallback()") && window_.indexOf("renderSearchError();") < window_.indexOf("renderLibraryFallback()"),
-        "renderSearchError() must come before the library fallback in the !res.ok branch"
+        window_.includes("renderBrowseError(") && window_.indexOf("renderSearchError();") < window_.indexOf("renderBrowseError("),
+        "renderSearchError() must come before the Browse error in the !res.ok branch"
       );
       const errFn = js.match(/function renderSearchError\(\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(errFn, "zoro-aizen.js must define renderSearchError()");
@@ -1264,7 +1275,7 @@ async function runTests() {
       assert.ok(request.query.includes("seasonYear: $year"), "year must map to seasonYear");
       assert.equal(request.variables.year, 1998);
       assert.ok(request.query.includes("isAdult: false"), "every query must exclude adult titles");
-      assert.deepEqual(data.pageInfo, MOCK_PAGE_INFO, "the route returns AniList's pageInfo verbatim");
+      assert.deepEqual(data.pageInfo, { ...MOCK_PAGE_INFO, exact: true }, "the route preserves the real count");
       resetAniListMock();
     });
 
@@ -1313,16 +1324,10 @@ async function runTests() {
         assert.equal(bounds.last, sample.lastPage, `year ${sample.year} last page must be exact`);
       }
 
-      /* Unfiltered Browse: unchanged — capped total, real (floor) last page. */
-      const unfilteredCapped = { total: 5000, currentPage: 1, lastPage: 416, hasNextPage: true };
-      assert.equal(browseCountLabel(unfilteredCapped, 12, false), "5,000+ titles");
-      assert.equal(browsePaginationBounds(false, unfilteredCapped, 1).bounded, false);
-      assert.equal(browsePaginationBounds(false, unfilteredCapped, 1).last, 416);
-
-      /* The one regime that keeps the "+" floor: capped AND filtered. */
-      const bounded = browsePaginationBounds(true, unfilteredCapped, 1);
-      assert.equal(bounded.bounded, true);
-      assert.equal(bounded.last, 2, "a capped filtered view windows around the current page");
+      const unknown = { total: null, currentPage: 1, lastPage: null, accessibleLastPage: 416, hasNextPage: true };
+      assert.equal(browseCountLabel(unknown, 12, false), "");
+      assert.deepEqual(browsePaginationBounds(false, unknown, 1), { bounded: true, last: 2 });
+      assert.deepEqual(browsePaginationBounds(true, unknown, 1), { bounded: true, last: 2 });
     });
 
     /* ======================================================================
@@ -1372,12 +1377,12 @@ async function runTests() {
     //     filtered set is under the cap — counting must not run (or change
     //     anything) for small non-year views. Capped filtered views are
     //     covered by test 29 below.
-    await test("non-year browse keeps the capped pageInfo (no counting)", async () => {
+    await test("non-year browse keeps a known total without extra count queries", async () => {
       mockAniList({ mediaList: [fakeMedia()] });
       const res = await fetch(`${baseUrl}/api/browse?sort=trending&genre=action`);
       assert.equal(res.status, 200);
       const data = await res.json();
-      assert.deepEqual(data.pageInfo, MOCK_PAGE_INFO, "unfiltered/genre browse is unchanged");
+      assert.deepEqual(data.pageInfo, { ...MOCK_PAGE_INFO, exact: true }, "small sets report the real page count");
       assert.ok(
         anilistRequests.every((r) => r.variables.perPage === 12),
         "no count query may run for a non-year view"
@@ -1385,40 +1390,12 @@ async function runTests() {
       resetAniListMock();
     });
 
-    // 29. A filtered set larger than AniList's 5,000-entry offset cap: the
-    //     server counts it per disjoint format (5474) and serves pages 417+
-    //     from the same format partitions instead of 502-ing.
-    await test("filtered browse past the offset cap serves the real tail", async () => {
-      const formats = ["TV", "TV_SHORT", "MOVIE", "SPECIAL", "OVA", "ONA"];
-      const all = Array.from({ length: 5474 }, (_, i) =>
-        fakeMedia({
-          id: 600000 + i,
-          idMal: 600000 + i,
-          format: formats[i % formats.length],
-          title: { romaji: `Show ${String(i).padStart(4, "0")}`, english: `Show ${i}`, native: null },
-          popularity: 100000 - i,
-        })
-      );
-      mockAniList({ allMedia: all });
-
-      const first = await (await fetch(`${baseUrl}/api/browse?genre=action&page=1`)).json();
-      assert.equal(first.pageInfo.total, 5474, "filtered count must be the summed format count");
-      assert.equal(first.pageInfo.exact, true);
-      assert.equal(first.pageInfo.lastPage, 457);
-      assert.equal(first.pageInfo.accessibleLastPage, undefined);
-      assert.equal(first.pageInfo.hasNextPage, true);
-      assert.equal(first.results.length, 12);
-
-      const tail = await (await fetch(`${baseUrl}/api/browse?genre=action&page=417`)).json();
-      assert.equal(tail.pageInfo.currentPage, 417);
-      assert.equal(tail.results.length, 12, "page 417 must serve 12 real titles, not 502");
-      assert.equal(new Set(tail.results.map((r) => r.anilistId)).size, 12);
-      assert.ok(tail.results.every((r) => r.name && r.cover !== undefined));
-
-      const last = await (await fetch(`${baseUrl}/api/browse?genre=action&page=457`)).json();
-      assert.equal(last.pageInfo.currentPage, 457);
-      assert.equal(last.results.length, 2, "the final page is a short page");
-      resetAniListMock();
+    await test("Browse exposes the offset limit instead of advertising the provider tail", async () => {
+      const unavailable = await fetch(`${baseUrl}/api/browse?sort=popular&page=417`);
+      assert.equal(unavailable.status, 422);
+      assert.deepEqual(await unavailable.json(), {
+        ok: false, error: "page_limit", pageInfo: { accessibleLastPage: 416 },
+      });
     });
 
     // 28b. Counts are keyed by the whole filter set — a year with a genre is a
@@ -1464,7 +1441,7 @@ async function runTests() {
       const data = await res.json();
       assert.deepEqual(
         data.pageInfo,
-        { total: 2, currentPage: 1, lastPage: 1, hasNextPage: false },
+        { total: 2, exact: true, currentPage: 1, lastPage: 1, hasNextPage: false },
         "a single-page year already had a real total"
       );
       assert.ok(
@@ -1483,8 +1460,8 @@ async function runTests() {
       const data = await res.json();
       assert.deepEqual(
         data.pageInfo,
-        { total: 5000, currentPage: 1, lastPage: 416, hasNextPage: true },
-        "cap hit -> capped pageInfo, never a partial count"
+        { total: null, exact: false, currentPage: 1, lastPage: null, accessibleLastPage: 416, hasNextPage: true },
+        "cap hit -> unknown total, never a partial count"
       );
       const countPages = anilistRequests.filter((r) => r.variables.perPage === 50);
       assert.equal(countPages.length, 40, "count must stop after 40 pages");
@@ -1557,8 +1534,9 @@ async function runTests() {
       assert.equal(res.status, 200, "a mid-count failure must not 502 the browse request");
       const data = await res.json();
       assert.ok(data.results.length > 0, "grid results still render");
-      assert.equal(data.pageInfo.total, 5000, "falls back to the capped total");
-      assert.equal(data.pageInfo.lastPage, 416);
+      assert.equal(data.pageInfo.total, null, "the capped value is not a total");
+      assert.equal(data.pageInfo.lastPage, null);
+      assert.equal(data.pageInfo.accessibleLastPage, 416);
       resetAniListMock();
 
       /* AniList recovers: the same year must now count normally — proof the
@@ -3304,19 +3282,12 @@ async function runTests() {
       );
     });
 
-    // 74c. The Hindi player is a global preference: choosing Vidstream-3 or
-    //      Nxsha persists, carries to later titles, and falls over to the
-    //      other name (or shows a fallback notice) when it can't be honored.
-    await test("Hindi preference is global and carries across Vidstream-3/Nxsha", () => {
+    await test("Hindi preference carries forward and falls back to Sub when verification fails", () => {
       const js = readFileSync(ZORO_JS_PATH, "utf8");
-      assert.ok(js.includes("const LS_HINDI_PREF_KEY = \"av_hindi_pref\""), "a persistent Hindi preference key exists");
-      assert.ok(js.includes("function applyHindiPreferenceOnStart"), "the preference is applied when a watch page starts");
-      assert.ok(js.includes("Hindi preference carried over"), "carry-over notice exists");
-      assert.ok(js.includes("Hindi isn't available for this title"), "fallback notice exists when Hindi can't be honored");
-      assert.ok(
-        js.includes("Vidstream-3 (Hindi) is not available for this episode — switched to Nxsha (Hindi)."),
-        "Vidstream-3 -> Nxsha fallback notice exists"
-      );
+      assert.ok(js.includes('const LS_HINDI_PREF_KEY = "av_hindi_pref"'));
+      assert.ok(js.includes("function applyHindiPreferenceOnStart"));
+      assert.ok(js.includes("Hindi couldn’t start for this episode. Switched to Sub."));
+      assert.match(js, /HINDI_NO_LOAD_TIMEOUT_MS = 8500/);
 
       const switchSrc = js.match(/function switchServer\(server[^)]*\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(switchSrc, "zoro-aizen.js must define switchServer(server)");
@@ -4504,183 +4475,32 @@ async function runTests() {
       );
     });
 
-    await test("Hindi player (Vidstream-3): server option, embed URL, sandbox, CSP, and Multi Audio badge", async () => {
+    await test("Hindi uses one verified media player and respects the episode mapping", async () => {
       const html = readFileSync(fileURLToPath(new URL("../../ani-verse/watch.html", import.meta.url)), "utf8");
       const js = readFileSync(ZORO_JS_PATH, "utf8");
+      assert.match(html, /data-server="vidstream3"[^>]+>Hindi<\/button>/);
+      assert.ok(!html.includes('data-server="nxsha"'));
+      assert.ok(html.includes("/js/vendor/hls.min.js"));
+      assert.ok(js.includes('video.addEventListener("canplay"'));
+      assert.ok(js.includes("error.fatal"));
+      const response = await fetch(`${baseUrl}/watch?slug=frieren-beyond-journeys-end&ep=1`);
+      assert.equal(response.status, 200);
+      const csp = response.headers.get("content-security-policy");
+      assert.match(csp, /media-src 'self' blob: https:\/\/hugh\.cdn\.rumble\.cloud/);
+      assert.ok(csp.includes("https://zokoanime.video") && csp.includes("https://embed.animetvplus.site"));
 
-      // 1. Server pills in watch.html: Zoko primary, TVplus backup, then hidden Vidstream-3 (Hindi); no Vidstream (Hindi) or Vidmoly
-      const zokoIdx = html.indexOf('data-server="zoko"');
-      const backupIdx = html.indexOf('data-server="backup"');
-      const vidstream3Idx = html.indexOf('data-server="vidstream3"');
-      const nxshaIdx = html.indexOf('data-server="nxsha"');
-      assert.ok(zokoIdx >= 0 && backupIdx > zokoIdx, "Zoko and TVplus stay first in order");
-      assert.ok(vidstream3Idx > backupIdx, "Vidstream-3 (Hindi) follows TVplus");
-      assert.ok(nxshaIdx > vidstream3Idx, "Nxsha (Hindi) follows Vidstream-3 (Hindi)");
-      assert.ok(html.includes("Nxsha (Hindi)"), "watch.html has Nxsha (Hindi) label");
-      assert.ok(!html.includes('data-server="vidstream"'), "watch.html must not have Vidstream (Hindi) button");
-      assert.ok(!html.includes("Vidstream (Hindi)"), "watch.html must not have Vidstream (Hindi) label");
-      assert.ok(html.includes("Vidstream-3 (Hindi)"), "watch.html has Vidstream-3 (Hindi) label");
-      assert.ok(!/vidmoly/i.test(html) && !/vidmoly/i.test(js), "Vidmoly must NOT be added anywhere");
-      assert.ok(!/ravok\.buzz/i.test(js), "ravok.buzz must not appear in client JS");
-      assert.ok(!/getVidstreamApiPath|probeVidstream\b/.test(js), "dead Vidstream client helpers must be removed");
-
-      // 2. Sandbox attributes on Vidstream-3 iframe block popups and top navigation
-      const { PLAYER_IFRAME_SANDBOX, PLAYER_IFRAME_SANDBOX_BY_SERVER } = evalZoroBlock(
-        "PLAYER_IFRAME_SANDBOX",
-        ["PLAYER_IFRAME_SANDBOX", "PLAYER_IFRAME_SANDBOX_BY_SERVER"]
-      );
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, null, "Zoko remains unsandboxed");
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream, undefined, "removed vidstream has no sandbox entry");
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3, PLAYER_IFRAME_SANDBOX, "vidstream3 is sandboxed");
-      assert.ok(PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-scripts"));
-      /* allow-same-origin is DELIBERATELY absent (audit B1): with
-         allow-scripts it would let a compromised player regain our origin. */
-      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-same-origin"));
-      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-popups"));
-      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.vidstream3.includes("allow-top-navigation"));
-      /* Nxsha (Hindi) is the ONE user-approved exception (2026-11-29):
-         allow-same-origin so its Next.js app can call its own API (the
-         API sends no CORS headers — from an opaque origin the player
-         never loads). Still no popups / top-navigation. */
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha, "allow-scripts allow-same-origin allow-forms allow-presentation", "nxsha is sandboxed with the user-approved allow-same-origin exception");
-      assert.ok(PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-same-origin"));
-      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-popups"));
-      assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER.nxsha.includes("allow-top-navigation"));
-
-      // 2b. Nxsha "open in new tab" link (option A): hidden anchor next
-      // to the server pills, wired in applyServerUI to the current
-      // episode's embed URL while Nxsha is the active server.
-      assert.ok(html.includes('id="nxsha-newtab-link"'), "watch.html has the #nxsha-newtab-link anchor");
-      const newTabTag = html.match(/<a\b[^>]*id="nxsha-newtab-link"[^>]*>/s);
-      assert.ok(newTabTag, "watch.html must contain the nxsha new-tab anchor");
-      assert.ok(newTabTag[0].includes('target="_blank"'), "new-tab link opens in a new tab");
-      assert.ok(newTabTag[0].includes('rel="noopener"'), "new-tab link uses rel=noopener");
-      assert.ok(/\bhidden\b/.test(newTabTag[0]), "new-tab link is hidden by default");
-      const applyServerUISrc = js.match(/function applyServerUI\(\)\s*\{[\s\S]*?\n    \}/);
-      assert.ok(applyServerUISrc, "zoro-aizen.js must define applyServerUI()");
-      assert.ok(/nxsha-newtab-link/.test(applyServerUISrc[0]), "applyServerUI must wire the nxsha new-tab link");
-      assert.ok(/getNxshaEmbedUrl\(titleData, currentEp\)/.test(applyServerUISrc[0]), "new-tab link href must be the current episode's nxsha embed URL");
-
-      // 3. Vidstream-3 API paths, URL builder, and Multi Audio badge visibility logic
-      const hindi = evalZoroBlock("HINDI_PLAYER_LOGIC", [
-        "isHindiServer",
-        "hasHindiPlayers",
-        "isHindiBadgeAllowed",
-        "isHindiConfirmedAvailable",
-        "multiAudioBadge",
-        "multiAudioInlineBadge",
-        "multiAudioDetailBadge",
-        "getVidstream3ApiPath",
-        "getVidstream3EmbedUrl",
-        "getNxshaEmbedUrl",
-      ]);
-      assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: 372058, tmdbMovie: true }, 1),
-        "https://blakiteapi.xyz/embed/372058");
-      assert.equal(hindi.getVidstream3ApiPath({ tmdbId: 372058, tmdbMovie: true }, 1),
-        "/api/hindi/vidstream3?movie=1&tmdbId=372058");
-      assert.equal(hindi.isHindiServer("vidstream3"), true);
-      assert.equal(hindi.isHindiServer("nxsha"), true, "nxsha is a Hindi server");
-      assert.equal(hindi.isHindiServer("zoko"), false);
-      assert.equal(hindi.isHindiServer("vidstream"), false);
-      assert.equal(hindi.hasHindiPlayers({ tmdbId: 31910 }), true);
-      assert.equal(hindi.hasHindiPlayers({ tmdbId: null }), false);
-      assert.equal(hindi.hasHindiPlayers(null), false);
-      /* The badge shows ONLY when Hindi is confirmed (server hindiAvailable:
-         true or a live probe cache hit) — a bare tmdbId no longer suffices. */
-      assert.ok(hindi.multiAudioBadge({ tmdbId: 31910, hindiAvailable: true }).includes(">Hindi<"));
-      assert.equal(hindi.multiAudioBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the card badge");
-      assert.equal(hindi.multiAudioBadge({ tmdbId: null }), "");
-      assert.equal(hindi.multiAudioBadge({ tmdbId: 209867, hindiAvailable: false }), "", "known-unavailable suppresses card Multi Audio badge");
-      assert.ok(hindi.multiAudioInlineBadge({ tmdbId: 31910, hindiAvailable: true }).includes(">Hindi<"));
-      assert.equal(hindi.multiAudioInlineBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the inline badge");
-      assert.equal(hindi.multiAudioInlineBadge({ tmdbId: null }), "");
-      assert.equal(hindi.multiAudioInlineBadge({ tmdbId: 209867, hindiAvailable: false }), "");
-      assert.ok(hindi.multiAudioDetailBadge({ tmdbId: 31910, hindiAvailable: true }).includes(">Hindi<"));
-      assert.equal(hindi.multiAudioDetailBadge({ tmdbId: 31910 }), "", "unconfirmed availability hides the detail badge");
-      assert.equal(hindi.multiAudioDetailBadge({ tmdbId: null }), "");
-      assert.equal(hindi.multiAudioDetailBadge({ tmdbId: 209867, hindiAvailable: false }), "");
-      assert.equal(hindi.isHindiConfirmedAvailable({ tmdbId: 46260, hindiAvailable: null }), false);
-      assert.equal(hindi.isHindiConfirmedAvailable({ tmdbId: 46260, hindiAvailable: true }), true);
-      assert.equal(hindi.getVidstream3ApiPath({ tmdbId: 85937 }, 1), "/api/hindi/vidstream3?tmdbId=85937&season=1&episode=1");
-      assert.equal(
-        hindi.getVidstream3ApiPath({ tmdbId: 120089, tmdbSeason: 1, tmdbEpisodeOffset: 12 }, 1),
-        "/api/hindi/vidstream3?tmdbId=120089&season=1&episode=13"
-      );
-      assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: 85937 }, 1), "https://blakiteapi.xyz/embed/85937/1-1");
-      assert.equal(hindi.getVidstream3ApiPath({ tmdbId: null }, 1), null);
-      assert.equal(hindi.getVidstream3EmbedUrl({ tmdbId: null }, 1), null);
-      /* Nxsha embed forces Hindi via ?lang=hi and mirrors the Vidstream-3
-         season/episode-offset math. */
-      assert.equal(hindi.getNxshaEmbedUrl({ tmdbId: 209867 }, 1), "https://nxsha.space/embed/tv/209867/1/1?lang=hi");
-      assert.equal(
-        hindi.getNxshaEmbedUrl({ tmdbId: 120089, tmdbSeason: 1, tmdbEpisodeOffset: 12 }, 1),
-        "https://nxsha.space/embed/tv/120089/1/13?lang=hi"
-      );
-      assert.equal(hindi.getNxshaEmbedUrl({ tmdbId: null }, 1), null);
-      assert.ok(!js.includes("https://animedekho.tv"), "client JS must never reference animedekho.tv");
-
-      // 4. CSP frame-src keeps blakiteapi.xyz and existing origins, and excludes ravok.buzz & animedekho.tv
-      const watchRes = await fetch(`${baseUrl}/watch`);
-      assert.equal(watchRes.status, 200);
-      const csp = watchRes.headers.get("content-security-policy") || "";
-      for (const origin of [
-        "https://zokoanime.video",
-        "https://embed.animetvplus.site",
-        "https://challenges.cloudflare.com",
-        "https://blakiteapi.xyz",
-        "https://nxsha.space",
-      ]) {
-        assert.ok(csp.includes(origin), `CSP frame-src keeps ${origin}`);
-      }
-      assert.ok(!csp.includes("ravok.buzz"), "CSP frame-src must not include ravok.buzz");
-      assert.ok(!csp.includes("animedekho.tv"), "CSP frame-src must not include animedekho.tv");
-
-      // 5. Catalog titles: Naruto (sea-of-stars) resolves TMDB TV id; A Silent Voice (Film) does not
-      const narutoRes = await fetch(`${baseUrl}/api/titles/sea-of-stars`);
-      assert.equal(narutoRes.status, 200);
-      const narutoJson = await narutoRes.json();
-      assert.equal(narutoJson.title.tmdbId, 46260);
-
-      const filmRes = await fetch(`${baseUrl}/api/titles/paper-cranes-at-dawn`);
-      assert.equal(filmRes.status, 200);
-      const filmJson = await filmRes.json();
-      assert.equal(filmJson.title.tmdbId, null);
-
-      // 6. Live AniList queries include externalLinks and extract TMDB TV links, falling back to null when absent
-      mockAniList({
-        mediaById: {
-          987111: fakeMedia({
-            id: 987111,
-            idMal: 987111,
-            externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/280042" }],
-          }),
-          987222: fakeMedia({
-            id: 987222,
-            idMal: 987222,
-            externalLinks: [],
-          }),
-        },
+      const { resolveTmdbInfo } = await import("../src/tmdb.js");
+      assert.deepEqual(resolveTmdbInfo({ anilistId: 185660 }), {
+        tmdbId: 240411, tmdbSeason: 2, tmdbEpisodeOffset: 0,
       });
-      const liveWithTmdb = await fetch(`${baseUrl}/api/live/987111`);
-      assert.equal(liveWithTmdb.status, 200);
-      assert.equal((await liveWithTmdb.json()).title.tmdbId, 280042);
-      assert.ok(
-        anilistRequests.some((r) => String(r.query || "").includes("externalLinks")),
-        "AniList Media query requests externalLinks"
-      );
-
-      const liveWithoutTmdb = await fetch(`${baseUrl}/api/live/987222`);
-      assert.equal(liveWithoutTmdb.status, 200);
-      assert.equal((await liveWithoutTmdb.json()).title.tmdbId, null);
     });
 
-    await test("Served zoro-aizen.js contains the Nxsha embed builder and the TVplus spinner hide", async () => {
+    await test("Served zoro-aizen.js contains the Hindi player and the TVplus spinner hide", async () => {
       const res = await fetch(`${baseUrl}/js/zoro-aizen.js?v=44`);
       assert.equal(res.status, 200);
       const served = await res.text();
-      assert.ok(served.includes("getNxshaEmbedUrl"), "served JS has the Nxsha embed URL builder");
-      assert.ok(served.includes("/embed/tv/"), "served JS builds nxsha.space embed URLs");
-      assert.ok(served.includes("NXSHA_ORIGIN"), "served JS defines the nxsha origin");
+      assert.ok(served.includes("function playHindi"), "served JS contains the native Hindi player");
+      assert.ok(served.includes("HINDI_NO_LOAD_TIMEOUT_MS = 8500"), "Hindi has a fixed startup deadline");
       /* TVplus embeds FlixCloud, which needs its origin (allow-same-origin)
          to load its module scripts; the backup load branch still hides the
          spinner/cover itself so a slow ready message never leaves the
@@ -4726,130 +4546,144 @@ async function runTests() {
       assert.equal(removedRes.status, 404);
     });
 
-    await test("Hindi endpoint: GET /api/hindi/vidstream3 checks availability, caches briefly, updates hindiAvailable, and fails open on network errors", async () => {
+    await test("Hindi verification requires reachable media and distinguishes seasons", async () => {
       let calls = 0;
-      let mode = "normal";
       const stub = http.createServer((req, res) => {
         calls++;
-        if (mode === "error") {
-          res.writeHead(500);
-          res.end("err");
-          return;
+        if (req.url === "/embed/240411/2-1") {
+          res.end('<script>window.CFG={"title":"Test (Hindi Dubbed)","dataId":"video2","format":"MP4"};</script>');
+        } else if (req.url === "/embed/240411/1-1") {
+          res.end('<script>window.CFG={"title":"Test (Hindi Dubbed)","dataId":"video1","format":"MP4"};</script>');
+        } else if (req.url === "/video/video2.caa.mp4") {
+          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
+        } else {
+          res.writeHead(404).end();
         }
-        if (req.url === "/embed/209867/1-1") {
-          res.writeHead(200, { "Content-Type": "text/html" });
-          res.end(`<script>window.CFG={"err":"Content not available","dataId":""};</script><script>showMsg('<h1>Video Unavailable</h1>');</script>`);
-          return;
-        }
-        res.writeHead(200, { "Content-Type": "text/html" });
-        res.end(`<script>window.CFG={"err":"","dataId":"fww1/46/s8/2/W/W/-/a/WW-aA"};</script><script>showMsg('<h1>Video Unavailable</h1>');</script>`);
       });
       await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
-      const { port } = stub.address();
-      _setHindiOriginsForTests({ blakite: `http://127.0.0.1:${port}` });
+      const origin = `http://127.0.0.1:${stub.address().port}`;
+      _setHindiOriginsForTests({ blakite: origin, media: origin });
       clearHindiCaches();
       try {
-        const bad = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=0&season=1&episode=1`);
-        assert.equal(bad.status, 400);
-
-        const unavailRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=209867&season=1&episode=1`);
-        assert.equal(unavailRes.status, 200);
-        const unavailJson = await unavailRes.json();
-        assert.equal(unavailJson.available, false);
-        assert.equal(unavailJson.embedUrl, null);
-
-        // Cached second request does not hit upstream again
-        const callsBefore = calls;
-        const cachedRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=209867&season=1&episode=1`);
-        assert.equal((await cachedRes.json()).available, false);
-        assert.equal(calls, callsBefore, "availability check should be cached briefly");
-
-        // Working title (207332 Sakamoto Days — official Hindi dub, Vidstream-3-only)
-        // returns available: true even though JS contains 'Video Unavailable'
-        const availRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=207332&season=1&episode=1`);
-        assert.equal(availRes.status, 200);
-        const availJson = await availRes.json();
-        assert.equal(availJson.available, true);
-        assert.ok(availJson.embedUrl.endsWith("/embed/207332/1-1"));
-
-        // All player Hindi is shown again (user order 2026-11-29, reversing
-        // the official-only gate): Wild Last Boss (280042) IS carried by
-        // Vidstream-3, so the probe must report available. (It is also
-        // officially Hindi dubbed on Crunchyroll — ANN, Sept 2025 — the
-        // anilumi list behind the removed gate had missed it.)
-        const bossProbeRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=280042&season=1&episode=1`);
-        assert.equal(bossProbeRes.status, 200);
-        const bossProbeJson = await bossProbeRes.json();
-        assert.equal(bossProbeJson.available, true);
-        assert.ok(bossProbeJson.embedUrl.endsWith("/embed/280042/1-1"));
-
-        // Live API responses reflect known Vidstream-3 availability from cache, but
-        // Nitro is a separate Hindi source: Frieren's Vidstream-3 copy is missing
-        // yet it stays Hindi-available via Nitro (hindiNitro: true).
-        mockAniList({
-          mediaById: {
-            987333: fakeMedia({
-              id: 987333,
-              idMal: 987333,
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/209867" }],
-            }),
-            987444: fakeMedia({
-              id: 987444,
-              idMal: 987444,
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/207332" }],
-            }),
-            987555: fakeMedia({
-              id: 987555,
-              idMal: 987555,
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/280042" }],
-            }),
-          },
-        });
-        const frierenLive = await (await fetch(`${baseUrl}/api/live/987333`)).json();
-        assert.equal(frierenLive.title.hindiAvailable, true, "Frieren stays Hindi-available via Nitro even when Vidstream-3 has no copy");
-        assert.equal(frierenLive.title.hindiNitro, true, "Frieren is Nitro-carried");
-        const bossLive = await (await fetch(`${baseUrl}/api/live/987444`)).json();
-        assert.equal(bossLive.title.hindiAvailable, true, "Sakamoto Days cached available must surface as hindiAvailable: true");
-        assert.equal(bossLive.title.hindiNitro, false, "Sakamoto Days has no Nitro copy");
-        const wildBossLive = await (await fetch(`${baseUrl}/api/live/987555`)).json();
-        assert.equal(wildBossLive.title.hindiAvailable, true, "Wild Last Boss is Vidstream-3-carried — Hindi shows");
-        assert.equal(wildBossLive.title.hindiNitro, false, "Wild Last Boss has no Nitro copy");
-
-        // /api/search results also surface hindiAvailable for pure live results
-        mockAniList({
-          mediaList: [
-            fakeMedia({
-              id: 987333,
-              idMal: 987333,
-              title: { english: "Frieren Test", romaji: "Frieren Test" },
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/209867" }],
-            }),
-            fakeMedia({
-              id: 987444,
-              idMal: 987444,
-              title: { english: "Sakamoto Days Test", romaji: "Sakamoto Days Test" },
-              externalLinks: [{ id: 1, site: "TMDB", type: "TV", url: "https://www.themoviedb.org/tv/207332" }],
-            }),
-          ],
-        });
-        const searchRes = await (await fetch(`${baseUrl}/api/search?q=test`)).json();
-        assert.equal(searchRes.results[0].hindiAvailable, true, "Frieren search result stays Hindi-available via Nitro");
-        assert.equal(searchRes.results[0].hindiNitro, true);
-        assert.equal(searchRes.results[1].hindiAvailable, true);
-        assert.equal(searchRes.results[1].hindiNitro, false, "Sakamoto Days search result has no Nitro copy");
-
-        // Transient upstream failure fails open (available: true, checked: false)
-        // — tested on an OFFICIAL title (Your Name., 372058) so the official gate passes.
-        mode = "error";
-        const failOpenRes = await fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=372058&season=1&episode=1`);
-        assert.equal(failOpenRes.status, 200);
-        const failOpenJson = await failOpenRes.json();
-        assert.equal(failOpenJson.available, true);
-        assert.equal(failOpenJson.checked, false);
+        const readEpisode = (season) => fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=240411&season=${season}&episode=1`).then((r) => r.json());
+        assert.equal((await readEpisode(1)).available, false, "an embed with missing media cannot advertise Hindi");
+        const verified = await readEpisode(2);
+        assert.equal(verified.available, true);
+        assert.equal(verified.stream.type, "mp4");
+        const previousCalls = calls;
+        assert.deepEqual(await readEpisode(2), verified);
+        assert.equal(calls, previousCalls, "verification is shared through the cache");
+        const { withHindiAvailability } = await import("../src/hindi.js");
+        assert.equal(withHindiAvailability({ tmdbId: 240411, tmdbSeason: 1 }).hindiAvailable, false);
+        assert.equal(withHindiAvailability({ tmdbId: 240411, tmdbSeason: 2 }).hindiAvailable, true);
+        assert.equal(withHindiAvailability({ tmdbId: 240411, tmdbSeason: 2, status: "NOT_YET_RELEASED" }).hindiAvailable, false);
       } finally {
         _setHindiOriginsForTests();
         clearHindiCaches();
-        stub.close();
+        await new Promise((resolve) => stub.close(resolve));
+      }
+    });
+
+    await test("Hindi badges survive isolated failures and recover on a later positive check", async () => {
+      let providerStatus = 200;
+      const provider = http.createServer((req, res) => {
+        if (providerStatus !== 200) {
+          res.writeHead(providerStatus).end();
+        } else if (req.url === "/embed/31910/1-1") {
+          res.end('<script>window.CFG={"title":"Naruto: Shippuden (Hindi Dubbed)","dataId":"naruto_1","format":"MP4","qid":2};</script>');
+        } else if (req.url === "/video/naruto_1.baa.mp4") {
+          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
+        } else {
+          res.writeHead(404).end();
+        }
+      });
+      await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
+      const origin = `http://127.0.0.1:${provider.address().port}`;
+      const { checkVidstream3Availability, withHindiAvailability } = await import("../src/hindi.js");
+      const realNow = Date.now;
+      let offset = 0;
+      Date.now = () => realNow() + offset;
+      const check = () => checkVidstream3Availability({ tmdbId: 31910, season: 1, episode: 1 });
+      const badge = (anilistId) => withHindiAvailability({ anilistId, tmdbId: 31910 }).hindiAvailable;
+      _setHindiOriginsForTests({ blakite: origin, media: origin });
+      clearHindiCaches();
+      try {
+        assert.equal((await check()).verification, "verified");
+        assert.equal(badge(1735), true);
+        assert.equal(badge(10075), false, "the OVA shares the key but not the verified episode");
+        providerStatus = 404;
+        offset += 46 * 60_000;
+        assert.equal((await check()).available, true);
+        assert.equal((await check()).available, true, "a cached miss does not count twice");
+        offset += 61_000;
+        assert.equal((await check()).available, true);
+        offset += 61_000;
+        assert.equal((await check()).verification, "unavailable");
+        assert.equal(badge(1735), false);
+        offset += 46 * 60_000;
+        providerStatus = 503;
+        assert.equal((await check()).checked, false, "upstream outages are inconclusive");
+        offset += 61_000;
+        providerStatus = 200;
+        assert.equal((await check()).verification, "verified");
+        assert.equal(badge(1735), true);
+      } finally {
+        Date.now = realNow;
+        _setHindiOriginsForTests();
+        clearHindiCaches();
+        await new Promise((resolve) => provider.close(resolve));
+      }
+    });
+
+    await test("Hindi routes follow exact editions, specials and later verified episodes", async () => {
+      const stub = http.createServer((req, res) => {
+        const sources = {
+          "/embed/46261/5-1": [46261, "5-1", false, "fairy2014"],
+          "/embed/566451": [566451, "566451", true, "frozenBond"],
+          "/embed/31910/0-2": [31910, "1-1", false, "wrongEpisode"],
+        };
+        const item = sources[req.url];
+        if (item) {
+          const [tmdb, uid, isMovie, dataId] = item;
+          res.end(`<script>window.CFG=${JSON.stringify({
+            tmdb, uid, isMovie, dataId, title: "Hindi Dubbed", format: "MP4", qid: 1,
+          })};</script>`);
+        } else if (req.url.startsWith("/video/")) {
+          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
+        } else {
+          res.writeHead(404).end();
+        }
+      });
+      await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
+      const origin = `http://127.0.0.1:${stub.address().port}`;
+      const { verifiedHindiMappingIds, withHindiAvailability } = await import("../src/hindi.js");
+      const getProbe = (query) => fetch(`${baseUrl}/api/hindi/vidstream3?${query}`).then((r) => r.json());
+      _setHindiOriginsForTests({ blakite: origin, media: origin });
+      clearHindiCaches();
+      try {
+        assert.equal((await getProbe("tmdbId=31910&season=0&episode=2")).available, false, "a source for season 1 cannot verify a special");
+        assert.equal((await getProbe("tmdbId=46261&season=5&episode=1")).available, true);
+        assert.equal((await getProbe("tmdbId=566451&movie=1")).available, true);
+        assert.deepEqual(verifiedHindiMappingIds().sort(), [100049, 20626]);
+        const fairy = withHindiAvailability({ anilistId: 20626, tmdbId: 46261 });
+        const frozen = withHindiAvailability({ anilistId: 100049, tmdbId: 65942 });
+        assert.equal(frozen.hindiAvailable, true);
+        assert.equal(frozen.hindiVerifiedEpisode, 2);
+        assert.equal(frozen.hindiVerifiedSource.tmdbId, 566451);
+
+        const code = readFileSync(ZORO_JS_PATH, "utf8")
+          .match(/__HINDI_PLAYER_LOGIC_START__ \*\/([\s\S]*?)\/\* __HINDI_PLAYER_LOGIC_END__/)[1];
+        const route = new Function("isUpcoming", code + "\nreturn getVidstream3ApiPath;")(() => false);
+        assert.match(route(fairy, 51), /season=5&episode=51$/);
+        assert.match(route(fairy, 52), /season=6&episode=1$/);
+        assert.match(route(fairy, 91), /season=7&episode=1$/);
+        assert.match(route(frozen, 1), /movie=1&tmdbId=532321$/);
+        assert.match(route(frozen, 2), /movie=1&tmdbId=566451$/);
+        assert.equal(route(frozen, 3), null);
+      } finally {
+        _setHindiOriginsForTests();
+        clearHindiCaches();
+        await new Promise((resolve) => stub.close(resolve));
       }
     });
 
@@ -4878,7 +4712,7 @@ async function runTests() {
 
       // Column items, search dropdown, schedule cards, and spotlight all render Multi Audio badge
       assert.ok(js.includes("multiAudioInlineBadge(t)"), "column/search renderers must include multiAudioInlineBadge(t)");
-      assert.ok(js.includes("multiAudioInlineBadge(real)"), "schedule cards must include multiAudioInlineBadge(real)");
+      assert.ok(js.includes('upcoming ? "" : dubBadge(real)'), "schedule hides audio badges for upcoming entries");
       assert.ok(js.includes("multiAudioDetailBadge(t)"), "spotlight slides must include multiAudioDetailBadge(t)");
 
       // Server browse/search/airing responses carry tmdbId
@@ -4924,20 +4758,6 @@ async function runTests() {
 
       // Sanity check: no stray undeclared wlBtn reference remains in zoro-aizen.js
       assert.ok(!/\bwlBtn\b/.test(zoroJsSrc), "zoro-aizen.js must not reference removed wlBtn variable");
-
-      // Set up Vidstream-3 stub returning available=true for tmdbId 207332 (Sakamoto Days — official Hindi dub)
-      const hindiStub = http.createServer((req, res) => {
-        res.writeHead(200, { "Content-Type": "text/html" });
-        if (req.url === "/embed/207332/1-1") {
-          res.end(`<script>window.CFG={"err":"","dataId":"sakamoto-ep-1"};</script>`);
-          return;
-        }
-        res.end(`<script>window.CFG={"err":"Content not available","dataId":""};</script>`);
-      });
-      await new Promise((resolve) => hindiStub.listen(0, "127.0.0.1", resolve));
-      const hindiPort = hindiStub.address().port;
-      _setHindiOriginsForTests({ blakite: `http://127.0.0.1:${hindiPort}` });
-      clearHindiCaches();
 
       function createStorage() {
         const store = new Map();
@@ -5223,6 +5043,9 @@ async function runTests() {
             }
             if (url.startsWith("/api/hindi/vidstream3")) {
               vidstream3ProbeCalls++;
+              return jsonResponse({ ok: true, available: true, checked: true, stream: {
+                url: "https://hugh.cdn.rumble.cloud/video/sakamoto.mp4", type: "mp4",
+              } });
             }
             return realFetch(`${baseUrl}${url}`, init);
           }
@@ -5392,9 +5215,6 @@ async function runTests() {
           outageRun.cleanup();
         }
       } finally {
-        _setHindiOriginsForTests();
-        clearHindiCaches();
-        hindiStub.close();
       }
     });
 
@@ -6376,8 +6196,8 @@ async function runTests() {
         "Troubleshooting",
         "Zoko",
         "TVplus",
-        "Vidstream-3 (Hindi)",
-        "Nxsha (Hindi)",
+        "Hindi",
+        "episode is verified",
       ]) {
         assert.ok(guidesHtml.includes(expected), `guides.html includes ${expected}`);
       }
@@ -6541,11 +6361,24 @@ async function runTests() {
       }
     });
 
-    await test("Hindi shelf and landing page include live titles with provider availability", async () => {
+    await test("Hindi shelf and landing include the verified season and exclude an unverified one", async () => {
       const known = [
-        fakeMedia({ id: 1735, idMal: 1735, title: { english: "Naruto: Shippuden" } }),
-        fakeMedia({ id: 21519, idMal: 32281, format: "MOVIE", title: { english: "Your Name." } }),
+        fakeMedia({ id: 171018, idMal: 57334, title: { english: "DAN DA DAN" } }),
+        fakeMedia({ id: 185660, idMal: 60543, title: { english: "DAN DA DAN S2" } }),
       ];
+      const provider = http.createServer((req, res) => {
+        if (req.url === "/embed/240411/2-1") {
+          res.end('<script>window.CFG={"title":"DAN DA DAN (Hindi Dubbed)","dataId":"season2","format":"MP4"};</script>');
+        } else if (req.url === "/video/season2.caa.mp4") {
+          res.writeHead(200, { "Content-Type": "video/mp4", "Content-Length": 1000 }).end();
+        } else {
+          res.writeHead(404).end();
+        }
+      });
+      await new Promise((resolve) => provider.listen(0, "127.0.0.1", resolve));
+      const origin = `http://127.0.0.1:${provider.address().port}`;
+      _setHindiOriginsForTests({ blakite: origin, media: origin });
+      clearHindiCaches();
       mockAniList({ routes: [{
         test: (_body, query) => query.includes("id_in: $ids"),
         answer: ({ variables }) => jsonResponse({
@@ -6553,23 +6386,23 @@ async function runTests() {
         }),
       }] });
       try {
-        const res = await fetch(baseUrl + "/api/browse?view=hindi-dubbed&perPage=1");
+        const probe = await fetch(baseUrl + "/api/hindi/vidstream3?tmdbId=240411&season=2&episode=1");
+        assert.equal((await probe.json()).available, true);
+        const res = await fetch(baseUrl + "/api/browse?view=hindi-dubbed");
         assert.equal(res.status, 200);
         const data = await res.json();
-        assert.equal(data.view, "hindi-dubbed");
-        assert.equal(data.results.length, 1);
-        assert.equal(data.results[0].hindiAvailable, true);
-        assert.equal(data.pageInfo.lastPage, data.pageInfo.total);
-        assert.equal(data.pageInfo.hasNextPage, true);
-
+        assert.deepEqual(data.results.map((title) => title.anilistId), [185660]);
         const landing = await fetch(baseUrl + "/hindi-dubbed-anime");
-        const html = await landing.text();
         assert.equal(landing.status, 200);
-        assert.ok(html.includes("Hindi Dubbed Anime (" + data.pageInfo.total + ")"));
-        assert.ok(html.includes("Naruto: Shippuden"));
-        assert.ok(html.includes("Your Name."));
+        const html = await landing.text();
+        assert.ok(html.includes("Hindi Dubbed Anime (1)"));
+        assert.ok(html.includes("DAN DA DAN S2"));
+        assert.ok(html.includes('data-hindi-season="2"'));
       } finally {
         resetAniListMock();
+        _setHindiOriginsForTests();
+        clearHindiCaches();
+        await new Promise((resolve) => provider.close(resolve));
       }
     });
 
@@ -6848,6 +6681,14 @@ async function runTests() {
               dataset: {},
               children: [],
               parentElement: null,
+              before: (sibling) => {
+                const parent = el.parentElement;
+                if (!parent) return;
+                const at = parent.children.indexOf(el);
+                if (at < 0) return;
+                parent.children.splice(at, 0, sibling);
+                sibling.parentElement = parent;
+              },
               classList: {
                 add: (...c) => c.forEach((x) => cls.add(x)),
                 remove: (...c) => c.forEach((x) => cls.delete(x)),
@@ -7334,12 +7175,12 @@ async function runTests() {
       resetAniListMock();
     });
 
-    await test("Part 2: /api/browse?genre=Action resolves real filtered count instead of 5000 cap", async () => {
+    await test("Part 2: /api/browse?genre=Adventure resolves real filtered count instead of 5000 cap", async () => {
       const all = Array.from({ length: 185 }, (_, i) =>
-        fakeMedia({ id: 700000 + i, idMal: 700000 + i, genres: ["Action"] })
+        fakeMedia({ id: 700000 + i, idMal: 700000 + i, genres: ["Adventure"] })
       );
       mockAniList({ allMedia: all, alwaysFull: true });
-      const res = await fetch(`${baseUrl}/api/browse?genre=Action`);
+      const res = await fetch(`${baseUrl}/api/browse?genre=Adventure`);
       assert.equal(res.status, 200);
       const data = await res.json();
       assert.equal(data.pageInfo.total, 185, "filtered genre count resolves real total");
@@ -7396,6 +7237,17 @@ async function runTests() {
         db.prepare("DELETE FROM titles WHERE slug IN (?, ?)").run(slugA, slugB);
         db.prepare("DELETE FROM users WHERE email = ?").run(email);
       }
+    });
+
+    await test("Regression: /hindi-dubbed-anime never renders raw JSON INTERNAL_ERROR when AniList 429s", async () => {
+      mockAniList({ status: 429 });
+      const res = await fetch(`${baseUrl}/hindi-dubbed-anime`, { headers: { Accept: "text/html" } });
+      assert.equal(res.status, 200);
+      assert.ok((res.headers.get("content-type") || "").includes("text/html"), "must return HTML, never JSON");
+      const html = await res.text();
+      assert.ok(!html.includes("INTERNAL_ERROR"), "must never expose raw INTERNAL_ERROR JSON");
+      assert.ok(html.includes("Hindi Dubbed Anime"), "renders Hindi Dubbed Anime HTML page");
+      resetAniListMock();
     });
 
     console.log(`\nAll ${passed} E2E integration tests passed successfully!\n`);

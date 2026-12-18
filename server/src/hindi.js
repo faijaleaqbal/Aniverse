@@ -1,223 +1,282 @@
-/**
- * Hindi player server-side helpers (Vidstream-3 / blakiteapi.xyz).
- *
- * All Hindi audio the players carry is shown (user order 2026-11-29):
- * the earlier official-only gate was removed the same day because the
- * anilumi list it used was incomplete — e.g. Wild Last Boss IS officially
- * Hindi dubbed on Crunchyroll (ANN, Sept 2025) but was missing from it.
- *
- * - Vidstream-3 (blakiteapi.xyz) has no frame-ancestors restriction, but returns a
- *   "Content not available" / "Video Unavailable" page when a title/episode is missing.
- *   We check availability server-side (failing open on transient network errors) and
- *   cache the check briefly so the watch page hides the button when unavailable and
- *   card lists / detail pages suppress Multi Audio for titles known unavailable.
- */
-
 import fs from "node:fs";
 
-const AVAILABILITY_MAP_PATH = new URL("./hindi-availability.json", import.meta.url);
-const RAW_AVAILABILITY_MAP = JSON.parse(fs.readFileSync(AVAILABILITY_MAP_PATH, "utf8"));
-const HINDI_AVAILABILITY_BY_TMDB = new Map();
-for (const [k, v] of Object.entries(RAW_AVAILABILITY_MAP || {})) {
-  const id = Math.trunc(Number(k));
-  if (!Number.isFinite(id) || id <= 0 || !v || typeof v !== "object") continue;
-  HINDI_AVAILABILITY_BY_TMDB.set(id, {
-    vidstream3: v.vidstream3 === true,
-    nitro: v.nitro === true,
-  });
-}
+const DEFAULT_EMBED = (process.env.BLAKITE_ORIGIN || "https://blakiteapi.xyz").replace(/\/+$/, "");
+const CDN = "https://hugh.cdn.rumble.cloud";
+const PROBE_MS = 5200;
+const RETRY_MS = 60_000;
+const RECHECK_MS = 45 * 60_000;
+const MAX_EVIDENCE_AGE_MS = 24 * 60 * 60_000;
+const REQUIRED_MISSES = 3;
+const QUALITY_CODES = { 240: "oaa", 360: "baa", 480: "caa", 720: "gaa", 1080: "haa" };
+// Previous shelf opening episodes, plus DAN DA DAN S2. A final false
+// marks a legacy alias that pointed at a different title's opening episode.
+const CATALOGUE_ROWS = JSON.parse(fs.readFileSync(new URL("./hindi-catalogue.json", import.meta.url), "utf8"));
+const ambiguousTitles = new Set(CATALOGUE_ROWS
+  .filter(([, , , , , eligible]) => eligible === false).map(([id]) => id));
+// AniList episode ranges mapped to the provider's TMDB numbering. A null
+// season is a standalone film. Unmapped editions cannot use their parent's stream.
+const episodeMappings = JSON.parse(fs.readFileSync(new URL("./hindi-episode-mappings.json", import.meta.url), "utf8"));
+const cache = new Map();
+const pending = new Map();
+let statements;
+let embedOrigin = DEFAULT_EMBED;
+let cdn = CDN;
 
-const DEFAULT_BLAKITE_ORIGIN = (process.env.BLAKITE_ORIGIN || "https://blakiteapi.xyz").replace(/\/+$/, "");
-
-let blakiteOrigin = DEFAULT_BLAKITE_ORIGIN;
-
-const FETCH_TIMEOUT_MS = 10_000;
-const VIDSTREAM3_CACHE_TTL_MS = 3 * 60 * 1000; // availability cache (3 min)
-const CACHE_MAX = 500;
-
-const vidstream3Cache = new Map();
-const vidstream3Inflight = new Map();
-
-export function _setHindiOriginsForTests({ blakite } = {}) {
-  blakiteOrigin = (blakite || DEFAULT_BLAKITE_ORIGIN).replace(/\/+$/, "");
+export function _setHindiOriginsForTests({ blakite, media } = {}) {
+  embedOrigin = (blakite || DEFAULT_EMBED).replace(/\/+$/, "");
+  cdn = media || CDN;
 }
 
 export function clearHindiCaches() {
-  vidstream3Cache.clear();
-  vidstream3Inflight.clear();
+  cache.clear();
+  pending.clear();
 }
 
-function boundedSet(map, key, entry) {
-  if (map.size >= CACHE_MAX) {
-    let oldestKey = null;
-    let oldestAt = Infinity;
-    for (const [k, v] of map) {
-      if (v.at < oldestAt) {
-        oldestAt = v.at;
-        oldestKey = k;
-      }
-    }
-    if (oldestKey != null) map.delete(oldestKey);
+function keyFor({ tmdbId, season = 1, episode = 1, movie = false }) {
+  return movie ? String(tmdbId) : `${tmdbId}:${season}-${episode}`;
+}
+
+function episodeEvidence(key) {
+  if (statements) return statements.read.get(key);
+  return cache.get(key);
+}
+
+function isVerified(entry, now = Date.now()) {
+  return Boolean(entry?.lastSuccess && entry.misses < REQUIRED_MISSES &&
+    now - entry.lastSuccess < MAX_EVIDENCE_AGE_MS);
+}
+
+export function getKnownVidstream3Availability(info) {
+  const entry = episodeEvidence(keyFor(info));
+  if (isVerified(entry)) return true;
+  return entry?.misses >= REQUIRED_MISSES ? false : null;
+}
+
+function embedConfig(html) {
+  try {
+    return JSON.parse(html.match(/window\.CFG\s*=\s*(\{[^\r\n]*?\})\s*;/)?.[1]);
+  } catch {
+    return null;
   }
-  map.set(key, entry);
 }
 
-/**
- * Detect whether a blakiteapi.xyz embed page reports unavailable content.
- * Inspects `window.CFG` first (so JS error-handler template strings like
- * `showMsg('<h1>Video Unavailable</h1>')` on working pages do not false-positive),
- * then falls back to non-script HTML text matching "Video Unavailable" or
- * "Content not available".
- */
 export function isBlakiteUnavailableHtml(html) {
   if (typeof html !== "string" || !html.trim()) return true;
-
-  const cfgMatch = html.match(/window\.CFG\s*=\s*(\{[\s\S]*?\})\s*;/);
-  if (cfgMatch && cfgMatch[1]) {
-    try {
-      const cfg = JSON.parse(cfgMatch[1]);
-      if (cfg && typeof cfg === "object") {
-        if (String(cfg.err || "").trim()) return true;
-        if (!String(cfg.dataId || "").trim()) return true;
-        return false;
-      }
-    } catch {
-      /* Fall through to non-script HTML text check. */
-    }
-  }
-
-  const withoutScripts = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ");
-  return /video\s+unavailable|content\s+not\s+available/i.test(withoutScripts);
+  const config = embedConfig(html);
+  if (config) return Boolean(config.err || !config.dataId);
+  return /video\s+unavailable|content\s+not\s+available/i.test(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " "));
 }
 
-async function fetchHtml(url) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), FETCH_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, {
-      signal: ctl.signal,
-      headers: {
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
-      },
-    });
-    return res;
-  } finally {
-    clearTimeout(timer);
-  }
+function rangeOpening([, , tmdbId, season, episode]) {
+  return { tmdbId, season: season ?? 1, episode, movie: season === null };
 }
 
-/**
- * Synchronously return cached Vidstream-3 availability (`true`, `false`, or `null` if unknown).
- * Never performs network I/O; safe for card list endpoints.
- */
-export function getKnownVidstream3Availability({ tmdbId, season = 1, episode = 1, movie = false } = {}) {
-  const id = Math.trunc(Number(tmdbId));
-  const s = Math.trunc(Number(season));
-  const ep = Math.trunc(Number(episode));
-  if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(s) || s <= 0 || !Number.isFinite(ep) || ep <= 0) {
-    return false;
-  }
-  const hit = vidstream3Cache.get(movie ? String(id) : `${id}:${s}-${ep}`);
-  if (!hit || Date.now() - hit.at >= VIDSTREAM3_CACHE_TTL_MS) return null;
-  return Boolean(hit.available);
+function verifiedRange(ranges) {
+  return ranges.find((range) => getKnownVidstream3Availability(rangeOpening(range)) === true);
 }
 
-/**
- * Attach `hindiAvailable` (`true` | `false`) and `hindiNitro` (`true` | `false`)
- * to a resolved TMDB info object.
- * A live Vidstream-3 probe cache entry always wins for the Vidstream-3 half; Nitro (nxsha.space) is a separate Hindi
- * source, so a title stays Hindi-available via Nitro even when Vidstream-3
- * has no copy (e.g. Frieren). Otherwise the startup sweep map
- * (`hindi-availability.json`, Vidstream-3 OR Nitro) is the source of truth
- * and unswept titles default to `false`.
- */
-export function withHindiAvailability(tmdbInfo = {}) {
-  const tmdbId = tmdbInfo && tmdbInfo.tmdbId ? Number(tmdbInfo.tmdbId) : null;
-  if (!Number.isFinite(tmdbId) || tmdbId <= 0) {
-    return { ...tmdbInfo, hindiAvailable: false, hindiNitro: false };
+export function verifiedHindiMappingIds() {
+  return Object.entries(episodeMappings).filter(([, ranges]) => verifiedRange(ranges)).map(([id]) => Number(id));
+}
+
+export function withHindiAvailability(title = {}) {
+  const unavailable = title.status === "NOT_YET_RELEASED" || title.status === "CANCELLED";
+  const id = Number(title.anilistId);
+  const ranges = episodeMappings[id];
+  if (ranges) {
+    const range = !unavailable && verifiedRange(ranges);
+    return { ...title, hindiAvailable: Boolean(range), hindiNitro: false, hindiRanges: ranges,
+      hindiVerifiedEpisode: range ? range[0] : null,
+      hindiVerifiedSource: range ? rangeOpening(range) : null };
   }
-  const season = Number(tmdbInfo.tmdbSeason) > 0 ? Math.floor(Number(tmdbInfo.tmdbSeason)) : 1;
-  const offset = Number(tmdbInfo.tmdbEpisodeOffset) > 0 ? Math.floor(Number(tmdbInfo.tmdbEpisodeOffset)) : 0;
-  const mapped = HINDI_AVAILABILITY_BY_TMDB.get(Math.trunc(tmdbId));
-  const hindiNitro = Boolean(mapped && mapped.nitro);
-  const liveKnown = getKnownVidstream3Availability({ tmdbId, season, episode: 1 + offset, movie: tmdbInfo.tmdbMovie === true });
-  if (liveKnown !== null) {
-    return { ...tmdbInfo, hindiAvailable: liveKnown || hindiNitro, hindiNitro };
-  }
-  return {
-    ...tmdbInfo,
-    hindiAvailable: Boolean(mapped && (mapped.vidstream3 || mapped.nitro)),
-    hindiNitro,
+
+  const opening = {
+    tmdbId: title.tmdbId,
+    season: title.tmdbSeason || 1,
+    episode: 1 + (title.tmdbEpisodeOffset || 0),
+    movie: title.tmdbMovie === true,
   };
+  const ambiguous = ambiguousTitles.has(id);
+  const available = !unavailable && !ambiguous && getKnownVidstream3Availability(opening) === true;
+  return { ...title, hindiAvailable: available, hindiNitro: false, ...(ambiguous ? { hindiUnmapped: true } : {}) };
 }
 
-/**
- * Check whether Vidstream-3 (blakiteapi.xyz) carries Hindi content for a TMDB episode.
- * It fails open (`available: true, checked: false`) on transient network/5xx
- * errors so a working title is not hidden by a temporary upstream blip.
- */
-export async function checkVidstream3Availability({ tmdbId, season = 1, episode = 1, movie = false } = {}) {
-  const id = Math.trunc(Number(tmdbId));
-  const s = Math.trunc(Number(season));
-  const ep = Math.trunc(Number(episode));
-  if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(s) || s <= 0 || !Number.isFinite(ep) || ep <= 0) {
-    return { ok: true, available: false, checked: true, reason: "invalid_params", embedUrl: null };
+async function availableFile(url, type, signal) {
+  const response = await fetch(url, { method: "HEAD", signal, redirect: "error" });
+  if (!response.ok) {
+    if ([404, 410].includes(response.status)) return false;
+    throw new Error(`Media HTTP ${response.status}`);
+  }
+  const size = Number(response.headers.get("content-length"));
+  return size > 0 && type.test(response.headers.get("content-type") || "");
+}
+
+async function checkPlaylist(url, signal) {
+  const response = await fetch(url, { signal, redirect: "error" });
+  if (!response.ok) {
+    await response.body?.cancel();
+    if ([404, 410].includes(response.status)) return false;
+    throw new Error(`Playlist HTTP ${response.status}`);
+  }
+  const manifest = await response.text();
+  if (!manifest.startsWith("#EXTM3U")) return false;
+  const part = manifest.split(/\r?\n/).find((line) => line && !line.startsWith("#"));
+  if (!part) return false;
+  const segment = new URL(part, url);
+  if (segment.origin !== cdn) return false;
+  return availableFile(segment, /^(?:video\/|application\/(?:octet-stream|mp4))/i, signal);
+}
+
+async function verifyMedia(config, requested, signal) {
+  if (config?.err) return { checked: true, stream: null };
+  if (config && ((config.tmdb != null && String(config.tmdb) !== String(requested.tmdbId)) ||
+      (config.uid != null && String(config.uid) !== keyFor(requested).split(":").at(-1)) ||
+      (config.isMovie != null && config.isMovie !== Boolean(requested.movie)))) {
+    return { checked: true, stream: null };
+  }
+  if (!config || !/^[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(config.dataId || "")) {
+    return { checked: false, stream: null };
+  }
+  if (!/\bhindi\b/i.test(`${config.animeTitle || ""} ${config.title || ""}`)) {
+    return { checked: true, stream: null };
   }
 
-  const embedUrl = movie ? `${blakiteOrigin}/embed/${id}` : `${blakiteOrigin}/embed/${id}/${s}-${ep}`;
-  const key = movie ? String(id) : `${id}:${s}-${ep}`;
-  const hit = vidstream3Cache.get(key);
-  if (hit && Date.now() - hit.at < VIDSTREAM3_CACHE_TTL_MS) {
-    return {
-      ok: true,
-      available: hit.available,
-      checked: true,
-      reason: hit.reason || null,
-      embedUrl: hit.available ? embedUrl : null,
-    };
+  const source = `${cdn}/video/${config.dataId}`;
+  const hls = String(config.format).toUpperCase() === "M3U8";
+  const ranges = new Map([...String(config.ranges || "").matchAll(/(\d+-\d+)\s*\((\d+)p\)/g)]
+    .map(([, range, height]) => [Number(height), range]));
+  const qualities = [480, 360, 720, 240, 1080];
+  const advertised = Object.keys(QUALITY_CODES).map(Number).slice(0, Number(config.qid) || 5);
+  const checks = qualities.filter((quality) => hls ? ranges.has(quality) : advertised.includes(quality)).map((quality) => {
+    const stem = `${source}.${QUALITY_CODES[quality]}`;
+    const url = hls
+      ? `${stem}.tar?r_file=chunklist.m3u8&r_type=application%2Fvnd.apple.mpegurl&r_range=${ranges.get(quality)}`
+      : `${stem}.mp4`;
+    return { url, type: hls ? "hls" : "mp4" };
+  });
+  if (!checks.length) return { checked: false, stream: null };
+  const attempts = checks.map(async (stream) => {
+    const available = hls ? await checkPlaylist(stream.url, signal) : await availableFile(stream.url, /^video\//i, signal);
+    if (available) return stream;
+    throw null;
+  });
+  try {
+    return { checked: true, stream: await Promise.any(attempts) };
+  } catch (failure) {
+    return { checked: failure.errors.every((error) => error === null), stream: null };
   }
-  if (vidstream3Inflight.has(key)) {
-    return vidstream3Inflight.get(key);
+}
+
+function responseFor(entry) {
+  const available = isVerified(entry);
+  const verification = available ? "verified" : entry?.misses >= REQUIRED_MISSES ? "unavailable" : "pending";
+  return { ok: true, available, verification, checked: Boolean(entry?.checked),
+    stream: available ? JSON.parse(entry.stream) : null };
+}
+
+function recordCheck(key, previous, checked, stream) {
+  const now = Date.now();
+  const entry = {
+    key, checked: Number(checked), lastCheck: now, checks: (previous?.checks || 0) + 1,
+    misses: stream ? 0 : (previous?.misses || 0) + Number(checked),
+    lastSuccess: stream ? now : previous?.lastSuccess || 0,
+    stream: stream ? JSON.stringify(stream) : previous?.stream || null,
+  };
+  if (statements) statements.write.run(entry);
+  else {
+    if (!cache.has(key) && cache.size >= 500) cache.delete(cache.keys().next().value);
+    cache.set(key, entry);
   }
+  return entry;
+}
+
+function nextCheckAt(entry) {
+  if (!entry) return 0;
+  const retrying = !entry.checked || (!isVerified(entry) && entry.misses < REQUIRED_MISSES) ||
+    (isVerified(entry) && entry.misses > 0);
+  return entry.lastCheck + (retrying ? RETRY_MS : RECHECK_MS);
+}
+
+export async function checkVidstream3Availability({ tmdbId, season = 1, episode = 1, movie = false } = {}) {
+  const args = { tmdbId: Number(tmdbId), season: Number(season), episode: Number(episode), movie };
+  if (![args.tmdbId, args.episode].every((n) => Number.isSafeInteger(n) && n > 0) ||
+      !Number.isSafeInteger(args.season) || args.season < 0) {
+    return responseFor({ checked: true });
+  }
+  const key = keyFor(args);
+  const previous = episodeEvidence(key);
+  if (nextCheckAt(previous) > Date.now()) return responseFor(previous);
+  if (pending.has(key)) return pending.get(key);
 
   const task = (async () => {
-    let res;
+    let result = { checked: false, stream: null };
+    const signal = AbortSignal.timeout(PROBE_MS);
     try {
-      res = await fetchHtml(embedUrl);
+      const response = await fetch(`${embedOrigin}/embed/${key.replace(":", "/")}`, { signal });
+      if (response.ok) result = await verifyMedia(embedConfig(await response.text()), args, signal);
+      else {
+        await response.body?.cancel();
+        result.checked = [404, 410].includes(response.status);
+      }
     } catch {
-      return { ok: true, available: true, checked: false, reason: "upstream_error", embedUrl };
+      // Transport failures leave the last definitive evidence intact.
     }
-
-    if (res.status === 404 || res.status === 410) {
-      boundedSet(vidstream3Cache, key, { available: false, reason: "not_found", at: Date.now() });
-      return { ok: true, available: false, checked: true, reason: "not_found", embedUrl: null };
-    }
-    if (!res.ok) {
-      return { ok: true, available: true, checked: false, reason: `upstream_http_${res.status}`, embedUrl };
-    }
-
-    let html;
-    try {
-      html = await res.text();
-    } catch {
-      return { ok: true, available: true, checked: false, reason: "upstream_read_error", embedUrl };
-    }
-
-    const available = !isBlakiteUnavailableHtml(html);
-    const reason = available ? null : "video_unavailable";
-    boundedSet(vidstream3Cache, key, { available, reason, at: Date.now() });
-    return {
-      ok: true,
-      available,
-      checked: true,
-      reason,
-      embedUrl: available ? embedUrl : null,
-    };
-  })().finally(() => {
-    vidstream3Inflight.delete(key);
-  });
-
-  vidstream3Inflight.set(key, task);
+    return responseFor(recordCheck(key, previous, result.checked, result.stream));
+  })().finally(() => pending.delete(key));
+  pending.set(key, task);
   return task;
+}
+
+export function startHindiRechecks(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS hindi_episode_verification (
+      key TEXT PRIMARY KEY, checked INTEGER NOT NULL, lastCheck INTEGER NOT NULL,
+      checks INTEGER NOT NULL, misses INTEGER NOT NULL, lastSuccess INTEGER NOT NULL, stream TEXT
+    )
+  `);
+  statements = {
+    read: db.prepare("SELECT * FROM hindi_episode_verification WHERE key = ?"),
+    write: db.prepare(`
+      INSERT INTO hindi_episode_verification (key, checked, lastCheck, checks, misses, lastSuccess, stream)
+      VALUES (@key, @checked, @lastCheck, @checks, @misses, @lastSuccess, @stream)
+      ON CONFLICT(key) DO UPDATE SET checked = excluded.checked, lastCheck = excluded.lastCheck,
+        checks = excluded.checks, misses = excluded.misses, lastSuccess = excluded.lastSuccess, stream = excluded.stream
+    `),
+  };
+
+  const candidates = new Map();
+  for (const [id, tmdbId, season, episode, movie] of CATALOGUE_ROWS) {
+    if (ambiguousTitles.has(id)) continue;
+    const info = { tmdbId, season, episode, movie };
+    candidates.set(keyFor(info), info);
+  }
+  for (const ranges of Object.values(episodeMappings)) {
+    for (const range of ranges) {
+      const info = rangeOpening(range);
+      candidates.set(keyFor(info), info);
+    }
+  }
+  let running = false;
+  async function run() {
+    if (running) return;
+    const now = Date.now();
+    const due = [...candidates].filter(([key]) => nextCheckAt(episodeEvidence(key)) <= now);
+    if (!due.length) return;
+    running = true;
+    try {
+      let index = 0;
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (index < due.length) {
+          const [, episode] = due[index++];
+          await checkVidstream3Availability(episode);
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+      }));
+    } finally {
+      running = false;
+    }
+  }
+  const tick = () => run().catch((error) => console.error("[hindi] catalogue check failed:", error.message));
+  setInterval(tick, 10_000).unref();
+  tick();
 }

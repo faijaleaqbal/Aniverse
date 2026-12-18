@@ -72,9 +72,9 @@ export function extractTmdbFromExternalLinks(externalLinks) {
  */
 export function hindiMappedAniListIds(isAvailable) {
   const ids = [...ANILIST_TO_TMDB]
-    .filter(([, info]) => info.season === 1 && info.epOffset === 0 && isAvailable(info))
+    .filter(([, info]) => isAvailable({ tmdbId: info.tmdbId, tmdbSeason: info.season, tmdbEpisodeOffset: info.epOffset }))
     .map(([id]) => id);
-  return [...ids, 21519];
+  return isAvailable({ tmdbId: 372058, tmdbMovie: true }) ? [...ids, 21519] : ids;
 }
 
 export function resolveTmdbInfo({
