@@ -4,6 +4,7 @@
   var paths = mode === "auth" ? ["/api/auth/me"] : ["/api/auth/me", "/api/titles?limit=18"];
 
   if (mode === "home") paths.unshift("/api/browse?sort=trending&perPage=8&page=1");
+  if (mode === "home") paths = paths.map(path => path.includes("?") ? path + "&home=1" : path);
   if (mode === "schedule") paths.unshift("/api/airing?page=1");
   if (mode === "browse") {
     try {

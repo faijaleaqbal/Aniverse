@@ -1,5 +1,6 @@
 import express from "express";
 import path from "node:path";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import {
   HOST,
   PORT,
@@ -8,6 +9,7 @@ import {
   SESSION_TTL_DAYS,
   SESSION_REFRESH_BELOW_MS,
   COOKIE_SECURE,
+  IS_PROD,
   PASSWORD_MIN,
   PASSWORD_MAX,
   NAME_MIN,
@@ -102,6 +104,7 @@ import {
   titleView,
 } from "./utils.js";
 import { getTurnstileSiteKey, verifyTurnstile } from "./turnstile.js";
+import { passwordGuidance, isBreachedPassword, validateNewPassword } from "./password-policy.js";
 import { CANONICAL_ORIGIN, catalogueCards, pageTemplate, renderDetailHtml, renderSitemap } from "./seo.js";
 import { hindiMappedAniListIds, resolveTmdbInfo } from "./tmdb.js";
 import { checkVidstream3Availability, startHindiRechecks, verifiedHindiMappingIds, withHindiAvailability } from "./hindi.js";
@@ -118,16 +121,17 @@ const app = express();
    appended) and ignore client-supplied entries. */
 app.set("trust proxy", TRUST_PROXY ? 1 : false);
 
-const CSP_HEADER = [
+const PLAYER_ORIGINS = "https://zokoanime.video https://embed.animetvplus.site https://blakiteapi.xyz https://nxsha.space";
+const cspHeader = (watch) => [
   "default-src 'self'",
   "script-src 'self' https://challenges.cloudflare.com",
   "style-src 'self'",
   "font-src 'self'",
   "img-src 'self' data: https://s4.anilist.co",
-  "frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com https://blakiteapi.xyz https://nxsha.space",
-  "frame-ancestors 'self'",
-  "connect-src 'self' https://zokoanime.video https://hugh.cdn.rumble.cloud",
-  "media-src 'self' blob: https://hugh.cdn.rumble.cloud",
+  `frame-src https://challenges.cloudflare.com${watch ? ` ${PLAYER_ORIGINS}` : ""}`,
+  "frame-ancestors 'none'",
+  `connect-src 'self'${watch ? " https://zokoanime.video https://hugh.cdn.rumble.cloud" : ""}`,
+  `media-src 'self' blob:${watch ? " https://hugh.cdn.rumble.cloud" : ""}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -138,8 +142,12 @@ const CSP_HEADER = [
    set in-app (not only in Caddy) so the app is safe without the proxy too
    (audit C4-cover). */
 app.use((req, res, next) => {
-  res.setHeader("Content-Security-Policy", CSP_HEADER);
+  res.setHeader("Content-Security-Policy", cspHeader(false));
   res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()");
+  if (IS_PROD || req.secure) res.setHeader("Strict-Transport-Security", "max-age=31536000");
   if (req.path.startsWith("/api/") || req.path.startsWith("/auth/")) {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
   }
@@ -159,6 +167,8 @@ const loginIpLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: LO
 const loginAccountLimiter = createRateLimiter({ max: LOGIN_MAX_ATTEMPTS, windowMs: LOGIN_WINDOW_MS });
 const registerLimiter = createRateLimiter({ max: REGISTER_MAX_ATTEMPTS, windowMs: REGISTER_WINDOW_MS });
 const commentLimiter = createRateLimiter({ max: 1, windowMs: COMMENT_RATE_LIMIT_MS });
+const reportLimiter = createRateLimiter({ max: 5, windowMs: 60 * 1000 });
+const ageLimiter = createRateLimiter({ max: 15, windowMs: 60 * 60 * 1000 });
 const requestLimiter = createRateLimiter({ max: 1, windowMs: COMMENT_RATE_LIMIT_MS });
 const voteLimiter = createRateLimiter({ max: 20, windowMs: 60 * 1000 });
 const usernameLimiter = createRateLimiter({ max: 10, windowMs: 15 * 60 * 1000 });
@@ -180,6 +190,16 @@ app.use(createBotGuard({ getIp: clientIp }));
 
 // Body parser (default to {} for non-JSON requests so routes never 500 on req.body.*)
 app.use(express.json({ limit: "100kb" }));
+// Explicit browser opt-in header is required on every API mutation. Cross-origin
+// scripts cannot set it without a successful CORS preflight (we expose no CORS).
+app.use((req, res, next) => {
+  if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && /^\/api\//i.test(req.path)) {
+    if (req.get("X-AniFlick-Request") !== "1" || req.get("Sec-Fetch-Site") === "cross-site") {
+      return next(new ApiError(403, "CSRF", "Please reload the page and retry."));
+    }
+  }
+  next();
+});
 app.use((req, res, next) => {
   if (req.body == null || typeof req.body !== "object") {
     req.body = {};
@@ -226,10 +246,13 @@ function createUserSession(req, res, userId) {
   const now = nowIso();
   const token = randomToken(32);
   const expiresAt = addMs(now, SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
-  db.prepare(`
+  db.transaction(() => {
+    if (req.session) db.prepare("DELETE FROM sessions WHERE id = ?").run(req.session.id);
+    db.prepare(`
     INSERT INTO sessions (id, user_id, expires_at, created_at, ip, user_agent)
     VALUES (?, ?, ?, ?, ?, ?)
-  `).run(token, userId, expiresAt, now, req.ip || "", req.headers["user-agent"] || "");
+    `).run(token, userId, expiresAt, now, req.ip || "", req.headers["user-agent"] || "");
+  })();
   setSessionCookie(res, token, expiresAt);
   return { token, expiresAt };
 }
@@ -282,6 +305,8 @@ app.use((req, res, next) => {
       const absoluteMax = Date.parse(session.session_created_at) + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000;
       if (absoluteMax <= Date.now()) {
         db.prepare("DELETE FROM sessions WHERE id = ?").run(token);
+        req.session = null;
+        req.user = null;
         clearSessionCookie(res);
         return next();
       }
@@ -291,7 +316,7 @@ app.use((req, res, next) => {
       setSessionCookie(res, token, newExpires);
     }
   } catch (err) {
-    console.error("Session lookup error:", err);
+    console.error("Session lookup failed");
   }
 
   next();
@@ -304,6 +329,56 @@ function requireAuth(req, res, next) {
   next();
 }
 
+const AGE_COOKIE = "av_age_confirmation";
+const tokenHash = token => createHash("sha256").update(token).digest("hex");
+function ageConfirmed(req) {
+  const token = req.cookies[AGE_COOKIE];
+  return typeof token === "string" && token.length === 43 && !!db.prepare(
+    "SELECT 1 FROM age_confirmations WHERE token_hash = ? AND expires_at > ?"
+  ).get(tokenHash(token), nowIso());
+}
+
+function requireTitleAge(req, title) {
+  if (!title) throw notFound("Title not found.");
+  if (title.is18plus && !ageConfirmed(req)) {
+    throw new ApiError(403, "AGE_CONFIRMATION_REQUIRED", "Confirm that you are 18 or older to watch this title.");
+  }
+}
+
+async function titleByLiveId(id) {
+  const index = catalogIndex();
+  const row = index.byAnilist.get(id) || index.rows.find(item => titleView(item).anilistId === id);
+  if (row) return titleView(row);
+  const live = await getLiveTitle(id);
+  return live && withCatalogSlug(live, index);
+}
+
+app.get("/api/player/authorize", async (req, res, next) => {
+  try {
+    const id = positiveParam(req.query.live);
+    const title = id ? await titleByLiveId(id) : titleView(db.prepare("SELECT * FROM titles WHERE slug = ?").get(resolveSlug(String(req.query.slug || ""))));
+    requireTitleAge(req, title);
+    const episode = positiveParam(req.query.ep);
+    if (!episode || episode > airedEpisodeLimit(title)) throw notFound("Episode not found.");
+    res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+app.post("/api/age/confirm", (req, res) => {
+  if (req.body.confirmed !== true) throw badRequest("Age confirmation is required.");
+  if (ageConfirmed(req)) return res.json({ ok: true });
+  const limit = ageLimiter.check(clientIp(req));
+  if (!limit.allowed) throw tooManyRequests("Please wait before confirming again.", Math.ceil(limit.retryAfterMs / 1000));
+  const token = randomToken(32);
+  const expires = addMs(nowIso(), 30 * 24 * 60 * 60 * 1000);
+  db.transaction(() => {
+    db.prepare("DELETE FROM age_confirmations WHERE expires_at <= ?").run(nowIso());
+    db.prepare("INSERT INTO age_confirmations VALUES (?, ?)").run(tokenHash(token), expires);
+  })();
+  res.cookie(AGE_COOKIE, token, { httpOnly: true, secure: COOKIE_SECURE, sameSite: "lax", path: "/", expires: new Date(expires) });
+  res.json({ ok: true });
+});
+
 /* ==========================================================================
    AUTH ROUTES
    ========================================================================== */
@@ -315,15 +390,11 @@ app.get("/api/auth/turnstile-key", (req, res) => {
   }
   res.json({ enabled: true, siteKey });
 });
+app.get("/api/auth/password-policy", (req, res) => res.json(passwordGuidance));
 
 app.post("/api/auth/register", async (req, res, next) => {
   try {
     const ip = clientIp(req);
-    await verifyTurnstile({
-      token: req.body && req.body["cf-turnstile-response"],
-      remoteip: ip,
-    });
-
     /* 5 registration attempts per IP per hour — counted before any work so
        a flood cannot burn password hashing. */
     const rl = registerLimiter.check(`ip:${ip}`);
@@ -333,6 +404,7 @@ app.post("/api/auth/register", async (req, res, next) => {
         Math.ceil(rl.retryAfterMs / 1000)
       );
     }
+    await verifyTurnstile({ token: req.body["cf-turnstile-response"], remoteip: ip });
 
     const email = normalizeEmail(req.body.email);
     const password = typeof req.body.password === "string" ? req.body.password : "";
@@ -344,7 +416,7 @@ app.post("/api/auth/register", async (req, res, next) => {
     if (!name || name.length < NAME_MIN || name.length > NAME_MAX) {
       throw badRequest(`Display name must be between ${NAME_MIN} and ${NAME_MAX} characters.`);
     }
-    if (!password || password.length < PASSWORD_MIN || password.length > PASSWORD_MAX) {
+    if (!password || Array.from(password).length < PASSWORD_MIN || Array.from(password).length > PASSWORD_MAX) {
       throw badRequest(`Password must be between ${PASSWORD_MIN} and ${PASSWORD_MAX} characters.`);
     }
 
@@ -366,6 +438,7 @@ app.post("/api/auth/register", async (req, res, next) => {
       throw badRequest("That email address can't be used to register.");
     }
 
+    await validateNewPassword(password);
     const passwordHash = await hashPassword(password);
     const now = nowIso();
     const avatarTone = Math.floor(Math.random() * 12) + 1;
@@ -395,10 +468,6 @@ app.post("/api/auth/register", async (req, res, next) => {
 app.post("/api/auth/login", async (req, res, next) => {
   try {
     const ip = clientIp(req);
-    await verifyTurnstile({
-      token: req.body && req.body["cf-turnstile-response"],
-      remoteip: ip,
-    });
 
     /* 5 attempts per 15 minutes, per IP AND per account — whichever trips
        first. The per-IP limiter counts every attempt up front (flood
@@ -414,6 +483,7 @@ app.post("/api/auth/login", async (req, res, next) => {
         Math.ceil(ipCheck.retryAfterMs / 1000)
       );
     }
+    await verifyTurnstile({ token: req.body["cf-turnstile-response"], remoteip: ip });
 
     const password = typeof req.body.password === "string" ? req.body.password : "";
 
@@ -439,8 +509,17 @@ app.post("/api/auth/login", async (req, res, next) => {
        mistyped, but a correct password always earns a fresh set of tries). */
     loginAccountLimiter.reset(`acct:${email}`);
 
+    let upgradeRequired = Array.from(password).length < PASSWORD_MIN || Boolean(user.password_upgrade_required);
+    if (!upgradeRequired) {
+      try { upgradeRequired = await isBreachedPassword(password); }
+      catch { /* Existing accounts continue to work during a breach service outage. */ }
+    }
+    if (db.prepare("SELECT password_hash FROM users WHERE id = ?").get(user.id)?.password_hash !== user.password_hash) {
+      throw unauthorized("Invalid email or password.");
+    }
+    if (upgradeRequired) db.prepare("UPDATE users SET password_upgrade_required = 1 WHERE id = ?").run(user.id);
     createUserSession(req, res, user.id);
-    res.json({ ok: true, user: userView(user) });
+    res.json({ ok: true, user: userView(user), passwordUpgradeRequired: upgradeRequired });
   } catch (err) {
     next(err);
   }
@@ -464,6 +543,9 @@ app.post("/api/auth/logout", (req, res) => {
     db.prepare("DELETE FROM sessions WHERE id = ?").run(req.session.id);
   }
   clearSessionCookie(res);
+  const ageToken = req.cookies[AGE_COOKIE];
+  if (ageToken) db.prepare("DELETE FROM age_confirmations WHERE token_hash = ?").run(tokenHash(ageToken));
+  res.clearCookie(AGE_COOKIE, { path: "/", httpOnly: true, secure: COOKIE_SECURE, sameSite: "lax" });
   res.json({ ok: true });
 });
 
@@ -505,7 +587,7 @@ app.post("/api/auth/change-password", requireAuth, async (req, res, next) => {
   try {
     const currentPassword = typeof req.body.currentPassword === "string" ? req.body.currentPassword : "";
     const newPassword = typeof req.body.newPassword === "string" ? req.body.newPassword : "";
-    if (!newPassword || newPassword.length < PASSWORD_MIN || newPassword.length > PASSWORD_MAX) {
+    if (!newPassword || Array.from(newPassword).length < PASSWORD_MIN || Array.from(newPassword).length > PASSWORD_MAX) {
       throw badRequest(`Password must be between ${PASSWORD_MIN} and ${PASSWORD_MAX} characters.`);
     }
     const user = db.prepare("SELECT * FROM users WHERE id = ?").get(req.user.id);
@@ -516,9 +598,11 @@ app.post("/api/auth/change-password", requireAuth, async (req, res, next) => {
     if (!valid) {
       throw unauthorized("Your current password is incorrect.");
     }
+    await validateNewPassword(newPassword);
     const passwordHash = await hashPassword(newPassword);
     db.transaction(() => {
-      db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
+      if (db.prepare("SELECT password_hash FROM users WHERE id = ?").get(req.user.id)?.password_hash !== user.password_hash) throw unauthorized("Your current password is incorrect.");
+      db.prepare("UPDATE users SET password_hash = ?, password_upgrade_required = 0, updated_at = ? WHERE id = ?").run(
         passwordHash,
         nowIso(),
         req.user.id
@@ -667,7 +751,7 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
 
     /* The password rules match registration exactly (same message), so a
        bad password is a validation error, not a token-state leak. */
-    if (!newPassword || newPassword.length < PASSWORD_MIN || newPassword.length > PASSWORD_MAX) {
+    if (!newPassword || Array.from(newPassword).length < PASSWORD_MIN || Array.from(newPassword).length > PASSWORD_MAX) {
       throw badRequest(`Password must be between ${PASSWORD_MIN} and ${PASSWORD_MAX} characters.`);
     }
 
@@ -682,6 +766,7 @@ app.post("/api/auth/reset-password", async (req, res, next) => {
        better-sqlite3 transactions are sync). The transaction sets the new
        password, marks this token used, deletes every other token for the
        user, and deletes all of the user's sessions. */
+    await validateNewPassword(newPassword);
     const passwordHash = await hashPassword(newPassword);
     applyPasswordReset({ tokenId: tokenRow.id, userId: tokenRow.user_id, passwordHash });
     res.json({ ok: true, message: "Your password has been set. You can now sign in." });
@@ -725,7 +810,7 @@ const countResumable = db.prepare(`${resumableProgressCte} SELECT COUNT(*) AS co
 
 app.get("/api/auth/me", (req, res) => {
   if (!req.user) {
-    return res.json({ ok: true, user: null });
+    return res.json({ ok: true, user: null, ageConfirmed: ageConfirmed(req) });
   }
 
   const watchlistCount = db
@@ -737,6 +822,9 @@ app.get("/api/auth/me", (req, res) => {
   res.json({
     ok: true,
     user: userView(req.user),
+    watchlistPublic: Boolean(accountWatchlistPublic(req.user.id)),
+    passwordUpgradeRequired: Boolean(db.prepare("SELECT password_upgrade_required FROM users WHERE id = ?").get(req.user.id)?.password_upgrade_required),
+    ageConfirmed: ageConfirmed(req),
     titleLang: userSettingsView(db.prepare("SELECT title_lang FROM user_settings WHERE user_id = ?").get(req.user.id)).title_lang,
     stats: {
       watchlistCount,
@@ -803,6 +891,9 @@ app.get("/api/titles", (req, res) => {
 
   let whereClauses = [];
   let params = [];
+  if (req.query.home === "1" && !ageConfirmed(req)) {
+    whereClauses.push("LOWER(COALESCE(genres,'') || ',' || COALESCE(anilist_genres,'')) NOT LIKE '%ecchi%'");
+  }
 
   if (q) {
     /* Search matches REAL titles only (english/romaji/native). The fictional
@@ -893,7 +984,7 @@ app.get("/api/titles/:slug", async (req, res) => {
     userState = {
       inWatchlist: !!watchlistRow,
       watchlistStatus: watchlistRow ? watchlistRow.status : null,
-      watchlistPublic: watchlistRow ? Boolean(watchlistRow.is_public) : true,
+      watchlistPublic: watchlistRow ? Boolean(watchlistRow.is_public) : Boolean(accountWatchlistPublic(req.user.id)),
       lastProgress: progress || null,
     };
   }
@@ -904,7 +995,8 @@ app.get("/api/titles/:slug", async (req, res) => {
   res.json({
     ok: true,
     title: { ...withDubCount(titleView(row)), trailer },
-    episodes,
+    episodes: titleView(row).is18plus && !ageConfirmed(req)
+      ? episodes.map(episode => ({ ...episode, video_url: null })) : episodes,
     /* Seed data for the watch page's per-episode dub cache (probe-backed). */
     dubEpisodes: dubRows.filter((r) => r.available === 1).map((r) => r.ep_num),
     noDubEpisodes: dubRows.filter((r) => r.available === 0).map((r) => r.ep_num),
@@ -918,6 +1010,7 @@ app.get("/api/titles/:slug/episodes/:ep", (req, res) => {
 
   const title = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
   if (!title) throw notFound("Title not found.");
+  requireTitleAge(req, titleView(title));
 
   const episode = db
     .prepare("SELECT * FROM episodes WHERE title_slug = ? AND ep_num = ?")
@@ -1001,6 +1094,7 @@ function withCatalogSlug(live, index) {
   const row = catalogRowFor(live, index);
   if (row) {
     live.catalogSlug = row.slug;
+    live.is18plus = live.is18plus || titleView(row).is18plus;
     live.dubCount = index.dubBySlug.get(row.slug) || 0;
     /* ONE source of truth for the SUB count. AniList leaves `episodes` null
        for long-running / still-airing titles (One Piece, the current
@@ -1116,7 +1210,8 @@ app.get("/api/search", async (req, res, next) => {
       }
     }
 
-    const localRows = localSearchRows(q);
+    const hideMature = req.query.home === "1" && !ageConfirmed(req);
+    const localRows = localSearchRows(q).filter(row => !hideMature || !titleView(row).is18plus);
     if (!liveAvailable && !grouped) {
       const views = localRows.map((row) => withDubCount(titleView(row)));
       const total = views.length;
@@ -1139,6 +1234,7 @@ app.get("/api/search", async (req, res, next) => {
     let allResults = [];
     for (const item of live?.items || []) {
       const row = catalogRowFor(item, index);
+      if (hideMature && (item.is18plus || (row && titleView(row).is18plus))) continue;
       if (row) localBySlug.set(row.slug, row);
       allResults.push(withCatalogSlug(item, index));
     }
@@ -1167,7 +1263,7 @@ app.get("/api/search", async (req, res, next) => {
 
     res.set(
       "Cache-Control",
-      liveAvailable ? "public, max-age=120, stale-while-revalidate=300" : "no-store"
+      liveAvailable && req.query.home !== "1" ? "public, max-age=120, stale-while-revalidate=300" : "no-store"
     );
     res.json({
       ok: true,
@@ -1336,12 +1432,13 @@ app.get("/api/browse", async (req, res, next) => {
     if (live.limited) return res.status(422).json({ ok: false, error: "page_limit", pageInfo: live.pageInfo });
     // Count capped filter results independently from the sorted grid.
     const pageInfo = live.pageInfo;
-    res.set("Cache-Control", "public, max-age=120");
+    res.set("Cache-Control", req.query.home === "1" ? "private, no-store" : "public, max-age=120");
     res.json({
       ok: true,
       page: Math.max(toInt(req.query.page, 1), 1),
       ...(isAllView ? { view: "all" } : {}),
-      results: live.results.map((item) => withCatalogSlug(item, index)),
+      results: live.results.map((item) => withCatalogSlug(item, index))
+        .filter(item => req.query.home !== "1" || ageConfirmed(req) || !item.is18plus),
       pageInfo,
     });
   } catch (err) {
@@ -1442,7 +1539,7 @@ app.get("/api/airing", async (req, res, next) => {
   try {
     const index = catalogIndex();
     const live = await getAiringSchedule(toInt(req.query.page, 1), undefined, req.query.mode === "recent");
-    res.set("Cache-Control", "public, max-age=300, stale-while-revalidate=600");
+    res.set("Cache-Control", req.query.home === "1" ? "private, no-store" : "public, max-age=300, stale-while-revalidate=600");
     res.json({
       ok: true,
       page: Math.max(toInt(req.query.page, 1), 1),
@@ -1450,7 +1547,7 @@ app.get("/api/airing", async (req, res, next) => {
         airingAt: row.airingAt,
         episode: row.episode,
         media: withCatalogSlug(row.media, index),
-      })),
+      })).filter(row => req.query.home !== "1" || ageConfirmed(req) || !row.media.is18plus),
       pageInfo: live.pageInfo,
     });
   } catch (err) {
@@ -1609,6 +1706,7 @@ app.get("/api/stream/:slug/:ep", (req, res) => {
   const epNum = toInt(req.params.ep, 1);
   const title = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
   if (!title) throw notFound("Title not found.");
+  requireTitleAge(req, titleView(title));
   /* Episode-range validation (fix #11, 23 Nov audit): ep 9999 used to
      return 200 with a dead Zoko URL. The check is against the title's own
      declared episode count — NOT the episodes table, which is missing rows
@@ -1629,8 +1727,12 @@ app.get("/api/stream/:slug/:ep", (req, res) => {
      null and answer 400 for a real title. */
   const malIdParam = req.query.mal_id != null ? toInt(req.query.mal_id, null) : null;
   const anilistIdParam = req.query.anilist_id != null ? toInt(req.query.anilist_id, null) : null;
+  if ((malIdParam > 0 && malIdParam !== title.mal_id) ||
+      (anilistIdParam > 0 && anilistIdParam !== titleView(title).anilistId)) {
+    throw badRequest("Player IDs must match the selected title.");
+  }
   const malId = malIdParam != null && malIdParam > 0 ? malIdParam : (title.mal_id || null);
-  const anilistId = anilistIdParam != null && anilistIdParam > 0 ? anilistIdParam : (title.anilist_id || null);
+  const anilistId = anilistIdParam != null && anilistIdParam > 0 ? anilistIdParam : titleView(title).anilistId;
   const animeId = source === "anilist" ? anilistId : malId;
 
   if (!animeId) {
@@ -1692,8 +1794,9 @@ app.get("/api/dub-availability/:slug/:ep", async (req, res, next) => {
     }
     const slug = resolveSlug(req.params.slug);
     const epNum = toInt(req.params.ep, 1);
-    const title = db.prepare("SELECT mal_id, episodes FROM titles WHERE slug = ?").get(slug);
+    const title = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
     if (!title) throw notFound("Title not found.");
+    requireTitleAge(req, titleView(title));
     /* Same range validation as /api/stream (fix #11): without it a probe
        for a nonexistent episode would persist a bogus dub_checks row. */
     if (!Number.isInteger(epNum) || epNum < 1 || (title.episodes != null && epNum > title.episodes)) {
@@ -1741,10 +1844,12 @@ app.get("/api/animegg/:anilistId/:ep", async (req, res, next) => {
     if (anilistId == null || anilistId <= 0 || epNum == null || epNum <= 0) {
       return res.status(400).json({ ok: false, error: "A numeric AniList id and episode number are required." });
     }
+    requireTitleAge(req, await titleByLiveId(anilistId));
     const result = await resolveAnimegg(anilistId, epNum);
     return res.json({ ok: true, ...result });
   } catch (err) {
     /* Anivexa unreachable must degrade to "not available", never a 500. */
+    if (err instanceof ApiError) return next(err);
     return res.json({
       ok: true,
       anilistId: toInt(req.params.anilistId, 0),
@@ -1767,9 +1872,11 @@ app.get("/api/animegg/by-slug/:slug/:ep", async (req, res, next) => {
     }
     const epNum = toInt(req.params.ep, null);
     const slug = resolveSlug(req.params.slug);
-    const title = db.prepare("SELECT anilist_id FROM titles WHERE slug = ?").get(slug);
+    const title = db.prepare("SELECT * FROM titles WHERE slug = ?").get(slug);
     if (!title) throw notFound("Title not found.");
-    if (!title.anilist_id) {
+    requireTitleAge(req, titleView(title));
+    const anilistId = titleView(title).anilistId;
+    if (!anilistId) {
       return res.json({
         ok: true,
         slug,
@@ -1780,7 +1887,7 @@ app.get("/api/animegg/by-slug/:slug/:ep", async (req, res, next) => {
         reason: "no-anilist-id",
       });
     }
-    const result = await resolveAnimegg(title.anilist_id, epNum == null ? 1 : epNum);
+    const result = await resolveAnimegg(anilistId, epNum == null ? 1 : epNum);
     return res.json({ ok: true, slug, ...result });
   } catch (err) {
     if (err instanceof ApiError) return next(err);
@@ -1820,6 +1927,18 @@ app.get("/api/hindi/vidstream3", async (req, res, next) => {
     if (!parsed) {
       return res.status(400).json({ ok: false, error: "A positive tmdbId and episode and a non-negative season are required." });
     }
+    const id = positiveParam(req.query.anilistId);
+    const title = id && await titleByLiveId(id);
+    requireTitleAge(req, title);
+    const episode = positiveParam(req.query.titleEpisode);
+    const range = episode && title.hindiRanges?.find(([first, last]) => episode >= first && episode <= last);
+    const expected = range
+      ? { tmdbId: range[2], season: range[3], episode: range[4] + episode - range[0], movie: range[3] === null }
+      : { tmdbId: title.tmdbId, season: title.tmdbSeason ?? 1, episode: episode + (title.tmdbEpisodeOffset || 0), movie: title.tmdbMovie === true };
+    const matches = !!episode && (!title.hindiRanges?.length || !!range) &&
+      Number(expected.tmdbId) === parsed.tmdbId && expected.movie === parsed.movie &&
+      (parsed.movie || (Number(expected.season) === parsed.season && Number(expected.episode) === parsed.episode));
+    if (!matches) throw badRequest("Player ID must match the selected title.");
     const result = await checkVidstream3Availability(parsed);
     return res.json(result);
   } catch (err) {
@@ -1862,8 +1981,11 @@ function parseWatchlistStatus(value, fallback = null) {
   return WATCHLIST_STATUS_SET.has(trimmed) ? trimmed : null;
 }
 
+function accountWatchlistPublic(userId) {
+  return db.prepare("SELECT public_watchlist FROM user_settings WHERE user_id = ?").get(userId)?.public_watchlist ?? 1;
+}
+
 function parseIsPublic(value) {
-  if (value === undefined) return 1;
   if (typeof value === "boolean") return value ? 1 : 0;
   if (value === 0 || value === 1) return value;
   return null;
@@ -1911,8 +2033,8 @@ app.post("/api/watchlist/:slug", requireAuth, (req, res) => {
   if (!status) {
     throw badRequest("Invalid watchlist status.");
   }
-  const isPublicInt = req.body.isPublic === undefined && existing
-    ? existing.is_public : parseIsPublic(req.body.isPublic);
+  const isPublicInt = req.body.isPublic === undefined
+    ? (existing?.is_public ?? accountWatchlistPublic(req.user.id)) : parseIsPublic(req.body.isPublic);
   if (isPublicInt === null) {
     throw badRequest("isPublic must be a boolean.");
   }
@@ -1956,7 +2078,7 @@ app.get("/api/progress/continue", (req, res) => {
     .prepare(`${resumableProgressCte}
       SELECT p.title_slug, p.episode_num, p.position_sec, p.duration_sec, p.updated_at,
              t.name as title_name, t.romaji_title, t.native_title, t.kind, t.tone, t.episodes, t.mal_id, t.anilist_id, e.title as episode_title,
-             t.cover_local, t.cover_remote, t.banner_local, t.banner_remote
+             t.cover_local, t.cover_remote, t.banner_local, t.banner_remote, t.genres, t.anilist_genres
       FROM resumable p
       JOIN titles t ON p.title_slug = t.slug
       LEFT JOIN episodes e ON p.title_slug = e.title_slug AND p.episode_num = e.ep_num
@@ -1967,7 +2089,7 @@ app.get("/api/progress/continue", (req, res) => {
 
   res.json({
     ok: true,
-    items: rows.map((r) => withDubCount({
+    items: rows.filter(r => req.query.home !== "1" || ageConfirmed(req) || !titleView(r).is18plus).map((r) => withDubCount({
       slug: r.title_slug,
       titleName: r.title_name,
       romajiTitle: r.romaji_title || null,
@@ -2131,6 +2253,8 @@ app.get("/api/comments/:slug/:ep", (req, res) => {
    Both are rate-limited to one post per IP per 30 seconds. */
 async function requireGuestTurnstile(req, res, next) {
   try {
+    const rl = commentLimiter.check(`ip:${clientIp(req)}`);
+    if (!rl.allowed) throw tooManyRequests("You're posting comments too quickly. Please wait a moment.", Math.ceil(rl.retryAfterMs / 1000));
     /* Guests post on a public form: they must pass the Turnstile bot check
        first. Signed-in users are already authenticated, so they skip it. */
     if (!req.user) {
@@ -2149,15 +2273,6 @@ app.post("/api/comments/:slug/:ep", requireGuestTurnstile, (req, res) => {
   const { slug } = req.params;
   const epNum = toInt(req.params.ep, 1);
 
-  const ip = clientIp(req);
-  const rl = commentLimiter.check(`ip:${ip}`);
-  if (!rl.allowed) {
-    throw tooManyRequests(
-      "You're posting comments too quickly. Please wait a moment before commenting again.",
-      Math.ceil(rl.retryAfterMs / 1000)
-    );
-  }
-
   /* Validate the slug and episode range (audit C3): an unvalidated slug used
      to throw a 500 (FK constraint) instead of a clean 404. */
   const resolvedSlug = resolveSlug(slug);
@@ -2170,6 +2285,9 @@ app.post("/api/comments/:slug/:ep", requireGuestTurnstile, (req, res) => {
   const content = cleanText(req.body.content);
   if (!content || content.length < 2 || content.length > COMMENT_TEXT_MAX) {
     throw badRequest(`Comment must be between 2 and ${COMMENT_TEXT_MAX} characters.`);
+  }
+  if ((content.match(/(?:https?:\/\/|www\.)/gi) || []).length > 2 || /(.)\1{19,}/u.test(content)) {
+    throw badRequest("This comment looks like spam. Please revise it and try again.");
   }
 
   let userId = null;
@@ -2190,24 +2308,57 @@ app.post("/api/comments/:slug/:ep", requireGuestTurnstile, (req, res) => {
   }
 
   const now = nowIso();
-  const resInsert = db
-    .prepare(`
+  const { id, deleteToken } = db.transaction(() => {
+    const id = db.prepare(`
       INSERT INTO comments (user_id, guest_name, title_slug, episode_num, content, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
     `)
-    .run(userId, guestName, resolvedSlug, epNum, content, now);
+    .run(userId, guestName, resolvedSlug, epNum, content, now).lastInsertRowid;
+    if (userId != null) return { id };
+    const signingKey = randomToken(32);
+    db.prepare("INSERT INTO guest_comment_keys VALUES (?, ?)").run(id, signingKey);
+    return { id, deleteToken: createHmac("sha256", signingKey).update(String(id)).digest("base64url") };
+  })();
 
   res.status(201).json({
     ok: true,
     comment: {
-      id: resInsert.lastInsertRowid,
+      id,
       content: escapeHtml(content),
       created_at: now,
       user_name: escapeHtml(authorName),
       avatar_tone: avatarTone,
       is_guest: userId == null,
     },
+    ...(deleteToken ? { deleteToken } : {}),
   });
+});
+
+app.delete("/api/comments/:id", (req, res) => {
+  const id = positiveParam(req.params.id);
+  const comment = db.prepare("SELECT user_id FROM comments WHERE id = ?").get(id);
+  if (!comment) throw notFound("Comment not found.");
+  if (comment.user_id != null) {
+    if (req.user?.id !== comment.user_id) throw notFound("Comment not found.");
+  } else {
+    const key = db.prepare("SELECT signing_key FROM guest_comment_keys WHERE comment_id = ?").get(id);
+    const submitted = typeof req.body.deleteToken === "string" ? req.body.deleteToken : "";
+    const expected = key && createHmac("sha256", key.signing_key).update(String(id)).digest("base64url");
+    if (!expected || !/^[A-Za-z0-9_-]{43}$/.test(submitted) || !timingSafeEqual(Buffer.from(submitted), Buffer.from(expected))) {
+      throw notFound("Comment not found.");
+    }
+  }
+  db.prepare("DELETE FROM comments WHERE id = ?").run(id);
+  res.json({ ok: true });
+});
+
+app.post("/api/comment-reports/:id", (req, res) => {
+  const id = positiveParam(req.params.id);
+  const rl = reportLimiter.check(`ip:${clientIp(req)}`);
+  if (!rl.allowed) throw tooManyRequests("Too many reports. Please try again later.", Math.ceil(rl.retryAfterMs / 1000));
+  if (!db.prepare("SELECT 1 FROM comments WHERE id = ?").get(id)) throw notFound("Comment not found.");
+  db.prepare("INSERT OR IGNORE INTO comment_reports VALUES (?, ?)").run(id, nowIso());
+  res.json({ ok: true });
 });
 
 /* ==========================================================================
@@ -2296,6 +2447,7 @@ const DEFAULT_USER_SETTINGS = {
   enable_dub: 1,
   play_original_audio: 0,
   title_lang: "en",
+  public_profile: 1,
   public_watchlist: 1,
   public_activities: 1,
   public_friends: 1,
@@ -2307,6 +2459,7 @@ const SETTING_TOGGLE_KEYS = [
   "auto_skip_intro",
   "enable_dub",
   "play_original_audio",
+  "public_profile",
   "public_watchlist",
   "public_activities",
   "public_friends",
@@ -2323,6 +2476,7 @@ function userSettingsView(row) {
     enable_dub: Number(row.enable_dub),
     play_original_audio: Number(row.play_original_audio),
     title_lang: row.title_lang === "jp" ? "jp" : "en",
+    public_profile: Number(row.public_profile),
     public_watchlist: Number(row.public_watchlist),
     public_activities: Number(row.public_activities),
     public_friends: Number(row.public_friends),
@@ -2361,10 +2515,10 @@ app.post("/api/settings", requireAuth, (req, res) => {
   db.prepare(`
     INSERT INTO user_settings (
       user_id, auto_next, auto_play, auto_skip_intro, enable_dub,
-      play_original_audio, title_lang, public_watchlist, public_activities,
+      play_original_audio, title_lang, public_profile, public_watchlist, public_activities,
       public_friends, updated_at
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(user_id) DO UPDATE SET
       auto_next = excluded.auto_next,
       auto_play = excluded.auto_play,
@@ -2372,6 +2526,7 @@ app.post("/api/settings", requireAuth, (req, res) => {
       enable_dub = excluded.enable_dub,
       play_original_audio = excluded.play_original_audio,
       title_lang = excluded.title_lang,
+      public_profile = excluded.public_profile,
       public_watchlist = excluded.public_watchlist,
       public_activities = excluded.public_activities,
       public_friends = excluded.public_friends,
@@ -2384,6 +2539,7 @@ app.post("/api/settings", requireAuth, (req, res) => {
     next.enable_dub,
     next.play_original_audio,
     next.title_lang,
+    next.public_profile,
     next.public_watchlist,
     next.public_activities,
     next.public_friends,
@@ -2544,7 +2700,7 @@ function airedEpisodeLimit(title) {
   return Number(title.episodes) || (title.format === "MOVIE" && title.status === "FINISHED" ? 1 : 0);
 }
 
-app.get("/watch", async (req, res, next) => {
+app.get(["/watch", "/watch.html"], async (req, res, next) => {
   const episode = req.query.ep === undefined ? 1 : positiveParam(req.query.ep);
   if (!episode) return pageNotFound(res);
   let title;
@@ -2552,14 +2708,18 @@ app.get("/watch", async (req, res, next) => {
     if (req.query.live !== undefined) {
       const id = positiveParam(req.query.live);
       if (!id) return pageNotFound(res);
-      const row = catalogIndex().byAnilist.get(id);
-      title = row ? titleView(row) : await getLiveTitle(id);
+      title = await titleByLiveId(id);
     } else {
       const raw = req.query.slug ?? req.query.id;
       if (typeof raw !== "string" || !raw.trim()) return pageNotFound(res);
       title = titleView(db.prepare("SELECT * FROM titles WHERE slug = ?").get(resolveSlug(raw)));
     }
     if (!title || episode > airedEpisodeLimit(title)) return pageNotFound(res);
+    if (title.is18plus && !ageConfirmed(req)) {
+      return res.set("Cache-Control", "private, no-store").status(403).sendFile("age-confirm.html", { root: SITE_ROOT });
+    }
+    res.set("Content-Security-Policy", cspHeader(true));
+    res.set("Cache-Control", "private, no-store");
     return res.sendFile("watch.html", { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT });
   } catch (err) {
     return next(err);
@@ -2594,6 +2754,16 @@ app.get(["/detail", "/detail.html"], async (req, res, next) => {
   return res.type("html").send(renderDetailHtml(withDubCount(titleView(row))));
 });
 
+// Prevent alternate encoded/static paths from bypassing the watch route.
+app.use((req, res, next) => {
+  let requested;
+  try { requested = path.posix.normalize(decodeURIComponent(req.path).replaceAll("\\", "/")).toLowerCase(); }
+  catch { return next(); }
+  if (requested === "/watch.html") {
+    return res.redirect(302, `/watch${req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : ""}`);
+  }
+  next();
+});
 app.use(
   express.static(SITE_ROOT, {
     maxAge: STATIC_MAX_AGE_MS,
@@ -2756,11 +2926,12 @@ app.get(["/home", "/browse"], (req, res) => {
   let titles = [];
   if (name === "home" || !Object.keys(req.query).length) {
     titles = publicTitles();
+    if (name === "home" && !ageConfirmed(req)) titles = titles.filter(title => !title.is18plus);
   } else if (q && toInt(req.query.page, 1) === 1) {
     titles = localSearchRows(q).slice(0, 6).map(titleView);
   }
   const cards = catalogueCards(name === "home" ? titles.slice(0, 6) : titles);
-  res.type("html").set("Cache-Control", "no-cache").send(pageTemplate(name).replace("<!-- catalogue cards -->", () => cards));
+  res.type("html").set("Cache-Control", name === "home" ? "private, no-store" : "no-cache").send(pageTemplate(name).replace("<!-- catalogue cards -->", () => cards));
 });
 
 for (const [name, file] of Object.entries(NAMED_PAGES)) {
@@ -2797,6 +2968,9 @@ app.get("/anime/:slug", (req, res, next) => {
 // res.sendFile with no `root` option used to serve ANY *.html on disk
 // (GET /..%2f..%2f...%2fsecret returned 200 for a file outside the web root).
 app.get("/:page", (req, res, next) => {
+  if (req.params.page.toLowerCase() === "watch") {
+    return res.redirect(302, `/watch${req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : ""}`);
+  }
   const pageFile = path.resolve(SITE_ROOT, `${req.params.page}.html`);
   if (!pageFile.startsWith(SITE_ROOT + path.sep)) return next();
   res.sendFile(`${req.params.page}.html`, { ...NO_CACHE_FILE_OPTS, root: SITE_ROOT }, (err) => {
@@ -2837,6 +3011,9 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (err?.type === "entity.parse.failed") {
+    return res.status(400).json({ ok: false, error: { code: "BAD_REQUEST", message: "Invalid JSON request." } });
+  }
   if (err && err.type === "entity.too.large") {
     return res.status(413).json({
       ok: false,
@@ -2847,7 +3024,7 @@ app.use((err, req, res, next) => {
     });
   }
 
-  console.error("Unhandled server error:", err);
+  console.error("Unhandled server error", { code: typeof err?.code === "string" && /^[A-Z_0-9]+$/.test(err.code) ? err.code : "UNKNOWN" });
   if (!req.path.startsWith("/api/") && req.accepts("html")) {
     try {
       const html = pageTemplate("browse");
@@ -2876,10 +3053,12 @@ const sessionSweep = setInterval(() => {
   const now = nowIso();
   db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(now);
   db.prepare("DELETE FROM password_reset_tokens WHERE expires_at <= ?").run(now);
+  db.prepare("DELETE FROM age_confirmations WHERE expires_at <= ?").run(now);
 }, SESSION_SWEEP_INTERVAL_MS);
 sessionSweep.unref();
 db.prepare("DELETE FROM sessions WHERE expires_at <= ?").run(nowIso());
 db.prepare("DELETE FROM password_reset_tokens WHERE expires_at <= ?").run(nowIso());
+db.prepare("DELETE FROM age_confirmations WHERE expires_at <= ?").run(nowIso());
 
 // Start Server
 if (process.argv[1] && process.argv[1].endsWith("index.js")) {

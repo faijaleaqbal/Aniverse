@@ -21,8 +21,8 @@
     msg.style.display = "none";
     var pw = document.getElementById("new-password").value;
     var confirm = document.getElementById("confirm-password").value;
-    if (pw.length < 8 || pw.length > 200) {
-      showMsg("Password must be between 8 and 200 characters.", "error");
+    if (Array.from(pw).length < 12 || pw.length > 200) {
+      showMsg("Password must be between 12 and 200 characters.", "error");
       return;
     }
     if (pw !== confirm) {
@@ -34,7 +34,7 @@
     try {
       res = await fetch("/api/auth/reset-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "X-AniFlick-Request": "1" },
         credentials: "same-origin",
         body: JSON.stringify({ token: token, newPassword: pw }),
       });

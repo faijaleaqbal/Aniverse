@@ -72,6 +72,9 @@ globalThis.fetch = async (input, init) => {
     }
     return anilistResponder(body, init);
   }
+  if (baseUrl && url.startsWith(baseUrl + "/api/") && init?.method && !["GET", "HEAD", "OPTIONS"].includes(init.method.toUpperCase())) {
+    init = { ...init, headers: { ...init.headers, "X-AniFlick-Request": "1" } };
+  }
   return realFetch(input, init);
 };
 
@@ -631,13 +634,9 @@ async function runTests() {
     });
 
     // 5. /api/stream supports ?mal_id= query override
-    await test("GET /api/stream supports ?mal_id= query override", async () => {
+    await test("GET /api/stream rejects mismatched ?mal_id= query override", async () => {
       const res = await fetch(`${baseUrl}/api/stream/ronin-of-the-neon-ward/1?mal_id=9999`);
-      assert.equal(res.status, 200);
-      const data = await res.json();
-      assert.equal(data.ok, true);
-      assert.equal(data.malId, 9999);
-      assert.ok(data.streams.zokoSub.includes("/stream/mal/9999/1/sub?"));
+      assert.equal(res.status, 400);
     });
 
     // 6. titleView returns null when row has no mal_id (Task 8 fix)
@@ -2538,7 +2537,7 @@ async function runTests() {
     // 56. Guest comment rate limit: 1 per IP per 30s; another IP is unaffected.
     await test("Library: last resumable episode per title, completed history retained, and status edits preserve privacy", async () => {
       const reg = await postJson("/api/auth/register", {
-        email: "library-regression@example.com", password: "test-password123", name: "Library Reader",
+        email: "library-regression@example.com", password: "test-password1234", name: "Library Reader",
       }, "198.51.100.185");
       assert.equal(reg.status, 201);
       const Cookie = reg.headers.get("set-cookie").split(";")[0];
@@ -2575,7 +2574,7 @@ async function runTests() {
       const stamp = Date.now();
       const reg = await postJson("/api/auth/register", {
         email: `continue-dedupe-${stamp}@example.com`,
-        password: "test-password123",
+        password: "test-password1234",
         name: "Dedupe Reader",
       }, "198.51.100.211");
       assert.equal(reg.status, 201);
@@ -2630,7 +2629,7 @@ async function runTests() {
     await test("Phase 3b: signed-in comments still post without a guest name", async () => {
       const reg = await postJson("/api/auth/register", {
         email: `signed-${Date.now()}@example.com`,
-        password: "password123",
+        password: "password1234",
         name: "Signed In",
       }, "198.51.100.40");
       assert.equal(reg.status, 201);
@@ -2685,14 +2684,14 @@ async function runTests() {
     //     only the 6th trips).
     await test("Phase 3b: a successful login resets the per-account counter", async () => {
       const email = `reset-${Date.now()}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Reset User" }, "198.51.100.50");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Reset User" }, "198.51.100.50");
       assert.equal(reg.status, 201);
 
       for (let i = 0; i < 4; i++) {
         const r = await postJson("/api/auth/login", { email, password: "wrong" }, "198.51.100.50");
         assert.equal(r.status, 401, `attempt ${i + 1} must be a normal rejection`);
       }
-      const ok = await postJson("/api/auth/login", { email, password: "password123" }, "198.51.100.51");
+      const ok = await postJson("/api/auth/login", { email, password: "password1234" }, "198.51.100.51");
       assert.equal(ok.status, 200, "a correct password succeeds");
 
       for (let i = 0; i < 5; i++) {
@@ -2710,14 +2709,14 @@ async function runTests() {
       for (let i = 0; i < 5; i++) {
         const r = await postJson("/api/auth/register", {
           email: `rl-${stamp}-${i}@example.com`,
-          password: "password123",
+          password: "password1234",
           name: "Rate Limit",
         }, ip);
         assert.equal(r.status, 201, `register ${i + 1} must succeed`);
       }
       const sixth = await postJson("/api/auth/register", {
         email: `rl-${stamp}-6@example.com`,
-        password: "password123",
+        password: "password1234",
         name: "Rate Limit",
       }, ip);
       assert.equal(sixth.status, 429, "the 6th rapid register is throttled");
@@ -2725,7 +2724,7 @@ async function runTests() {
 
       const other = await postJson("/api/auth/register", {
         email: `rl-${stamp}-other@example.com`,
-        password: "password123",
+        password: "password1234",
         name: "Rate Limit",
       }, "198.51.100.21");
       assert.equal(other.status, 201, "a different IP is unaffected");
@@ -2966,6 +2965,7 @@ async function runTests() {
 
     // 68. A listed episode resolves a live stream URL (embed preferred).
     await test("animegg availability + live /watch resolution (stub)", async () => {
+      mockAniList({ mediaById: { 10563: fakeMedia({ id: 10563, idMal: 10563 }) } });
       const stub = (pathname) => {
         if (pathname === "/episodes/animegg/10563") {
           return { payload: { animegg: { episodes: { sub: [{ number: 1 }], dub: [] } } } };
@@ -3012,6 +3012,7 @@ async function runTests() {
     //     ask without a second upstream call. Also: with no embed in the
     //     /watch payload, the direct mp4 is used (embedUrl stays null).
     await test("animegg: unlisted episode -> available:false, no /watch call", async () => {
+      mockAniList({ mediaById: { 10563: fakeMedia({ id: 10563, idMal: 10563 }) } });
       const stub = (pathname) => {
         if (pathname === "/episodes/animegg/10563") {
           return { payload: { animegg: { episodes: { sub: [{ number: 1 }], dub: [] } } } };
@@ -3191,30 +3192,18 @@ async function runTests() {
     //     sandbox map in zoro-aizen.js gives Zoko null and the exact
     //     popup-blocking literal to TVplus (backup), MegaPlay and animegg.
     //     (Former tests 73 + 74, merged into the per-player behaviour.)
-    await test("the player iframe sandbox is per-player (Zoko unsandboxed)", async () => {
+    await test("the Click-to-Play facade has no initial iframe and all providers are sandboxed", async () => {
       const { PLAYER_IFRAME_SANDBOX, PLAYER_IFRAME_SANDBOX_BY_SERVER } = evalZoroBlock(
         "PLAYER_IFRAME_SANDBOX",
         ["PLAYER_IFRAME_SANDBOX", "PLAYER_IFRAME_SANDBOX_BY_SERVER"]
       );
       const expected = "allow-scripts allow-forms allow-presentation";
 
-      /* watch.html ships the iframe with NO sandbox attribute: the default
-         player (Zoko) is unsandboxed. */
       const html = readFileSync(fileURLToPath(new URL("../../ani-verse/watch.html", import.meta.url)), "utf8");
-      const frame = html.match(/<iframe\b[^>]*id="zoko-embed-frame"[^>]*>/s);
-      assert.ok(frame, "watch.html must contain the #zoko-embed-frame iframe");
-      const tag = frame[0];
-      const sandbox = tag.match(/\bsandbox="([^"]*)"/);
-      assert.ok(!sandbox, "watch.html's #zoko-embed-frame must NOT carry a sandbox attribute (Zoko is the default and refuses one)");
-      /* Fullscreen must keep working. */
-      assert.ok(tag.includes("allowfullscreen"), "the iframe keeps allowfullscreen");
-      assert.ok(tag.includes('allow="fullscreen; autoplay"'), "the iframe keeps allow=fullscreen; autoplay");
-
-      /* The map: Zoko null, every other server the exact sandbox literal —
-         except backup (TVplus) and nxsha, which carry the user-approved
-         allow-same-origin exception so their own-origin assets/API work. */
+      assert.ok(!/<iframe\b[^>]*id="zoko-embed-frame"/.test(html));
+      assert.ok(!/rel="(?:preconnect|dns-prefetch)"[^>]*https:\/\/(?:zokoanime|embed\.animetvplus|flixcloud)/.test(html));
       assert.equal(PLAYER_IFRAME_SANDBOX, expected, "the JS const is the exact sandbox literal");
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, null, "zoko (default) maps to null — no sandbox attribute");
+      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, "allow-scripts allow-same-origin allow-forms allow-presentation");
       assert.equal(
         PLAYER_IFRAME_SANDBOX_BY_SERVER.backup,
         "allow-scripts allow-same-origin allow-forms allow-presentation",
@@ -3479,6 +3468,30 @@ async function runTests() {
         assert.equal(empty.status, 400);
         assert.ok((await empty.text()).includes("incomplete"));
 
+        const nonceCookie = start.headers.getSetCookie().find(cookie => cookie.startsWith("av_oauth_browser="));
+        assert.ok(Boolean(nonceCookie));
+        assert.match(nonceCookie, /HttpOnly/i);
+        assert.match(nonceCookie, /SameSite=Lax/i);
+        assert.ok(!/;\s*Domain=/i.test(nonceCookie));
+        const callbackPath = `${baseUrl}/auth/google/callback?code=fixture&state=${encodeURIComponent(q.get("state"))}`;
+        assert.equal((await fetch(callbackPath, { redirect: "manual" })).status, 400, "valid state cannot sign in a different browser");
+        const currentFetch = globalThis.fetch;
+        const cfg = providerConfig("google");
+        try {
+          globalThis.fetch = async (input, init) => {
+            if (input === cfg.tokenUrl) return jsonResponse({ access_token: "fixture-only" });
+            if (input === cfg.userinfoUrl) return jsonResponse({ sub: "oauth-browser-test", email: "oauth-browser@example.test", email_verified: true, name: "OAuth Test" });
+            return currentFetch(input, init);
+          };
+          const callback = await fetch(callbackPath, { redirect: "manual", headers: { Cookie: nonceCookie.split(";")[0] } });
+          assert.equal(callback.status, 302);
+          assert.ok(callback.headers.getSetCookie().some(cookie => cookie.startsWith("av_session=")));
+          assert.equal((await fetch(callbackPath, { redirect: "manual", headers: { Cookie: nonceCookie.split(";")[0] } })).status, 400);
+        } finally {
+          globalThis.fetch = currentFetch;
+          db.prepare("DELETE FROM users WHERE email = ?").run("oauth-browser@example.test");
+        }
+
         /* Callback with a forged state (never issued). */
         const forged = await fetch(`${baseUrl}/auth/google/callback?code=whatever&state=forged-state`);
         assert.equal(forged.status, 400);
@@ -3569,7 +3582,7 @@ async function runTests() {
          the pre-registrant keeps access. The owner recovers password login
          via forgot-password. */
       const localEmail = `oauth-local-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email: localEmail, password: "password123", name: "Local User" }, "198.51.100.90");
+      const reg = await postJson("/api/auth/register", { email: localEmail, password: "password1234", name: "Local User" }, "198.51.100.90");
       assert.equal(reg.status, 201);
       const before = db.prepare("SELECT * FROM users WHERE email = ?").get(localEmail);
       assert.ok(before.password_hash, "local user has a hash before linking");
@@ -3583,7 +3596,7 @@ async function runTests() {
       const after = db.prepare("SELECT * FROM users WHERE email = ?").get(localEmail);
       assert.equal(after.password_hash, null, "linking clears a pre-set local password (audit C2)");
       assert.equal(after.name, "Local User", "linking does not rename the local account");
-      const staleLogin = await postJson("/api/auth/login", { email: localEmail, password: "password123" }, "198.51.100.93");
+      const staleLogin = await postJson("/api/auth/login", { email: localEmail, password: "password1234" }, "198.51.100.93");
       assert.equal(staleLogin.status, 401, "the pre-registration password no longer works after linking");
 
       /* No-email provider (MAL) → placeholder .invalid address. */
@@ -3613,9 +3626,9 @@ async function runTests() {
       assert.equal(bad.status, 401, "a NULL password hash can never validate");
 
       const email = `oauth-login-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Login Check" }, "198.51.100.92");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Login Check" }, "198.51.100.92");
       assert.equal(reg.status, 201);
-      const ok = await postJson("/api/auth/login", { email, password: "password123" }, "198.51.100.93");
+      const ok = await postJson("/api/auth/login", { email, password: "password1234" }, "198.51.100.93");
       assert.equal(ok.status, 200, "local login still works after the session refactor");
       assert.ok(ok.headers.get("set-cookie"), "login still sets the session cookie");
       const me = await fetch(`${baseUrl}/api/auth/me`, {
@@ -3696,7 +3709,7 @@ async function runTests() {
     await test("Password reset: forgot-password answers identically for registered and unregistered emails", async () => {
       const stamp = Date.now();
       const email = `reset-ident-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Ident User" }, "198.51.100.100");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Ident User" }, "198.51.100.100");
       assert.equal(reg.status, 201);
 
       capturedMail.length = 0;
@@ -3727,7 +3740,7 @@ async function runTests() {
     await test("Password reset: token stored hashed, mail carries the link, unknown email creates nothing", async () => {
       const stamp = Date.now();
       const email = `reset-hash-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Hash User" }, "198.51.100.110");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Hash User" }, "198.51.100.110");
       assert.equal(reg.status, 201);
       const userId = db.prepare("SELECT id FROM users WHERE email = ?").get(email).id;
 
@@ -3804,7 +3817,7 @@ async function runTests() {
     await test("Password reset: token is single-use (second use rejected)", async () => {
       const stamp = Date.now();
       const email = `reset-once-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Once User" }, "198.51.100.130");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Once User" }, "198.51.100.130");
       assert.equal(reg.status, 201);
 
       capturedMail.length = 0;
@@ -3829,7 +3842,7 @@ async function runTests() {
     await test("Password reset: expired and unknown tokens share one generic error", async () => {
       const stamp = Date.now();
       const email = `reset-exp-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Exp User" }, "198.51.100.140");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Exp User" }, "198.51.100.140");
       assert.equal(reg.status, 201);
       const userId = db.prepare("SELECT id FROM users WHERE email = ?").get(email).id;
 
@@ -3856,7 +3869,7 @@ async function runTests() {
          registration), not a token-state leak. */
       const short = await postJson("/api/auth/reset-password", { token: "whatever", newPassword: "short" }, "198.51.100.143");
       assert.equal(short.status, 400);
-      assert.ok(/between 8 and 200/.test((await short.json()).error.message));
+      assert.ok(/between 12 and 200/.test((await short.json()).error.message));
 
       db.prepare("DELETE FROM users WHERE email = ?").run(email);
     });
@@ -3891,11 +3904,11 @@ async function runTests() {
     await test("Password reset: sessions invalidated and other tokens die after a reset", async () => {
       const stamp = Date.now();
       const email = `reset-sess-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "Sess User" }, "198.51.100.170");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "Sess User" }, "198.51.100.170");
       assert.equal(reg.status, 201);
       const userId = db.prepare("SELECT id FROM users WHERE email = ?").get(email).id;
 
-      const login = await postJson("/api/auth/login", { email, password: "password123" }, "198.51.100.171");
+      const login = await postJson("/api/auth/login", { email, password: "password1234" }, "198.51.100.171");
       assert.equal(login.status, 200);
       const cookie = login.headers.get("set-cookie").split(";")[0];
       const meBefore = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookie } });
@@ -4018,7 +4031,7 @@ async function runTests() {
       assert.ok(!process.env.SMTP_HOST, "the test environment must have no SMTP_HOST set");
       const stamp = Date.now();
       const email = `reset-nosmtp-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "NoSmtp User" }, "198.51.100.190");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "NoSmtp User" }, "198.51.100.190");
       assert.equal(reg.status, 201);
       const userId = db.prepare("SELECT id FROM users WHERE email = ?").get(email).id;
 
@@ -4047,7 +4060,7 @@ async function runTests() {
 
       const csp = res.headers.get("content-security-policy") || "";
       assert.ok(csp.includes("script-src 'self' https://challenges.cloudflare.com"), "script-src allows Turnstile");
-      assert.ok(csp.includes("frame-src 'self' https://zokoanime.video https://embed.animetvplus.site https://challenges.cloudflare.com"), "frame-src allows Turnstile");
+      assert.ok(csp.includes("frame-src https://challenges.cloudflare.com") && !csp.includes("zokoanime.video"), "frame-src allows Turnstile");
       assert.ok(csp.includes("style-src 'self'"), "style-src remains strict 'self'");
       assert.ok(!csp.includes("'unsafe-inline'"), "CSP never reintroduces unsafe-inline");
       assert.equal(res.headers.get("cache-control"), "no-cache, no-store, must-revalidate");
@@ -4063,7 +4076,7 @@ async function runTests() {
       const formPost = await fetch(`${baseUrl}/api/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded", "X-Forwarded-For": "198.51.100.212" },
-        body: "email=a@b.com&password=password123",
+        body: "email=a@b.com&password=password1234",
       });
       assert.equal(formPost.status, 400);
     });
@@ -4117,7 +4130,7 @@ async function runTests() {
         // Missing token -> 403 before DB work
         const missingReg = await postJson(
           "/api/auth/register",
-          { email, password: "password123", name: "Bot Check" },
+          { email, password: "password1234", name: "Bot Check" },
           "198.51.100.210"
         );
         assert.equal(missingReg.status, 403);
@@ -4129,7 +4142,7 @@ async function runTests() {
         verifySuccess = false;
         const badReg = await postJson(
           "/api/auth/register",
-          { email, password: "password123", name: "Bot Check", "cf-turnstile-response": "bad-tok" },
+          { email, password: "password1234", name: "Bot Check", "cf-turnstile-response": "bad-tok" },
           "198.51.100.210"
         );
         assert.equal(badReg.status, 403);
@@ -4141,7 +4154,7 @@ async function runTests() {
         verifySuccess = true;
         const goodReg = await postJson(
           "/api/auth/register",
-          { email, password: "password123", name: "Human User", "cf-turnstile-response": "good-tok" },
+          { email, password: "password1234", name: "Human User", "cf-turnstile-response": "good-tok" },
           "198.51.100.210"
         );
         assert.equal(goodReg.status, 201);
@@ -4150,7 +4163,7 @@ async function runTests() {
         verifySuccess = false;
         const badLogin = await postJson(
           "/api/auth/login",
-          { email, password: "password123", "cf-turnstile-response": "bad-login-tok" },
+          { email, password: "password1234", "cf-turnstile-response": "bad-login-tok" },
           "198.51.100.211"
         );
         assert.equal(badLogin.status, 403);
@@ -4159,7 +4172,7 @@ async function runTests() {
         verifySuccess = true;
         const goodLogin = await postJson(
           "/api/auth/login",
-          { email, password: "password123", "cf-turnstile-response": "good-login-tok" },
+          { email, password: "password1234", "cf-turnstile-response": "good-login-tok" },
           "198.51.100.211"
         );
         assert.equal(goodLogin.status, 200);
@@ -4260,7 +4273,7 @@ async function runTests() {
         // Signed-in comment skips Turnstile entirely (no token sent).
         const reg = await postJson(
           "/api/auth/register",
-          { email: signedEmail, password: "password123", name: "Signed In", "cf-turnstile-response": "good-reg-tok" },
+          { email: signedEmail, password: "password1234", name: "Signed In", "cf-turnstile-response": "good-reg-tok" },
           "198.51.100.226"
         );
         assert.equal(reg.status, 201);
@@ -4413,16 +4426,12 @@ async function runTests() {
     await test("Player fullscreen: iframe carries fullscreen attrs and Zoko bridge is not linked", async () => {
       const html = readFileSync(fileURLToPath(new URL("../../ani-verse/watch.html", import.meta.url)), "utf8");
       const js = readFileSync(ZORO_JS_PATH, "utf8");
-      const frame = html.match(/<iframe\b[^>]*id="zoko-embed-frame"[^>]*>/s);
-      assert.ok(frame, "watch.html must contain #zoko-embed-frame");
-      const tag = frame[0];
-      assert.ok(tag.includes('allow="fullscreen; autoplay"'), "iframe must allow fullscreen and autoplay");
-      assert.ok(tag.includes("allowfullscreen"), "iframe must carry allowfullscreen");
-      assert.ok(tag.includes("webkitallowfullscreen"), "iframe must carry webkitallowfullscreen for WebKit");
-      assert.ok(tag.includes("mozallowfullscreen"), "iframe must carry mozallowfullscreen");
+      assert.ok(!/<iframe\b/.test(html), "there is no iframe before Play");
 
       const rebuildSrc = js.match(/function rebuildIframe\(\)\s*\{[\s\S]*?\n    \}/);
       assert.ok(rebuildSrc, "zoro-aizen.js must define rebuildIframe()");
+      assert.ok(rebuildSrc[0].includes('setAttribute("allow", "fullscreen; autoplay")'));
+      assert.ok(rebuildSrc[0].includes('setAttribute("referrerpolicy", "no-referrer")'));
       assert.ok(rebuildSrc[0].includes('setAttribute("allowfullscreen", "")'), "rebuilt iframe keeps allowfullscreen");
       assert.ok(rebuildSrc[0].includes('setAttribute("webkitallowfullscreen", "")'), "rebuilt iframe keeps webkitallowfullscreen");
       assert.ok(rebuildSrc[0].includes('setAttribute("mozallowfullscreen", "")'), "rebuilt iframe keeps mozallowfullscreen");
@@ -4567,7 +4576,8 @@ async function runTests() {
       _setHindiOriginsForTests({ blakite: origin, media: origin });
       clearHindiCaches();
       try {
-        const readEpisode = (season) => fetch(`${baseUrl}/api/hindi/vidstream3?tmdbId=240411&season=${season}&episode=1`).then((r) => r.json());
+        const { checkVidstream3Availability } = await import("../src/hindi.js");
+        const readEpisode = (season) => checkVidstream3Availability({ tmdbId: 240411, season, episode: 1 });
         assert.equal((await readEpisode(1)).available, false, "an embed with missing media cannot advertise Hindi");
         const verified = await readEpisode(2);
         assert.equal(verified.available, true);
@@ -4659,7 +4669,8 @@ async function runTests() {
       await new Promise((resolve) => stub.listen(0, "127.0.0.1", resolve));
       const origin = `http://127.0.0.1:${stub.address().port}`;
       const { verifiedHindiMappingIds, withHindiAvailability } = await import("../src/hindi.js");
-      const getProbe = (query) => fetch(`${baseUrl}/api/hindi/vidstream3?${query}`).then((r) => r.json());
+      const { checkVidstream3Availability } = await import("../src/hindi.js");
+      const getProbe = query => { const q = new URLSearchParams(query); return checkVidstream3Availability({ tmdbId: Number(q.get("tmdbId")), season: Number(q.get("season") ?? 1), episode: Number(q.get("episode") ?? 1), movie: q.get("movie") === "1" }); };
       _setHindiOriginsForTests({ blakite: origin, media: origin });
       clearHindiCaches();
       try {
@@ -4676,11 +4687,11 @@ async function runTests() {
         const code = readFileSync(ZORO_JS_PATH, "utf8")
           .match(/__HINDI_PLAYER_LOGIC_START__ \*\/([\s\S]*?)\/\* __HINDI_PLAYER_LOGIC_END__/)[1];
         const route = new Function("isUpcoming", code + "\nreturn getVidstream3ApiPath;")(() => false);
-        assert.match(route(fairy, 51), /season=5&episode=51$/);
-        assert.match(route(fairy, 52), /season=6&episode=1$/);
-        assert.match(route(fairy, 91), /season=7&episode=1$/);
-        assert.match(route(frozen, 1), /movie=1&tmdbId=532321$/);
-        assert.match(route(frozen, 2), /movie=1&tmdbId=566451$/);
+        assert.match(route(fairy, 51), /season=5&episode=51&anilistId=20626&titleEpisode=51$/);
+        assert.match(route(fairy, 52), /season=6&episode=1&anilistId=20626&titleEpisode=52$/);
+        assert.match(route(fairy, 91), /season=7&episode=1&anilistId=20626&titleEpisode=91$/);
+        assert.match(route(frozen, 1), /movie=1&tmdbId=532321&anilistId=100049&titleEpisode=1$/);
+        assert.match(route(frozen, 2), /movie=1&tmdbId=566451&anilistId=100049&titleEpisode=2$/);
         assert.equal(route(frozen, 3), null);
       } finally {
         _setHindiOriginsForTests();
@@ -4753,7 +4764,7 @@ async function runTests() {
       );
     });
 
-    await test("Watch page live title (?live=177709&ep=1): first load succeeds, 12 episodes render, Vidstream-3 probes on load, Zoko URL & TVplus auto-fallback work", async () => {
+    await test("Watch page live title (?live=177709&ep=1): first load succeeds, 12 episodes render, Vidstream-3 probes after Play, Zoko URL & TVplus auto-fallback work", async () => {
       const watchBootPath = fileURLToPath(new URL("../../ani-verse/js/watch-boot.js", import.meta.url));
       const watchBootSrc = readFileSync(watchBootPath, "utf8");
       const zoroJsSrc = readFileSync(ZORO_JS_PATH, "utf8");
@@ -4903,10 +4914,14 @@ async function runTests() {
         const body = makeEl("body");
         const stage = makeEl("div", "zoro-video-stage");
         const playerWrap = makeEl("div", "player-wrap");
-        const iframe = makeEl("iframe", "zoko-embed-frame");
-        iframe.src = "about:blank";
-        playerWrap.appendChild(iframe);
         const coverOverlay = makeEl("div", "video-cover-overlay");
+        playerWrap.appendChild(coverOverlay);
+        coverOverlay.before = (frame) => {
+          frame.src = "about:blank";
+          frame.parentNode = playerWrap;
+          playerWrap.children.unshift(frame);
+          byId.set(frame.id, frame);
+        };
         const bigPlay = makeEl("button", "", { className: "player-big-play" });
         const coverBadge = makeEl("div", "player-cover-badge");
         coverOverlay.appendChild(bigPlay);
@@ -5027,6 +5042,7 @@ async function runTests() {
           }
           if (url.startsWith("/")) {
             requestedPaths.push(url);
+            if (url.startsWith("/api/player/authorize?")) return jsonResponse({ ok: true });
             if (curated && url === "/api/titles/watch-startup-test") {
               return jsonResponse({
                 title: { slug: "watch-startup-test", malId: 58939, title: "Startup Test", episodes: 1 },
@@ -5101,6 +5117,11 @@ async function runTests() {
               await new Promise((r) => setTimeout(r, 35));
             }
           },
+          triggerPlay: async () => {
+            assert.ok(!bigPlay.disabled, "Play is enabled after title metadata loads");
+            for (const fn of bigPlay._listeners.get("click") || []) fn();
+            for (let i = 0; i < 15; i++) await new Promise(resolve => setTimeout(resolve, 35));
+          },
           cleanup: () => {
             timers.forEach((t) => clearTimeout(t));
             intervals.forEach((iv) => clearInterval(iv));
@@ -5133,6 +5154,9 @@ async function runTests() {
             const title = "/api/titles/watch-startup-test";
             assert.deepEqual(run.requestedPaths, [title, title + "/episodes/1"], "prefetch both required requests before DOMContentLoaded");
             await run.triggerDomContentLoaded();
+            assert.equal(run.byId.has("zoko-embed-frame"), false);
+            assert.equal(run.requestedPaths.filter(path => path.startsWith("/api/dub-availability/")).length, 0);
+            await run.triggerPlay();
             const frame = run.byId.get("zoko-embed-frame");
             if (preferredTrack === "sub") {
               assert.match(frame.src, /\/sub\?/);
@@ -5187,9 +5211,12 @@ async function runTests() {
           onInput();
           assert.equal(epBtns[0].style.display, "", "clearing search restores display with empty string (not flex)");
 
-          assert.ok(healthyRun.getVidstream3ProbeCalls() >= 1, "Vidstream-3 availability is probed automatically on title load");
-          assert.equal(healthyRun.vidstream3Pill.hidden, false, "Vidstream-3 (Hindi) button is visible on load without clicking Play");
-          assert.ok(healthyRun.byId.get("watch-anime-badges").innerHTML.includes(">Hindi<"), "Multi Audio badge renders on load");
+          assert.equal(healthyRun.getVidstream3ProbeCalls(), 0, "No provider probe before Play");
+          assert.equal(healthyRun.byId.has("zoko-embed-frame"), false);
+          assert.equal(healthyRun.vidstream3Pill.hidden, false, "Mapped Hindi choice is visible on the facade");
+          await healthyRun.triggerPlay();
+          assert.ok(healthyRun.getVidstream3ProbeCalls() >= 1, "Vidstream-3 availability is probed after Play");
+          assert.ok(healthyRun.byId.get("watch-anime-badges").innerHTML.includes(">Hindi<"), "Hindi badge renders after a successful probe");
 
           const frame = healthyRun.byId.get("zoko-embed-frame");
           assert.ok(
@@ -5204,6 +5231,7 @@ async function runTests() {
         const outageRun = runWatchHarness({ zokoHealthy: false, liveFailuresBeforeOk: 0 });
         try {
           await outageRun.triggerDomContentLoaded();
+          await outageRun.triggerPlay();
           assert.equal(outageRun.byId.get("watch-data-error").hidden, true);
           const frame = outageRun.byId.get("zoko-embed-frame");
           assert.ok(
@@ -5233,17 +5261,17 @@ async function runTests() {
       const stamp = Date.now();
       const exhaustedIp = "203.0.113.77";
       for (let i = 0; i < 5; i++) {
-        const r = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-${i}@example.com`, password: "password123", name: "C1" }, exhaustedIp);
+        const r = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-${i}@example.com`, password: "password1234", name: "C1" }, exhaustedIp);
         assert.equal(r.status, 201, `registration ${i + 1} from the exhausted IP succeeds`);
       }
-      const sixth = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-5@example.com`, password: "password123", name: "C1" }, exhaustedIp);
+      const sixth = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-5@example.com`, password: "password1234", name: "C1" }, exhaustedIp);
       assert.equal(sixth.status, 429, "6th registration from the same IP is rate-limited");
       /* Spoof: a fresh-looking leftmost entry in front of the exhausted IP
          must NOT reset the bucket — the last entry is the real client. */
-      const spoofed = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-spoof@example.com`, password: "password123", name: "C1" }, `198.51.100.201, ${exhaustedIp}`);
+      const spoofed = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-spoof@example.com`, password: "password1234", name: "C1" }, `198.51.100.201, ${exhaustedIp}`);
       assert.equal(spoofed.status, 429, "spoofed leftmost XFF entry does not bypass the limit");
       /* Control: the spoofed address on its own is a fresh IP. */
-      const control = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-control@example.com`, password: "password123", name: "C1" }, "198.51.100.201");
+      const control = await postJson("/api/auth/register", { email: `audit-c1-${stamp}-control@example.com`, password: "password1234", name: "C1" }, "198.51.100.201");
       assert.equal(control.status, 201, "the spoofed address alone is a fresh IP");
       db.prepare("DELETE FROM users WHERE email LIKE ?").run(`audit-c1-${stamp}-%@example.com`);
     });
@@ -5252,9 +5280,9 @@ async function runTests() {
     await test("AUDIT C4: registering an existing email returns a generic 200, no user, no session", async () => {
       const stamp = Date.now();
       const email = `audit-c4-${stamp}@example.com`;
-      const first = await postJson("/api/auth/register", { email, password: "password123", name: "C4" }, "203.0.113.78");
+      const first = await postJson("/api/auth/register", { email, password: "password1234", name: "C4" }, "203.0.113.78");
       assert.equal(first.status, 201);
-      const again = await postJson("/api/auth/register", { email, password: "password123", name: "C4" }, "203.0.113.79");
+      const again = await postJson("/api/auth/register", { email, password: "password1234", name: "C4" }, "203.0.113.79");
       assert.equal(again.status, 200, "existing email answers 200, not 409");
       const body = await again.json();
       assert.equal(body.user, undefined, "no user object is returned");
@@ -5268,7 +5296,7 @@ async function runTests() {
     await test("AUDIT C5: correct password works while the per-account failure bucket is tripped", async () => {
       const stamp = Date.now();
       const email = `audit-c5-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "C5" }, "203.0.113.80");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "C5" }, "203.0.113.80");
       assert.equal(reg.status, 201);
       /* 5 failures from 5 different IPs: the account bucket trips, no IP
          bucket does (each IP only tried once). */
@@ -5278,7 +5306,7 @@ async function runTests() {
       }
       const sixthWrong = await postJson("/api/auth/login", { email, password: "wrong-password" }, "203.0.113.99");
       assert.equal(sixthWrong.status, 429, "6th wrong password is still rate-limited");
-      const good = await postJson("/api/auth/login", { email, password: "password123" }, "203.0.113.100");
+      const good = await postJson("/api/auth/login", { email, password: "password1234" }, "203.0.113.100");
       assert.equal(good.status, 200, "the correct password succeeds despite the tripped account bucket");
       db.prepare("DELETE FROM users WHERE email = ?").run(email);
     });
@@ -5288,7 +5316,7 @@ async function runTests() {
     await test("AUDIT C9: placeholder emails cannot be registered; squatted placeholder links instead of crashing", async () => {
       const stamp = Date.now();
       const placeholder = `no-email-mal-m-${stamp}@aniflick.invalid`;
-      const squat = await postJson("/api/auth/register", { email: placeholder, password: "password123", name: "Squat" }, "203.0.113.81");
+      const squat = await postJson("/api/auth/register", { email: placeholder, password: "password1234", name: "Squat" }, "203.0.113.81");
       assert.equal(squat.status, 400, "local registration of a placeholder address is rejected");
       /* Pre-existing squat row (e.g. created before the fix): a MAL login
          for that provider id must link the row, not throw 502. */
@@ -5323,7 +5351,7 @@ async function runTests() {
     await test("AUDIT D2: repeated progress syncs do not grow history; a completion change adds one row", async () => {
       const stamp = Date.now();
       const email = `audit-d2-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "D2" }, "203.0.113.82");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "D2" }, "203.0.113.82");
       assert.equal(reg.status, 201);
       const cookie = (reg.headers.get("set-cookie") || "").split(";")[0];
       const userId = (await reg.json()).user.id;
@@ -5367,31 +5395,31 @@ async function runTests() {
     await test("AUDIT C3/C8: change-password requires the current password and logs out other sessions; logout-all works", async () => {
       const stamp = Date.now();
       const email = `audit-c8-${stamp}@example.com`;
-      const reg = await postJson("/api/auth/register", { email, password: "password123", name: "C8" }, "203.0.113.83");
+      const reg = await postJson("/api/auth/register", { email, password: "password1234", name: "C8" }, "203.0.113.83");
       assert.equal(reg.status, 201);
       const cookieA = (reg.headers.get("set-cookie") || "").split(";")[0];
-      const loginB = await postJson("/api/auth/login", { email, password: "password123" }, "203.0.113.84");
+      const loginB = await postJson("/api/auth/login", { email, password: "password1234" }, "203.0.113.84");
       assert.equal(loginB.status, 200);
       const cookieB = (loginB.headers.get("set-cookie") || "").split(";")[0];
       /* Wrong current password → 401, nothing changes. */
-      const wrong = await postJson("/api/auth/change-password", { currentPassword: "nope", newPassword: "newpassword123" });
+      const wrong = await postJson("/api/auth/change-password", { currentPassword: "nope", newPassword: "newpassword1234" });
       assert.equal(wrong.status, 401, "change-password without a session is 401");
       const authedWrong = await fetch(`${baseUrl}/api/auth/change-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: cookieA },
-        body: JSON.stringify({ currentPassword: "nope", newPassword: "newpassword123" }),
+        body: JSON.stringify({ currentPassword: "nope", newPassword: "newpassword1234" }),
       });
       assert.equal(authedWrong.status, 401, "a wrong current password is 401");
       /* Correct current password → 200, old password dies, other session dies. */
       const ok = await fetch(`${baseUrl}/api/auth/change-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Cookie: cookieA },
-        body: JSON.stringify({ currentPassword: "password123", newPassword: "newpassword123" }),
+        body: JSON.stringify({ currentPassword: "password1234", newPassword: "newpassword1234" }),
       });
       assert.equal(ok.status, 200, "change-password with the right current password succeeds");
-      const oldLogin = await postJson("/api/auth/login", { email, password: "password123" }, "203.0.113.85");
+      const oldLogin = await postJson("/api/auth/login", { email, password: "password1234" }, "203.0.113.85");
       assert.equal(oldLogin.status, 401, "the old password no longer works");
-      const newLogin = await postJson("/api/auth/login", { email, password: "newpassword123" }, "203.0.113.86");
+      const newLogin = await postJson("/api/auth/login", { email, password: "newpassword1234" }, "203.0.113.86");
       assert.equal(newLogin.status, 200, "the new password works");
       const meB = await fetch(`${baseUrl}/api/auth/me`, { headers: { Cookie: cookieB } });
       assert.equal((await meB.json()).user, null, "the other session was killed by change-password");
@@ -5409,8 +5437,8 @@ async function runTests() {
       db.prepare("DELETE FROM users WHERE email = ?").run(email);
     });
 
-    // B1: sandboxed players must not carry allow-same-origin.
-    await test("AUDIT B1: sandboxed player iframes do not use allow-same-origin", async () => {
+    // B1: all players are sandboxed with origin access limited to providers that need it.
+    await test("AUDIT B1: all player iframes omit popup and top-navigation permissions", async () => {
       const { PLAYER_IFRAME_SANDBOX, PLAYER_IFRAME_SANDBOX_BY_SERVER } = evalZoroBlock(
         "PLAYER_IFRAME_SANDBOX",
         ["PLAYER_IFRAME_SANDBOX", "PLAYER_IFRAME_SANDBOX_BY_SERVER"]
@@ -5420,7 +5448,9 @@ async function runTests() {
       for (const server of ["megaplay", "animegg", "vidstream3"]) {
         assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER[server].includes("allow-same-origin"), `${server} sandbox has no allow-same-origin`);
       }
-      assert.equal(PLAYER_IFRAME_SANDBOX_BY_SERVER.zoko, null, "Zoko stays unsandboxed by design");
+      for (const sandbox of Object.values(PLAYER_IFRAME_SANDBOX_BY_SERVER)) {
+        assert.ok(sandbox && !/allow-popups|allow-top-navigation/.test(sandbox));
+      }
       for (const approved of ["backup", "nxsha"]) {
         assert.ok(PLAYER_IFRAME_SANDBOX_BY_SERVER[approved].includes("allow-same-origin"), `${approved} keeps its approved allow-same-origin exception`);
         assert.ok(!PLAYER_IFRAME_SANDBOX_BY_SERVER[approved].includes("allow-popups"), `${approved} still blocks popups`);
@@ -5460,7 +5490,7 @@ async function runTests() {
         const email = `voter-${suffix}-${Date.now()}@example.com`;
         const reg = await postJson("/api/auth/register", {
           email,
-          password: "password123",
+          password: "password1234",
           name: `Voter ${suffix}`,
         }, ip);
         assert.equal(reg.status, 201);
@@ -5615,7 +5645,7 @@ async function runTests() {
       const email = `wl-status-${Date.now()}@example.com`;
       const reg = await postJson("/api/auth/register", {
         email,
-        password: "password123",
+        password: "password1234",
         name: "List Tester",
       }, "198.51.100.125");
       assert.equal(reg.status, 201);
@@ -5642,7 +5672,7 @@ async function runTests() {
         });
         assert.equal(badQueryStatus.status, 400, "invalid ?status= filter is rejected with 400");
 
-        // Backward-compatible empty body -> default status='watching', isPublic=true
+        // Backward-compatible empty body -> default status='watching', isPublic=false
         const defaultAdd = await fetch(`${baseUrl}/api/watchlist/kagerou-protocol`, {
           method: "POST",
           headers: { Cookie: cookie },
@@ -5654,7 +5684,7 @@ async function runTests() {
         assert.deepEqual(defaultData.entry, {
           slug: "kagerou-protocol",
           status: "watching",
-          isPublic: true,
+          isPublic: false,
         });
 
         // Upsert to completed + private
@@ -5782,7 +5812,7 @@ async function runTests() {
       const email = `settings-${Date.now()}@example.com`;
       const reg = await postJson("/api/auth/register", {
         email,
-        password: "password123",
+        password: "password1234",
         name: "SettingsUser",
       }, "198.51.100.130");
       assert.equal(reg.status, 201);
@@ -5801,10 +5831,11 @@ async function runTests() {
           enable_dub: 1,
           play_original_audio: 0,
           title_lang: "en",
-          public_watchlist: 1,
-          public_activities: 1,
-          public_friends: 1,
-          updated_at: null,
+          public_profile: 0,
+          public_watchlist: 0,
+          public_activities: 0,
+          public_friends: 0,
+          updated_at: db.prepare("SELECT created_at FROM users WHERE email = ?").get(email).created_at,
         });
 
         // Validation failures
@@ -5876,7 +5907,7 @@ async function runTests() {
       const email = `avatar-${Date.now()}@example.com`;
       const reg = await postJson("/api/auth/register", {
         email,
-        password: "password123",
+        password: "password1234",
         name: "AvatarTester",
       }, "198.51.100.131");
       assert.equal(reg.status, 201);
@@ -5932,12 +5963,12 @@ async function runTests() {
       const email2 = `uname2-${stamp}@example.com`;
       const reg1 = await postJson("/api/auth/register", {
         email: email1,
-        password: "password123",
+        password: "password1234",
         name: `Alpha_${stamp % 1000}`,
       }, "198.51.100.132");
       const reg2 = await postJson("/api/auth/register", {
         email: email2,
-        password: "password123",
+        password: "password1234",
         name: `Beta_${stamp % 1000}`,
       }, "198.51.100.133");
       assert.equal(reg1.status, 201);
@@ -6232,12 +6263,12 @@ async function runTests() {
       const email2 = `req2-${stamp}@example.com`;
       const reg1 = await postJson("/api/auth/register", {
         email: email1,
-        password: "password123",
+        password: "password1234",
         name: "ReqUserOne",
       }, "198.51.100.141");
       const reg2 = await postJson("/api/auth/register", {
         email: email2,
-        password: "password123",
+        password: "password1234",
         name: "ReqUserTwo",
       }, "198.51.100.142");
       assert.equal(reg1.status, 201);
@@ -6382,13 +6413,16 @@ async function runTests() {
       _setHindiOriginsForTests({ blakite: origin, media: origin });
       clearHindiCaches();
       mockAniList({ routes: [{
+        test: (_body, query) => /Media\(/.test(query),
+        answer: ({ variables }) => jsonResponse({ data: { Media: known.find(title => title.id === variables.id) || null } }),
+      }, {
         test: (_body, query) => query.includes("id_in: $ids"),
         answer: ({ variables }) => jsonResponse({
           data: { Page: { media: known.filter((title) => variables.ids.includes(title.id)) } },
         }),
       }] });
       try {
-        const probe = await fetch(baseUrl + "/api/hindi/vidstream3?tmdbId=240411&season=2&episode=1");
+        const probe = await fetch(baseUrl + "/api/hindi/vidstream3?tmdbId=240411&season=2&episode=1&anilistId=185660&titleEpisode=1");
         assert.equal((await probe.json()).available, true);
         const res = await fetch(baseUrl + "/api/browse?view=hindi-dubbed");
         assert.equal(res.status, 200);
@@ -6586,7 +6620,7 @@ async function runTests() {
       const email = `profile-fix-${Date.now()}@example.com`;
       const reg = await postJson("/api/auth/register", {
         email,
-        password: "password123",
+        password: "password1234",
         name: "ProfileFixUser",
       }, "198.51.100.145");
       assert.equal(reg.status, 201);
@@ -7197,7 +7231,7 @@ async function runTests() {
       const email = `dedupe-${Date.now()}@example.com`;
       const reg = await postJson("/api/auth/register", {
         email,
-        password: "password123",
+        password: "password1234",
         name: "Dedupe Tester",
       }, "198.51.100.145");
       assert.equal(reg.status, 201);

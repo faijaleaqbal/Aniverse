@@ -158,6 +158,8 @@ export function titleView(row) {
     episodes: row.episodes,
     runtimeMin: row.runtime_min,
     genres: row.genres ? row.genres.split(",").filter(Boolean) : [],
+    is18plus: [row.genres, row.anilist_genres].some(value =>
+      String(value || "").split(",").some(genre => genre.trim().toLowerCase() === "ecchi")),
     tone: row.tone,
     studio: row.studio,
     tagline: row.tagline,

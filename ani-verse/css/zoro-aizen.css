@@ -5082,6 +5082,18 @@ body.reset-page {
   align-items: center;
   gap: 6px;
 }
+.player-consent-disclosure {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  padding: 8px;
+  text-align: center;
+  color: white;
+  background: rgba(0, 0, 0, 0.85);
+  border-radius: 6px;
+}
+.player-consent-disclosure a { color: white; text-decoration: underline; }
 .watch-about-card { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 1.5rem; }
 .watch-anime-desc { font-size: 0.925rem; color: var(--text-sub); line-height: 1.6; }
 .watch-comments-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; }

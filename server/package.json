@@ -13,11 +13,16 @@
     "dev": "node --watch src/index.js",
     "seed": "node src/seed.js",
     "smoke": "node test/smoke.js",
-    "test": "node test/smoke.js && node test/e2e.js"
+    "test": "node test/smoke.js && node test/e2e.js && node test/p0-security.js",
+    "test:p0": "node test/p0-security.js",
+    "test:p0-browser": "node test/p0-browser.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^12.0.0",
     "express": "^5.1.0",
     "nodemailer": "^10.6.1"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
   }
 }
