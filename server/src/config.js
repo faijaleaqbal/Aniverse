@@ -15,7 +15,7 @@ export const PORT = Number(process.env.PORT || 4000);
 /* Public base URL of the site — used for OAuth redirect URIs
    (https://<base>/auth/<provider>/callback). Override with BASE_URL when the
    real domain replaces the DuckDNS test host; no code change needed. */
-export const BASE_URL = (process.env.BASE_URL || "https://aniversetesting.duckdns.org").replace(/\/+$/, "");
+export const BASE_URL = (process.env.BASE_URL || (IS_PROD ? "https://aniflick.duckdns.org" : "https://aniversetesting.duckdns.org")).replace(/\/+$/, "");
 
 export const DATA_DIR = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
@@ -29,9 +29,9 @@ export const SESSION_TTL_DAYS = 30;
 export const SESSION_TTL_HOURS = 12;
 export const SESSION_REFRESH_BELOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-export const COOKIE_SECURE = process.env.COOKIE_SECURE
+export const COOKIE_SECURE = IS_PROD || (process.env.COOKIE_SECURE
   ? process.env.COOKIE_SECURE === "true"
-  : IS_PROD;
+  : false);
 
 /* Behind a reverse proxy (Caddy) the peer is the proxy, so req.ip would
    otherwise be the SAME address for every visitor and the auth/comment rate
@@ -40,8 +40,8 @@ export const COOKIE_SECURE = process.env.COOKIE_SECURE
 export const TRUST_PROXY = process.env.ANIVERSE_TRUST_PROXY === "true"
   || process.env.ANIVERSE_TRUST_PROXY === "1";
 
-/* Breach lists are long. This is the floor, not a policy. */
-export const PASSWORD_MIN = 8;
+/* New password length limits; known breaches are checked separately. */
+export const PASSWORD_MIN = 12;
 export const PASSWORD_MAX = 200;
 export const NAME_MIN = 1;
 export const NAME_MAX = 40;

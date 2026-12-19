@@ -52,6 +52,35 @@
   }
 
   let currentUser = null;
+  let confirmedAge = false;
+  let accountListPublic = false;
+  let signingOut = false;
+  function accountStorageKey(key) {
+    return currentUser ? `${key}:account:${currentUser.id}` : key;
+  }
+  async function signOut() {
+    const res = await api("/api/auth/logout", { method: "POST" });
+    if (!res.ok) {
+      showToast("Could not sign out. Please retry.", "!");
+      return false;
+    }
+    signingOut = true;
+    try {
+      for (const key of ["av_zoko_progress", "av_guest_watchlist", "av_reminders", "av_cw_hint"]) {
+        localStorage.removeItem(accountStorageKey(key));
+        localStorage.removeItem(key);
+      }
+      localStorage.setItem("av_auth_changed", String(Date.now()));
+    } catch {}
+    window.location.replace("/home");
+    return true;
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === "av_auth_changed") window.location.reload();
+  });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) window.location.reload();
+  });
   let authReadyPromise = null;
 
   /* Guest-comment Turnstile: the public comment form gets the same bot
@@ -841,7 +870,10 @@
   }
 
   async function api(path, options = {}, attempt = 0) {
+    if (/^\/home\/?$/.test(window.location.pathname) && /^\/api\/(titles|browse|airing|search)\?/.test(path) && !path.includes("home=1")) path += "&home=1";
+    if (/^\/home\/?$/.test(window.location.pathname) && path === "/api/progress/continue") path += "?home=1";
     options.headers = options.headers || {};
+    if (options.method && !["GET", "HEAD", "OPTIONS"].includes(options.method.toUpperCase())) options.headers["X-AniFlick-Request"] = "1";
     if (options.body && typeof options.body === "object") {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(options.body);
@@ -1058,7 +1090,7 @@
     if (!source) return null;
     const { tmdbId, season, episode, movie } = source;
     const key = movie ? `movie=1&tmdbId=${tmdbId}` : `tmdbId=${tmdbId}&season=${season}&episode=${episode}`;
-    return "/api/hindi/vidstream3?" + key;
+    return "/api/hindi/vidstream3?" + key + "&anilistId=" + encodeURIComponent(t.anilistId || "") + "&titleEpisode=" + encodeURIComponent(epNum);
   }
 
   /* __HINDI_PLAYER_LOGIC_END__ */
@@ -1090,13 +1122,13 @@
   const BELL_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
   function readReminders() {
     try {
-      const raw = localStorage.getItem(LS_REMINDERS_KEY);
+      const raw = localStorage.getItem(accountStorageKey(LS_REMINDERS_KEY));
       const list = raw ? JSON.parse(raw) : [];
       return Array.isArray(list) ? list.filter((r) => r && r.slug && r.name) : [];
     } catch { return []; }
   }
   function writeReminders(list) {
-    try { localStorage.setItem(LS_REMINDERS_KEY, JSON.stringify(list)); } catch {}
+    try { localStorage.setItem(accountStorageKey(LS_REMINDERS_KEY), JSON.stringify(list)); } catch {}
   }
   function isReminded(slug) {
     return readReminders().some((r) => r.slug === slug);
@@ -1895,7 +1927,7 @@
           </div>
           <div class="input-field-group">
             <label for="reg-password">Password</label>
-            <input id="reg-password" name="password" type="password" placeholder="At least 8 characters" required>
+            <input id="reg-password" name="password" type="password" placeholder="At least 12 characters" required>
           </div>
           <button class="forgot-password-link" id="btn-forgot-password" type="button">Forgot password?</button>
           <button class="btn-zoro-primary btn-modal-submit" id="btn-auth-submit" type="submit">Sign In</button>
@@ -2132,11 +2164,7 @@
       drawerLogoutBtn.addEventListener("click", async () => {
         drawerLogoutBtn.disabled = true;
         closeDrawer();
-        await api("/api/auth/logout", { method: "POST" });
-        currentUser = null;
-        updateHeaderUser();
-        showToast("Signed out successfully.");
-        window.dispatchEvent(new CustomEvent("zoro:auth", { detail: null }));
+        if (!await signOut()) drawerLogoutBtn.disabled = false;
       });
     }
   }
@@ -2271,11 +2299,7 @@
         logoutBtn.addEventListener("click", async (e) => {
           e.preventDefault();
           closeMenu();
-          await api("/api/auth/logout", { method: "POST" });
-          currentUser = null;
-          updateHeaderUser();
-          showToast("Signed out successfully.");
-          window.dispatchEvent(new CustomEvent("zoro:auth", { detail: null }));
+          await signOut();
         });
       }
 
@@ -2313,8 +2337,11 @@
 
   async function checkAuthSession() {
     const res = await api("/api/auth/me");
+    confirmedAge = res.data?.ageConfirmed === true;
+    accountListPublic = res.data?.watchlistPublic === true;
     if (res.ok && res.data && res.data.user) {
       currentUser = res.data.user;
+      if (res.data.passwordUpgradeRequired) showToast("Your current password needs an upgrade. Choose a unique passphrase in Profile.", "!", 6500);
       if (res.data.titleLang === "en" || res.data.titleLang === "jp") applyTitleLang(res.data.titleLang);
     } else {
       currentUser = null;
@@ -2793,7 +2820,7 @@
     }
     if (remote && valid(Number(remote.episode_num), remote.position_sec, remote.duration_sec)) return Number(remote.episode_num);
     try {
-      const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+      const entries = JSON.parse(localStorage.getItem(accountStorageKey("av_zoko_progress")) || "{}");
       const prefix = key + ":";
       return Object.entries(entries).filter(([id, record]) => id.startsWith(prefix) && record
           && valid(Number(id.slice(prefix.length)), record.t, record.d))
@@ -2935,7 +2962,6 @@
     const clear = document.getElementById("continue-clear");
     if (viewAll && currentUser) viewAll.href = "/profile#continue";
     if (clear) clear.onclick = () => {
-      if (!window.confirm("Clear all Continue Watching entries on this device?")) return;
       removeGuestProgress();
       initContinueWatchingRail();
     };
@@ -3015,7 +3041,7 @@
     if (!currentUser) {
       let localItems = [];
       try {
-        const entries = JSON.parse(localStorage.getItem("av_zoko_progress") || "{}");
+        const entries = JSON.parse(localStorage.getItem(accountStorageKey("av_zoko_progress")) || "{}");
         const byKey = new Map();
         for (const [entryKey, record] of Object.entries(entries)) {
           if (!/^[-a-z0-9]+:[1-9]\d*$/i.test(entryKey) || !record || !viewerCanResume(record.t, record.d)) continue;
@@ -3055,7 +3081,7 @@
       }
 
       // Hydrate missing metadata (e.g. legacy localStorage entries without title/cover/anilistId)
-      const missing = localItems.filter((it) => !it.titleName || !it.cover || (localItems.length > 1 && !it.anilistId && !it.liveId));
+      const missing = localItems.filter((it) => !confirmedAge || !it.titleName || !it.cover || (localItems.length > 1 && !it.anilistId && !it.liveId));
       if (missing.length > 0) {
         await Promise.all(missing.map(async (it) => {
           try {
@@ -3065,6 +3091,7 @@
             const res = await api(url);
             if (res.ok && res.data && res.data.title) {
               const t = res.data.title;
+              it.ageAllowed = t.is18plus !== true;
               it.titleName = it.titleName || displayTitleName(t);
               it.cover = it.cover || t.cover || t.coverLocal || t.banner || t.bannerLocal || null;
               if (!it.anilistId && Number(t.anilistId) > 0) it.anilistId = Number(t.anilistId);
@@ -3075,7 +3102,7 @@
         if (ticket !== continueRailRequest) return;
       }
 
-      renderContinueItems(localItems);
+      renderContinueItems(confirmedAge ? localItems : localItems.filter(item => item.ageAllowed === true));
       return;
     }
 
@@ -5027,6 +5054,7 @@
   async function initWatchPage() {
     const watchStage = document.getElementById("zoro-video-stage");
     if (!watchStage) return;
+    await authReadyPromise;
 
     const params = new URLSearchParams(window.location.search);
     
@@ -5053,9 +5081,10 @@
        remove its own sandbox and reach the parent DOM. Without it the
        player runs in an opaque origin: it can still play video (scripts,
        forms, presentation) but cannot read cookies, storage or the parent
-       page. Zoko stays unsandboxed by design (it needs origin access for
-       EXCEPTIONS (user-approved):
-       - nxsha ONLY gets allow-same-origin — its Next.js app must call its
+       page. Zoko requires its own origin for playback.
+       All providers are now sandboxed; the watch CSP excludes AniFlick from frame-src.
+       Existing provider-specific compatibility exceptions:
+       - nxsha gets allow-same-origin — its Next.js app must call its
          own API from JS and the API sends no Access-Control-Allow-Origin
          header, so from an opaque origin the fetch is CORS-blocked and the
          player never loads ("This page couldn't load", verified 4x in a
@@ -5069,7 +5098,7 @@
     const PLAYER_IFRAME_SANDBOX = "allow-scripts allow-forms allow-presentation";
 
     const PLAYER_IFRAME_SANDBOX_BY_SERVER = {
-      zoko: null,
+      zoko: "allow-scripts allow-same-origin allow-forms allow-presentation",
       backup: "allow-scripts allow-same-origin allow-forms allow-presentation",
       megaplay: PLAYER_IFRAME_SANDBOX,
       animegg: PLAYER_IFRAME_SANDBOX,
@@ -5078,14 +5107,14 @@
     };
     /* __PLAYER_IFRAME_SANDBOX_END__ */
     let iframe = document.getElementById("zoko-embed-frame");
+    let playerConsent = false;
     
     function applyIframeSandbox(server) {
       if (!iframe) return;
       const value = Object.prototype.hasOwnProperty.call(PLAYER_IFRAME_SANDBOX_BY_SERVER, server)
         ? PLAYER_IFRAME_SANDBOX_BY_SERVER[server]
-        : null;
-      if (value === null) iframe.removeAttribute("sandbox");
-      else iframe.setAttribute("sandbox", value);
+        : PLAYER_IFRAME_SANDBOX;
+      iframe.setAttribute("sandbox", value);
     }
     const coverOverlay = document.getElementById("video-cover-overlay");
     const spinner = document.getElementById("zoko-player-spinner");
@@ -5220,7 +5249,6 @@
 
     // LocalStorage keys
     const LS_SETTINGS_KEY = "av_zoko_settings";
-    const LS_IDS_KEY = "av_zoko_ids";
 
     // Player settings (persisted)
     let playerSettings = {
@@ -5232,23 +5260,6 @@
       const saved = localStorage.getItem(LS_SETTINGS_KEY);
       if (saved) playerSettings = Object.assign(playerSettings, JSON.parse(saved));
     } catch {}
-
-    // Custom MAL ID per anime (persisted)
-    function getCustomMalId(slug) {
-      try {
-        const map = JSON.parse(localStorage.getItem(LS_IDS_KEY) || "{}");
-        return map[slug] || null;
-      } catch {
-        return null;
-      }
-    }
-    function setCustomMalId(slug, id) {
-      try {
-        const map = JSON.parse(localStorage.getItem(LS_IDS_KEY) || "{}");
-        map[slug] = id;
-        localStorage.setItem(LS_IDS_KEY, JSON.stringify(map));
-      } catch {}
-    }
 
     const LS_PROGRESS_KEY = "av_zoko_progress";
 
@@ -5515,21 +5526,23 @@
     }
 
     function rebuildIframe() {
-      if (!iframe || !iframe.parentNode) return;
+      if (!playerConsent) return;
       const fresh = document.createElement("iframe");
-      fresh.id = iframe.id;
-      fresh.className = iframe.className;
-      fresh.title = iframe.title;
-      fresh.setAttribute("allow", iframe.getAttribute("allow") || "fullscreen; autoplay");
+      fresh.id = "zoko-embed-frame";
+      fresh.className = "player-stage-video";
+      fresh.title = "Third-party player";
+      fresh.setAttribute("allow", "fullscreen; autoplay");
+      fresh.setAttribute("referrerpolicy", "no-referrer");
       fresh.setAttribute("allowfullscreen", "");
       fresh.setAttribute("webkitallowfullscreen", "");
       fresh.setAttribute("mozallowfullscreen", "");
       
       const sandboxForFresh = Object.prototype.hasOwnProperty.call(PLAYER_IFRAME_SANDBOX_BY_SERVER, activeServer)
         ? PLAYER_IFRAME_SANDBOX_BY_SERVER[activeServer]
-        : null;
-      if (sandboxForFresh !== null) fresh.setAttribute("sandbox", sandboxForFresh);
-      iframe.parentNode.replaceChild(fresh, iframe);
+        : PLAYER_IFRAME_SANDBOX;
+      fresh.setAttribute("sandbox", sandboxForFresh);
+      if (iframe && iframe.parentNode) iframe.parentNode.replaceChild(fresh, iframe);
+      else coverOverlay.before(fresh);
       iframe = fresh;
       bindIframeListeners();
     }
@@ -5632,7 +5645,7 @@
     }
 
     function pickWorkingFallbackServer(excludeServer) {
-      if (excludeServer !== "zoko" && titleData && (getCustomMalId(progressKey) || titleData.malId)) {
+      if (excludeServer !== "zoko" && titleData && (titleData.malId)) {
         return "zoko";
       }
       if (excludeServer !== "backup" && getBackupEmbedUrl(currentEp, Math.floor(currentPosition || 0), false)) {
@@ -6002,7 +6015,7 @@
         serverSwitcher.querySelectorAll(".server-pill").forEach((p) => {
           p.classList.toggle("active", p.dataset.server === activeServer);
           if (p.dataset.server === VIDSTREAM3_SERVER_ID) {
-            p.hidden = !hindiAvailable || vidstream3State !== "available";
+            p.hidden = !hindiAvailable || (playerConsent && vidstream3State !== "available");
           }
           if (p.dataset.server === ANIMEGG_SERVER_ID) {
             const off = animeggState === "unavailable";
@@ -6079,7 +6092,7 @@
           : onAnimegg
           ? '<span class="text-zoro-lime">⚡</span> Stream with animegg (Sub, SD)'
           : onHindi
-          ? '<span class="text-zoro-lime">⚡</span> Stream in Hindi'
+          ? '<span class="text-zoro-lime">⚡</span> Stream with Vidstream-3 (Hindi)'
           : '<span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)';
       }
       updateWatchBadges();
@@ -6094,7 +6107,7 @@
 
     function readProgressMap() {
       try {
-        return JSON.parse(localStorage.getItem(LS_PROGRESS_KEY) || "{}");
+        return JSON.parse(localStorage.getItem(accountStorageKey(LS_PROGRESS_KEY)) || "{}");
       } catch {
         return {};
       }
@@ -6104,6 +6117,7 @@
       return row && typeof row.t === "number" ? row : null;
     }
     function writeLocalProgress(slug, ep, pos, dur, meta) {
+      if (signingOut) return;
       try {
         const map = readProgressMap();
         const prev = map[`${slug}:${ep}`] || {};
@@ -6123,7 +6137,7 @@
           keys.sort((a, b) => (map[a].at || 0) - (map[b].at || 0));
           for (const k of keys.slice(0, keys.length - 200)) delete map[k];
         }
-        localStorage.setItem(LS_PROGRESS_KEY, JSON.stringify(map));
+        localStorage.setItem(accountStorageKey(LS_PROGRESS_KEY), JSON.stringify(map));
         /* A rail will exist on the next visit — reserve its space up front. */
         markContinueWatchingExpected();
       } catch {}
@@ -6139,6 +6153,7 @@
     }
 
     function flushProgress(useKeepalive = false) {
+      if (signingOut) return;
       if (!titleData || !progressKey) return;
       const ep = playerEp != null ? playerEp : currentEp;
       if (!ep || pendingSeekTarget >= 5) return;
@@ -6162,7 +6177,7 @@
           try {
             fetch("/api/progress", {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: { "Content-Type": "application/json", "X-AniFlick-Request": "1" },
               credentials: "same-origin",
               keepalive: true,
               body: JSON.stringify(payload),
@@ -6179,7 +6194,7 @@
       try {
         const map = readProgressMap();
         delete map[`${slug}:${ep}`];
-        localStorage.setItem(LS_PROGRESS_KEY, JSON.stringify(map));
+        localStorage.setItem(accountStorageKey(LS_PROGRESS_KEY), JSON.stringify(map));
       } catch {}
     }
     
@@ -6987,7 +7002,7 @@
         updateTrackLabel();
       }
 
-      const probePromise = activeServer === "zoko" && !isLive &&
+      const probePromise = playerConsent && activeServer === "zoko" && !isLive &&
         preferredTrack === "dub" && typeof knownAvail !== "boolean"
         ? waitForStartupDub(probeDubAvailability(epNum))
         : null;
@@ -7060,6 +7075,24 @@
       }
       hideDataError();
 
+      if (!playerConsent) {
+        loadInFlight = false;
+        applyServerUI();
+        if (spinner) spinner.hidden = true;
+        const play = coverOverlay?.querySelector(".player-big-play");
+        if (play) play.disabled = false;
+        if (reloadComments) reloadComments();
+        return;
+      }
+      const authorization = await api(`/api/player/authorize?${isLive ? "live=" + liveId : "slug=" + encodeURIComponent(currentSlug)}&ep=${epNum}`);
+      if (token !== loadToken) return;
+      if (!authorization.ok) {
+        loadInFlight = false;
+        if (spinner) spinner.hidden = true;
+        if (authorization.status === 403) window.location.reload();
+        else showDataError("This episode is unavailable. Please try again.", () => loadEpisode(epNum));
+        return;
+      }
       let resumeTime = 0;
       if (startFromBeginning) {
         initialUrlResumeTime = 0;
@@ -7186,7 +7219,7 @@
         if (useAnilistRoute) {
           streamUrl = getBackupEmbedUrl(currentEp, resumeTime, startFromBeginning === true);
         } else {
-          const playerId = getCustomMalId(progressKey) || (titleData && titleData.malId);
+          const playerId = (titleData && titleData.malId);
           streamUrl = getEmbedUrl(playerId, currentEp, currentTrack, {
             source: "mal",
             autoplay: opts.autoplay === true || playerSettings.autoplay,
@@ -7291,6 +7324,11 @@
     const bigPlayBtn = document.querySelector(".player-big-play");
     if (bigPlayBtn) {
       bigPlayBtn.addEventListener("click", () => {
+        if (!titleData || playerConsent) return;
+        playerConsent = true;
+        rebuildIframe();
+        const disclosure = document.getElementById("player-consent-disclosure");
+        if (disclosure) disclosure.hidden = true;
         loadEpisode(currentEp);
       });
     }
@@ -7392,6 +7430,7 @@
     if (trackSwitcher) {
       trackSwitcher.querySelectorAll(".server-pill").forEach((pill) => {
         pill.addEventListener("click", async () => {
+          if (!playerConsent) return;
           
           if (activeServer === "backup" || activeServer === ANIMEGG_SERVER_ID || isHindiServer(activeServer)) return;
           const requestedTrack = pill.dataset.track || "sub";
@@ -7470,7 +7509,7 @@
             
             const newUrl = activeServer === "backup"
               ? getBackupEmbedUrl(currentEp, resumePos, false)
-              : getEmbedUrl(getCustomMalId(progressKey) || (titleData && titleData.malId), currentEp, currentTrack, {
+              : getEmbedUrl((titleData && titleData.malId), currentEp, currentTrack, {
                   source: "mal",
                   autoplay: true,
                   autoskip: playerSettings.autoskip,
@@ -7578,46 +7617,11 @@
       }
     }
 
-    let debugEnabled = new URLSearchParams(window.location.search).get("debug") === "1";
-    try {
-      debugEnabled = debugEnabled || localStorage.getItem("av_debug") === "1";
-    } catch {}
-    let customMalBtn = document.getElementById("btn-custom-mal-id");
-    if (!customMalBtn && debugEnabled && trackSwitcher && trackSwitcher.parentElement) {
-      customMalBtn = document.createElement("button");
-      customMalBtn.className = "genre-chip-zoro";
-      customMalBtn.id = "btn-custom-mal-id";
-      customMalBtn.type = "button";
-      customMalBtn.style.cssText = "margin-left: auto; font-size: 0.75rem; padding: 2px 8px;";
-      customMalBtn.textContent = "Switch Anime MAL ID";
-      trackSwitcher.parentElement.appendChild(customMalBtn);
-    }
-    if (customMalBtn) {
-      customMalBtn.addEventListener("click", () => {
-        
-        if (isLive) {
-          showToast("The MAL id override applies to catalog titles only.", "!");
-          return;
-        }
-        const currentMalId = getCustomMalId(currentSlug) || (titleData && titleData.malId) || "";
-        const inputId = prompt(
-          `Enter the MyAnimeList id for this title (current: ${currentMalId}).\n` +
-            `The id is the number in myanimelist.net/anime/<id>/...`,
-          currentMalId
-        );
-        if (!inputId || isNaN(inputId)) return;
-        const newMalId = parseInt(inputId, 10);
-        setCustomMalId(currentSlug, newMalId);
-        showToast(`MAL ID set to ${newMalId}. Reloading stream...`);
-        loadEpisode(currentEp);
-      });
-    }
-
     const tryPlayer = document.getElementById("viewer-try-player");
     function alternativePlayer() {
       if (!titleData) return null;
       if (activeServer !== "backup" && getBackupEmbedUrl(currentEp, 0, true)) return "backup";
-      if (activeServer !== "zoko" && (getCustomMalId(progressKey) || titleData.malId)) return "zoko";
+      if (activeServer !== "zoko" && (titleData.malId)) return "zoko";
       return null;
     }
     if (tryPlayer) tryPlayer.addEventListener("click", () => {
@@ -7635,6 +7639,7 @@
     }
 
     window.addEventListener("message", async (event) => {
+      if (!iframe || event.source !== iframe.contentWindow) return;
       
       if (event.origin === MEGAPLAY_ORIGIN) {
         if (activeServer !== "megaplay") return;
@@ -8293,7 +8298,36 @@
           return;
         }
         list.textContent = "";
-        for (const c of comments) list.appendChild(buildCommentNode(c));
+        for (const c of comments) {
+          const node = buildCommentNode(c);
+          const report = document.createElement("button");
+          report.type = "button";
+          report.className = "genre-chip-zoro";
+          report.textContent = "Report";
+          report.onclick = async () => {
+            const result = await api(`/api/comment-reports/${c.id}`, { method: "POST" });
+            showToast(result.ok ? "Comment reported for review." : "Could not report this comment.");
+            if (result.ok) report.disabled = true;
+          };
+          node.appendChild(report);
+          let token;
+          try { token = localStorage.getItem(`av_guest_comment_${c.id}`); } catch {}
+          if (c.is_guest && token) {
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "genre-chip-zoro";
+            remove.textContent = "Delete my comment";
+            remove.onclick = async () => {
+              const result = await api(`/api/comments/${c.id}`, { method: "DELETE", body: { deleteToken: token } });
+              if (result.ok) {
+                try { localStorage.removeItem(`av_guest_comment_${c.id}`); } catch {}
+                loadComments(true);
+              } else showToast("Could not delete this comment.");
+            };
+            node.appendChild(remove);
+          }
+          list.appendChild(node);
+        }
       } else {
         if (countEl) countEl.textContent = "Comments unavailable";
         list.innerHTML = `
@@ -8343,6 +8377,9 @@
         if (!currentUser) resetCommentTurnstile();
 
         if (res.ok) {
+          if (res.data?.deleteToken) {
+            try { localStorage.setItem(`av_guest_comment_${res.data.comment.id}`, res.data.deleteToken); } catch {}
+          }
           input.value = "";
           if (nameInput) nameInput.value = "";
           loadComments(true);
@@ -8507,7 +8544,7 @@
 
   function readGuestWatchlist() {
     try {
-      const raw = localStorage.getItem(GUEST_WATCHLIST_KEY);
+      const raw = localStorage.getItem(accountStorageKey(GUEST_WATCHLIST_KEY));
       const parsed = raw ? JSON.parse(raw) : {};
       return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch {
@@ -8517,7 +8554,7 @@
 
   function writeGuestWatchlist(map) {
     try {
-      localStorage.setItem(GUEST_WATCHLIST_KEY, JSON.stringify(map || {}));
+      localStorage.setItem(accountStorageKey(GUEST_WATCHLIST_KEY), JSON.stringify(map || {}));
     } catch {}
   }
 
@@ -8551,14 +8588,14 @@
       }
     };
     window.addEventListener("storage", (event) => {
-      if (event.key === GUEST_WATCHLIST_KEY || event.key === null) render();
+      if (event.key === accountStorageKey(GUEST_WATCHLIST_KEY) || event.key === null) render();
     });
     render();
   }
 
   function removeGuestProgress(items) {
     try {
-      const key = "av_zoko_progress";
+      const key = accountStorageKey("av_zoko_progress");
       if (!items) {
         localStorage.removeItem(key);
         return;
@@ -8624,8 +8661,8 @@
       ? (userState && userState.watchlistStatus ? userState.watchlistStatus : null)
       : (guestEntry && guestEntry.status ? guestEntry.status : null);
     let wlPublic = useServer()
-      ? (userState && userState.watchlistPublic !== undefined ? Boolean(userState.watchlistPublic) : true)
-      : (guestEntry && guestEntry.isPublic !== undefined ? Boolean(guestEntry.isPublic) : true);
+      ? (userState && userState.watchlistPublic !== undefined ? Boolean(userState.watchlistPublic) : false)
+      : (guestEntry && guestEntry.isPublic !== undefined ? Boolean(guestEntry.isPublic) : accountListPublic);
     let wlBusy = false;
 
     function setPopupOpen(open) {
@@ -8807,7 +8844,7 @@
           const g = readGuestWatchlist()[key] || null;
           wlInList = Boolean(g);
           wlStatus = g && g.status ? g.status : null;
-          wlPublic = g && g.isPublic !== undefined ? Boolean(g.isPublic) : true;
+          wlPublic = g && g.isPublic !== undefined ? Boolean(g.isPublic) : false;
           renderWatchlistControl();
           setPopupOpen(false);
           return;
@@ -8816,7 +8853,7 @@
         const st = r.ok && r.data ? r.data.userState : null;
         wlInList = Boolean(st && st.inWatchlist);
         wlStatus = st && st.watchlistStatus ? st.watchlistStatus : null;
-        wlPublic = st && st.watchlistPublic !== undefined ? Boolean(st.watchlistPublic) : true;
+        wlPublic = st && st.watchlistPublic !== undefined ? Boolean(st.watchlistPublic) : false;
         renderWatchlistControl();
       });
     }
@@ -9131,6 +9168,7 @@
   async function initDetailPage() {
     const stage = document.getElementById("detail-stage");
     if (!stage) return;
+    await authReadyPromise;
 
     const params = new URLSearchParams(window.location.search);
 
@@ -10029,9 +10067,7 @@
     if (logoutBtn) {
       logoutBtn.addEventListener("click", async () => {
         logoutBtn.disabled = true;
-        await api("/api/auth/logout", { method: "POST" });
-        currentUser = null;
-        window.location.href = "/home";
+        if (!await signOut()) logoutBtn.disabled = false;
       });
     }
 
@@ -10064,6 +10100,11 @@
       cpMsg.className = `profile-form-msg ${isError ? "is-error" : "is-success"}`;
       cpMsg.hidden = false;
     }
+    if (authRes.data?.passwordUpgradeRequired && cpBlock) {
+      cpBlock.hidden = false;
+      if (cpToggle) cpToggle.setAttribute("aria-expanded", "true");
+      showPasswordMsg("Your current password needs an upgrade. Choose a unique passphrase of at least 12 characters.", true);
+    }
 
     if (cpForm) {
       cpForm.addEventListener("submit", async (e) => {
@@ -10076,8 +10117,8 @@
           showPasswordMsg("Please enter your current password.", true);
           return;
         }
-        if (newVal.length < 8) {
-          showPasswordMsg("Password must be at least 8 characters.", true);
+        if (Array.from(newVal).length < 12) {
+          showPasswordMsg("Password must be at least 12 characters.", true);
           return;
         }
         if (newVal.length > 200) {
@@ -10420,6 +10461,7 @@
       "auto_skip_intro",
       "enable_dub",
       "play_original_audio",
+      "public_profile",
       "public_watchlist",
       "public_activities",
       "public_friends",
@@ -10458,9 +10500,10 @@
             enable_dub: 1,
             play_original_audio: 0,
             title_lang: "en",
-            public_watchlist: 1,
-            public_activities: 1,
-            public_friends: 1,
+            public_profile: 0,
+            public_watchlist: 0,
+            public_activities: 0,
+            public_friends: 0,
           };
 
     toggleKeys.forEach((key) => {

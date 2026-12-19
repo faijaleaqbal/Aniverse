@@ -82,6 +82,7 @@ public class Api {
         c.setRequestProperty("User-Agent", "AniFlick-Android/2.1");
         String cookie = cookieHeader();
         if (cookie != null) c.setRequestProperty("Cookie", cookie);
+        c.setRequestProperty("X-AniFlick-Request", "1");
         if (body != null) {
             byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
             c.setDoOutput(true);
@@ -284,6 +285,7 @@ public class Api {
                 c.setReadTimeout(20000);
                 c.setRequestProperty("Accept", "application/json");
                 c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("X-AniFlick-Request", "1");
                 c.setRequestProperty("User-Agent", "AniFlick-Android/2.3");
                 byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
                 c.setDoOutput(true);

@@ -19,6 +19,9 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "aniverse-test-"));
 process.env.DB_PATH = path.join(tmpDir, "test.db");
+process.env.NODE_ENV = "test";
+delete process.env.TURNSTILE_SECRET_KEY;
+delete process.env.TURNSTILE_SITE_KEY;
 
 const { db } = await import("../src/db.js");
 const { seed } = await import("../src/seed.js");
@@ -60,6 +63,10 @@ console.log(
 );
 
 const app = (await import("../src/index.js")).default;
+const { allowUnconfiguredTurnstileForTests } = await import("../src/turnstile.js");
+allowUnconfiguredTurnstileForTests();
+const { setPasswordRangeFetchForTests } = await import("../src/password-policy.js");
+setPasswordRangeFetchForTests(async () => new Response("00000000000000000000000000000000000:0"));
 
 process.on("exit", () => {
   try { db.close(); } catch {}

@@ -6,25 +6,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Watch Anime - AniFlick</title>
   <meta name="description" content="Watch high quality anime online on AniFlick. Free streaming with multi-server selection, subtitles and dubs.">
-  <!-- Warm the player origin while the watch script is still initialising.
-       First-request DNS+TLS to zokoanime.video measured ~1.1s + 0.5s, and the
-       iframe is only attached ~1s later, so the connection is ready by then. -->
-  <link rel="preconnect" href="https://zokoanime.video" crossorigin>
-  <link rel="dns-prefetch" href="https://zokoanime.video">
-  <!-- TVplus is the automatic fallback when Zoko fails. Warm its origin and
-       FlixCloud (the player it embeds) up front so a mid-load fallback does
-       not pay DNS+TLS twice and the stream starts sooner. -->
-  <link rel="preconnect" href="https://embed.animetvplus.site" crossorigin>
-  <link rel="dns-prefetch" href="https://embed.animetvplus.site">
-  <link rel="preconnect" href="https://flixcloud.cc" crossorigin>
-  <link rel="dns-prefetch" href="https://flixcloud.cc">
-  <link rel="dns-prefetch" href="https://fetch8.flixcloud.cc">
-  <link rel="preload" href="css/zoro-aizen.css?v=52" as="style">
-  <link rel="preload" href="js/zoro-aizen.js?v=84" as="script">
+  <link rel="preload" href="css/zoro-aizen.css?v=53" as="style">
+  <link rel="preload" href="js/zoro-aizen.js?v=85" as="script">
   <script src="/js/boot.js?v=4" data-prefetch="auth"></script>
   <script src="js/watch-boot.js?v=4"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="css/zoro-aizen.css?v=52">
+  <link rel="stylesheet" href="css/zoro-aizen.css?v=53">
   <!-- Player-specific styles (spinner overlay, resume note, toasts). Without
        this sheet the spinner rendered as plain text BELOW the player. -->
   <link rel="stylesheet" href="css/zoko-player.css?v=16">
@@ -128,22 +115,13 @@
       <div class="watch-player-column">
         <!-- Video Player Stage (ZokoAnime Embed) -->
         <div class="player-theater-wrapper" id="player-wrap">
-          <!-- Embed iframe -->
-          <iframe
-            id="zoko-embed-frame"
-            class="player-stage-video"
-            src="about:blank"
-            title="ZokoAnime player"
-            allow="fullscreen; autoplay"
-            allowfullscreen
-            webkitallowfullscreen
-            mozallowfullscreen
-          ></iframe>
+          <!-- The player is created after Play. -->
           <div class="player-cover-overlay" id="video-cover-overlay">
-            <button class="player-big-play" type="button" aria-label="Play Episode">▶</button>
+            <button class="player-big-play" type="button" aria-label="Play Episode" disabled>▶</button>
             <div id="player-cover-badge" class="player-cover-badge">
               <span class="text-zoro-lime">⚡</span> Stream with ZokoAnime (Auto-Skip)
             </div>
+            <p class="player-consent-disclosure" id="player-consent-disclosure">Playing connects to the selected third-party provider and may switch to a fallback if playback fails. Providers may use cookies and show ads. <a href="/privacy">Privacy</a></p>
           </div>
           <div class="zoko-player-spinner" id="zoko-player-spinner" hidden>
             <div class="zoko-spinner-ring"></div>
@@ -390,7 +368,7 @@
   </footer>
 
   <script src="/js/vendor/hls.min.js" defer></script>
-  <script src="js/zoro-aizen.js?v=84"></script>
+  <script src="js/zoro-aizen.js?v=85"></script>
   <script src="/js/cookie-consent.js?v=3"></script>
   <script src="/js/viewer-ux.js?v=2" defer></script>
 </body>

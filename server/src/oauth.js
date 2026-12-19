@@ -5,8 +5,8 @@
    hidden (the frontend asks GET /api/auth/providers what is enabled).
 
    Security notes:
-   - `state` is a random token stored SERVER-side in the attempts map and
-     consumed (single-use) on callback — never a client cookie.
+   - `state` is a random token stored SERVER-side in the attempts map,
+     bound to a separate browser cookie, and consumed once on callback.
    - PKCE (S256) is used for MAL (required by MAL) and Google; the
      code_verifier lives only in the server-side attempts map.
    - Tokens are never logged and never appear in a URL after the callback.
@@ -19,6 +19,7 @@
      real address); the account is keyed to its provider identity.
 */
 import { db } from "./db.js";
+import { COOKIE_SECURE } from "./config.js";
 import { createRateLimiter } from "./ratelimit.js";
 import { nowIso, addMs, randomToken, normalizeEmail } from "./utils.js";
 import { isMailConfigured, sendPasswordEmail } from "./mailer.js";
@@ -34,6 +35,7 @@ import {
 } from "./oauth-providers.js";
 
 export const OAUTH_ATTEMPT_TTL_MS = 10 * 60 * 1000;
+const OAUTH_BROWSER_COOKIE = "av_oauth_browser";
 const OAUTH_FETCH_TIMEOUT_MS = 15000;
 /* One-time app-login codes live 5 minutes — long enough to switch from the
    Custom Tab back into the app, short enough to be useless if leaked. */
@@ -292,10 +294,16 @@ export function mountOAuthRoutes(app, { createSession }) {
     }
 
     const state = randomToken(24);
+    const previousNonce = req.cookies[OAUTH_BROWSER_COOKIE];
+    const browserNonce = /^[A-Za-z0-9_-]{43}$/.test(previousNonce || "") ? previousNonce : randomToken(32);
+    res.cookie(OAUTH_BROWSER_COOKIE, browserNonce, {
+      httpOnly: true, secure: COOKIE_SECURE, sameSite: "lax", path: "/auth", maxAge: OAUTH_ATTEMPT_TTL_MS,
+    });
     const codeVerifier = cfg.pkce ? randomToken(32) : null;
     sweepAttempts(Date.now());
     attempts.set(state, {
       provider: cfg.id,
+      browserNonce,
       codeVerifier,
       next: safeNextPath(req.query.next),
       app: req.query.app === "1",
@@ -350,8 +358,8 @@ export function mountOAuthRoutes(app, { createSession }) {
     }
 
     const attempt = attempts.get(state);
-    attempts.delete(state); /* Single-use, whatever the outcome. */
-    if (!attempt || attempt.provider !== cfg.id || attempt.createdAt + OAUTH_ATTEMPT_TTL_MS <= Date.now()) {
+    if (!attempt || attempt.provider !== cfg.id || attempt.createdAt + OAUTH_ATTEMPT_TTL_MS <= Date.now() ||
+        req.cookies[OAUTH_BROWSER_COOKIE] !== attempt.browserNonce) {
       return sendOAuthError(
         res,
         400,
@@ -359,6 +367,7 @@ export function mountOAuthRoutes(app, { createSession }) {
         "This sign-in link expired or was already used. Please try signing in again."
       );
     }
+    attempts.delete(state); /* Single-use after validating the initiating browser. */
 
     try {
       const tokenParams = {
@@ -390,9 +399,8 @@ export function mountOAuthRoutes(app, { createSession }) {
       createSession(req, res, user.id);
       res.redirect(attempt.next || "/");
     } catch (err) {
-      /* Log the cause without any token material — the message carries only
-         the provider and the HTTP status. */
-      console.error(`OAuth callback failed (${cfg.id}):`, err && err.message ? err.message : err);
+      const status = /\(HTTP (\d{3})\)/.exec(String(err?.message || ""))?.[1];
+      console.error("OAuth callback failed", { provider: cfg.id, ...(status ? { status: Number(status) } : {}) });
       return sendOAuthError(
         res,
         502,

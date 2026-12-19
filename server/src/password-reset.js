@@ -11,7 +11,7 @@
 */
 import { db } from "./db.js";
 import { BASE_URL, RESET_TOKEN_TTL_MS, SETUP_TOKEN_TTL_MS } from "./config.js";
-import { nowIso, addMs, randomToken, sha256 } from "./utils.js";
+import { nowIso, addMs, randomToken, sha256, badRequest } from "./utils.js";
 
 export const RESET_TOKEN_PURPOSES = ["reset", "setup"];
 
@@ -70,7 +70,10 @@ export function invalidateUserSessions(userId) {
 export function applyPasswordReset({ tokenId, userId, passwordHash }) {
   const now = nowIso();
   db.transaction(() => {
-    db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
+    if (!db.prepare("SELECT 1 FROM password_reset_tokens WHERE id = ? AND user_id = ? AND used_at IS NULL AND expires_at > ?").get(tokenId, userId, now)) {
+      throw badRequest("This password link is invalid or has expired.");
+    }
+    db.prepare("UPDATE users SET password_hash = ?, password_upgrade_required = 0, updated_at = ? WHERE id = ?").run(
       passwordHash,
       now,
       userId

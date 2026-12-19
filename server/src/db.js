@@ -148,7 +148,7 @@ export function initSchema() {
       title_slug TEXT NOT NULL,
       added_at TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'watching' CHECK (status IN ('watching','on_hold','plan_to_watch','dropped','completed')),
-      is_public INTEGER NOT NULL DEFAULT 1,
+      is_public INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (user_id, title_slug),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
       FOREIGN KEY (title_slug) REFERENCES titles(slug) ON DELETE CASCADE
@@ -236,9 +236,9 @@ export function initSchema() {
       enable_dub INTEGER NOT NULL DEFAULT 1,
       play_original_audio INTEGER NOT NULL DEFAULT 0,
       title_lang TEXT NOT NULL DEFAULT 'en' CHECK (title_lang IN ('en','jp')),
-      public_watchlist INTEGER NOT NULL DEFAULT 1,
-      public_activities INTEGER NOT NULL DEFAULT 1,
-      public_friends INTEGER NOT NULL DEFAULT 1,
+      public_watchlist INTEGER NOT NULL DEFAULT 0,
+      public_activities INTEGER NOT NULL DEFAULT 0,
+      public_friends INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
@@ -291,6 +291,29 @@ export function initSchema() {
   migrateCommentsForGuests();
   migrateUsersForSocial();
   migrateWatchlistForStatuses();
+  if (!db.prepare("PRAGMA table_info(users)").all().some(c => c.name === "password_upgrade_required")) {
+    db.exec("ALTER TABLE users ADD COLUMN password_upgrade_required INTEGER NOT NULL DEFAULT 0");
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS age_confirmations (
+      token_hash TEXT PRIMARY KEY, expires_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS guest_comment_keys (
+      comment_id INTEGER PRIMARY KEY REFERENCES comments(id) ON DELETE CASCADE,
+      signing_key TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS comment_reports (
+      comment_id INTEGER PRIMARY KEY REFERENCES comments(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+  `);
+  if (!db.prepare("PRAGMA table_info(user_settings)").all().some(c => c.name === "public_profile")) {
+    db.exec("ALTER TABLE user_settings ADD COLUMN public_profile INTEGER NOT NULL DEFAULT 1");
+  }
+  db.exec(`CREATE TRIGGER IF NOT EXISTS new_user_private_settings AFTER INSERT ON users BEGIN
+      INSERT INTO user_settings (user_id, public_profile, public_watchlist, public_activities, public_friends, updated_at)
+      VALUES (NEW.id, 0, 0, 0, 0, NEW.created_at);
+    END;`);
 }
 
 /* Phase 1 Batch B — watchlist statuses + public flag. Safe idempotent

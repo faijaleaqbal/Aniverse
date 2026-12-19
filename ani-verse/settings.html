@@ -7,11 +7,11 @@
   <title>Settings | AniFlick</title>
   <meta name="description" content="Manage your AniFlick playback preferences, anime title language, and privacy settings.">
   <meta name="robots" content="noindex, nofollow">
-  <link rel="preload" href="/css/zoro-aizen.css?v=52" as="style">
-  <link rel="preload" href="/js/zoro-aizen.js?v=84" as="script">
+  <link rel="preload" href="/css/zoro-aizen.css?v=53" as="style">
+  <link rel="preload" href="/js/zoro-aizen.js?v=85" as="script">
   <script src="/js/boot.js?v=2" data-prefetch="auth"></script>
   <link rel="icon" type="image/png" href="/images/favicon.png">
-  <link rel="stylesheet" href="/css/zoro-aizen.css?v=52">
+  <link rel="stylesheet" href="/css/zoro-aizen.css?v=53">
   <link rel="stylesheet" href="/css/ui-layout.css?v=4">
 </head>
 <body class="profile-page-body settings-page-body">
@@ -214,12 +214,19 @@
               </h2>
 
               <div class="settings-rows">
+                <label class="settings-row" for="setting-public_profile">
+                  <span class="settings-row-info"><span class="settings-row-label">Public Profile</span></span>
+                  <span class="settings-switch">
+                    <input type="checkbox" id="setting-public_profile" name="public_profile">
+                    <span class="settings-switch-track" aria-hidden="true"></span>
+                  </span>
+                </label>
                 <label class="settings-row" for="setting-public_watchlist">
                   <span class="settings-row-info">
                     <span class="settings-row-label">Public Watch List</span>
                   </span>
                   <span class="settings-switch">
-                    <input type="checkbox" id="setting-public_watchlist" name="public_watchlist" checked>
+                    <input type="checkbox" id="setting-public_watchlist" name="public_watchlist">
                     <span class="settings-switch-track" aria-hidden="true"></span>
                   </span>
                 </label>
@@ -229,7 +236,7 @@
                     <span class="settings-row-label">Public Activities</span>
                   </span>
                   <span class="settings-switch">
-                    <input type="checkbox" id="setting-public_activities" name="public_activities" checked>
+                    <input type="checkbox" id="setting-public_activities" name="public_activities">
                     <span class="settings-switch-track" aria-hidden="true"></span>
                   </span>
                 </label>
@@ -239,7 +246,7 @@
                     <span class="settings-row-label">Public Friends</span>
                   </span>
                   <span class="settings-switch">
-                    <input type="checkbox" id="setting-public_friends" name="public_friends" checked>
+                    <input type="checkbox" id="setting-public_friends" name="public_friends">
                     <span class="settings-switch-track" aria-hidden="true"></span>
                   </span>
                 </label>
@@ -292,7 +299,7 @@
     </div>
   </footer>
 
-  <script src="/js/zoro-aizen.js?v=84"></script>
+  <script src="/js/zoro-aizen.js?v=85"></script>
   <script src="/js/cookie-consent.js?v=3"></script>
 </body>
 </html>

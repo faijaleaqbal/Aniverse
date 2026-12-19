@@ -146,9 +146,10 @@
             <div class="field-group">
               <label class="field-label" for="register-password">Password</label>
               <div class="password-wrap">
-                <input class="field-input" id="register-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="200" placeholder="At least 8 characters" required>
+                <input class="field-input" id="register-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="200" placeholder="At least 12 characters" aria-describedby="register-password-guidance" required>
                 <button class="password-toggle" type="button" data-toggle-target="register-password" aria-label="Show password">Show</button>
               </div>
+              <small id="register-password-guidance">Use a unique passphrase of several unrelated words or a password manager-generated password.</small>
             </div>
 
             <div id="register-turnstile" class="turnstile-slot" hidden></div>
@@ -165,7 +166,7 @@
     </section>
   </main>
 
-  <script src="/js/login.js?v=8"></script>
+  <script src="/js/login.js?v=9"></script>
   <script src="/js/cookie-consent.js?v=3"></script>
 </body>
 </html>

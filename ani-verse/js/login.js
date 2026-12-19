@@ -159,7 +159,7 @@
   function showTurnstileWidgetError(mode, code) {
     var note = ensureTurnstileNote(mode);
     if (note) {
-      note.textContent = "Bot check failed (code " + code + ") — please refresh the page and try again.";
+      note.textContent = "The bot check could not complete. Please wait for the automatic retry, or refresh the page and try again.";
       note.hidden = false;
     }
   }
@@ -183,6 +183,12 @@
         turnstileWidgets[mode] = window.turnstile.render(slot, {
           sitekey: turnstileSiteKey,
           theme: "dark",
+          retry: "auto",
+          "refresh-expired": "auto",
+          callback: function () {
+            var currentNote = turnstileNotes[mode];
+            if (currentNote) currentNote.hidden = true;
+          },
           "error-callback": function (code) {
             if (TURNSTILE_CONFIG_ERRORS[Number(code)]) showTurnstileConfigError(mode, code);
             else showTurnstileWidgetError(mode, code);
@@ -320,7 +326,7 @@
   async function postJson(url, payload) {
     var res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-AniFlick-Request": "1" },
       credentials: "same-origin",
       body: JSON.stringify(payload),
     });
@@ -406,8 +412,8 @@
       showAlert(registerError, "A valid email address is required.", false);
       return;
     }
-    if (password.length < 8) {
-      showAlert(registerError, "Password must be between 8 and 200 characters.", false);
+    if (Array.from(password).length < 12) {
+      showAlert(registerError, "Password must be between 12 and 200 characters.", false);
       return;
     }
 
@@ -656,7 +662,15 @@
       if (continueLink) continueLink.href = getSafeNext();
       if (logoutBtn) {
         logoutBtn.addEventListener("click", async function () {
-          await postJson("/api/auth/logout", {});
+          var result = await postJson("/api/auth/logout", {});
+          if (!result.ok) return;
+          try {
+            ["av_zoko_progress", "av_guest_watchlist", "av_reminders", "av_cw_hint"].forEach(function (key) {
+              localStorage.removeItem(key);
+              localStorage.removeItem(key + ":account:" + data.user.id);
+            });
+            localStorage.setItem("av_auth_changed", String(Date.now()));
+          } catch (e) {}
           banner.hidden = true;
         });
       }
