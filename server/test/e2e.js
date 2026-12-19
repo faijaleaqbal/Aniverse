@@ -4560,7 +4560,7 @@ async function runTests() {
     await test("Hindi verification requires reachable media and distinguishes seasons", async () => {
       let calls = 0;
       const stub = http.createServer((req, res) => {
-        calls++;
+        if (req.url.startsWith("/embed/")) calls++;
         if (req.url === "/embed/240411/2-1") {
           res.end('<script>window.CFG={"title":"Test (Hindi Dubbed)","dataId":"video2","format":"MP4"};</script>');
         } else if (req.url === "/embed/240411/1-1") {
